@@ -1,0 +1,4 @@
+.company-overlay .field-book{background:#e4d5ae;border:1px solid #a68c61;padding:22px 18px;margin:24px 0 0;box-shadow:inset 0 0 30px #a88b4b12}
+.company-overlay .field-book .casualty-register,.company-overlay .field-book .sector-log{color:#3b3022}
+.company-overlay .field-book .sector-log h3{color:#4b3822}
+@media(max-width:540px){.company-overlay .field-book{padding:16px 10px}}

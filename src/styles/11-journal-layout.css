@@ -1,0 +1,52 @@
+/* Keep the target cancellation readable in daylight, gas, and over the pale sky. */
+.aim-hint button[data-act="aimCancel"]{background:#39342a!important;color:#fff4db!important;border:1px solid #bc9e68!important;border-radius:3px;padding:7px 12px;font-weight:700;box-shadow:0 1px 3px #0005;text-shadow:none!important;min-height:32px}
+.aim-hint button[data-act="aimCancel"]:hover{background:#615139!important}
+.aim-hint button[data-act="aimCancel"]:focus-visible{outline:2px solid #f0d7a1;outline-offset:3px}
+.company-overlay .field-book{font:14px/1.5 var(--mw-font-heading);color:#3b3022;margin-top:24px;border-top:2px solid #a68c61;padding-top:20px}
+.field-book h3{font:700 22px var(--mw-font-heading);color:#4b3822;margin:5px 0 14px;text-transform:none;letter-spacing:0}
+.field-book h4{font:700 16px var(--mw-font-heading);color:#4b3822;margin:0 0 7px;text-transform:none}
+.field-book h5{font:700 13px var(--mw-font-heading);margin:18px 0 5px}
+.field-section-heading>small{font:700 10px var(--mw-font-labels);letter-spacing:1.6px;color:#715b3d}
+.field-section-heading>p{margin-top:-6px;color:#705b3d;font-style:italic}
+.field-supply-grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:0;margin:18px 0 22px;border-block:1px solid #ac946d}
+.field-supply-grid>article{padding:13px 15px;border-right:1px solid #b7a17c;min-width:0}
+.field-supply-grid>article:last-child{border-right:0}
+.field-supply-grid h4{font:700 11px var(--mw-font-labels);text-transform:uppercase;letter-spacing:.7px;color:#715b3d}
+.field-supply-grid strong{font:700 20px var(--mw-font-heading);display:block;color:#3b3022}
+.field-supply-grid p{font-size:12px;line-height:1.5;margin:6px 0 0}
+.field-plan-columns{display:grid;grid-template-columns:1.2fr 1fr;gap:24px;margin:12px 0 24px}
+.field-note-card{min-width:0;padding:4px 0}
+.field-note-card>p{margin:8px 0 12px}
+.field-actions{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0}
+.company-overlay .field-actions button,.field-book button{background:#5b4b34;color:#fff0d0;border:1px solid #8e744c;padding:7px 10px;font:700 11px var(--mw-font-labels);cursor:pointer;border-radius:2px}
+.company-overlay .field-actions button:hover,.field-book button:hover{background:#443723}
+.field-table-wrap{overflow-x:auto;max-width:100%;margin:12px 0;overscroll-behavior-x:contain}
+.field-table{width:100%;border-collapse:collapse;min-width:360px;font-size:12px;text-align:left}
+.field-table th,.field-table td{padding:9px 7px;vertical-align:top;border-bottom:1px solid #b59c74;color:#3b3022}
+.field-table thead th{font:700 10px var(--mw-font-labels);color:#725a3c;text-transform:uppercase;letter-spacing:.5px;white-space:nowrap}
+.field-table tbody th{font-weight:400;min-width:140px}
+.field-table tbody th small{font-weight:400}
+.field-table small,.field-notes span,.field-notes small,.field-casualties span{display:block;color:#705b3d;font-size:11px;line-height:1.5;margin-top:3px}
+.field-table .field-bad{display:block;color:#843c29;font-size:10px;font-weight:700}
+.field-notes{list-style:none;padding:0;margin:8px 0}
+.field-notes li{border-bottom:1px dashed #b49b75;padding:10px 0;line-height:1.5}
+.field-notes li:last-child{border-bottom:0}
+.field-fold{border-block-end:1px solid #af956c;margin:0;background:transparent}
+.field-fold>summary{cursor:pointer;padding:13px 3px;color:#4b3822;font-weight:700;list-style-position:inside}
+.field-fold>summary>small{display:block;font-weight:400;font-size:12px;color:#715b3d;padding-left:17px;margin-top:3px}
+.field-fold[open]>summary{border-bottom:1px dashed #b49b75}
+.field-fold-body{padding:8px 4px 16px}
+.field-fold-body>.casualty-register{padding:0!important;margin:10px 0!important;border:0!important;background:transparent!important}
+.field-record-section{margin:26px 0;padding-top:18px;border-top:1px solid #a68c61}
+.field-casualties{display:grid;grid-template-columns:1fr 1fr;gap:24px}
+.field-casualties article{min-width:0}
+.field-casualties p{padding:7px 0;border-bottom:1px dashed #b49b75;margin:0}
+.field-records{list-style:none;padding:0;margin:0}
+.field-records li{border-bottom:1px dashed #b49b75;padding:10px 0;overflow-wrap:anywhere}
+.field-records p{margin:4px 0}
+.field-book .mw-ration-ledger{margin-top:0;font:13px/1.5 var(--mw-font-heading)}
+.field-book .mw-ration-ledger article{border:0;border-bottom:1px solid #b49b75;padding:10px 0;background:transparent}
+.field-book .mw-ration-ledger dl>div{gap:16px}
+.field-book .mw-ration-ledger dt{overflow-wrap:anywhere}
+@media(max-width:850px){.field-supply-grid{grid-template-columns:repeat(2,minmax(0,1fr))}.field-supply-grid>article:nth-child(2){border-right:0}.field-supply-grid>article:nth-child(-n+2){border-bottom:1px solid #b7a17c}.field-plan-columns{grid-template-columns:1fr;gap:16px}}
+@media(max-width:540px){.field-casualties{grid-template-columns:1fr}.field-supply-grid>article{padding:10px}.field-book h3{font-size:20px}.field-table th,.field-table td{padding:8px 5px}}

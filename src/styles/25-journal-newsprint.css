@@ -1,0 +1,156 @@
+/* The Company Journal is printed on one continuous sheet. Interior rules divide
+   columns and returns; paper wear belongs to the sheet, never to individual cards. */
+.company-overlay{
+  --mw-font-heading:"Old Standard TT",Georgia,serif;
+  --journal-ink:#30271c;
+  --journal-muted:#655239;
+  --journal-rule:#8a704b;
+  --journal-rule-faint:#9c835c70;
+  position:fixed;
+  inset:clamp(8px,3vh,30px) clamp(8px,3vw,40px);
+  width:auto;max-width:1160px;max-height:none;margin:auto;
+  padding:20px clamp(18px,3.2vw,40px) 38px;
+  overflow-x:hidden;overflow-y:auto;
+  background-color:#e4d1a3;
+  background-image:
+    radial-gradient(ellipse at 0 4%,#92663230,transparent 29%),
+    radial-gradient(ellipse at 100% 90%,#88602e25,transparent 30%),
+    linear-gradient(92deg,transparent 0 49.55%,#73552e09 49.85%,#fff7dc25 50%,transparent 50.3%),
+    linear-gradient(178deg,transparent 0 45.7%,#76532e0a 46%,#fff5d725 46.2%,transparent 46.55%),
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='grain'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.78' numOctaves='3' stitchTiles='stitch'/%3E%3C/filter%3E%3Cpath fill='%235b4125' opacity='.065' filter='url(%23grain)' d='M0 0h160v160H0z'/%3E%3C/svg%3E");
+  background-attachment:local;
+  border:1px solid #b29a6c;border-radius:2px 4px 3px 2px;
+  box-shadow:inset 0 0 32px #79532c30,inset 0 0 3px #6b4b2b60,0 12px 45px #0009,0 0 0 100vmax #12130f9e;
+  color:var(--journal-ink);font:15px/1.48 var(--mw-font-body);
+  scrollbar-color:#8c7450 #d5bf90;
+}
+/* Remove the old card stock, ruled notebook backgrounds and separate shadows. */
+.company-overlay :is(.journal-heading,.company-overview,.overview-card,.overview-sector,
+  .overview-alerts,.casualty-register,.casualty-columns>article,.field-book,
+  .journal-correspondence,.field-fold,.journal-rest-note,.captain-intel-entry){
+  background:transparent;box-shadow:none;border-radius:0;
+}
+.company-overlay .journal-heading{
+  margin:8px 0 24px;padding:11px 42px 14px;transform:none;
+  border:0;border-top:1px solid var(--journal-rule);border-bottom:4px double var(--journal-rule);
+  color:var(--journal-ink);text-align:center;clear:both;
+}
+.company-overlay .journal-heading small{
+  display:block;color:var(--journal-muted);font:11px/1.5 var(--mw-font-labels);letter-spacing:2px;
+}
+.company-overlay .journal-heading h2{
+  margin:7px 0 4px;color:var(--journal-ink);font:700 clamp(30px,4.7vw,54px)/1.05 var(--mw-font-body);
+  text-transform:uppercase;letter-spacing:1.5px;
+}
+.company-overlay .journal-heading p{margin:8px 0 0;color:var(--journal-muted);font:italic 15px/1.4 var(--mw-font-body)}
+.company-overlay>.order.close{
+  top:0!important;margin:0 0 0 12px;padding:5px 9px;
+  background:#54432d!important;color:#fff5dd!important;border:1px solid #806b48;border-radius:1px;
+  box-shadow:0 1px 2px #49331820;
+}
+.company-overlay .company-overview{padding:0;margin:0;border:0;color:var(--journal-ink)}
+.company-overlay .overview-heading{margin:0 0 10px}
+.company-overlay .overview-heading small{color:var(--journal-muted);font:11px var(--mw-font-labels);letter-spacing:1.4px}
+.company-overlay .overview-heading h3{margin:4px 0 8px;font:700 29px/1.15 var(--mw-font-body);color:var(--journal-ink)}
+.company-overlay .overview-heading p{margin:0;font:italic 14px/1.45 var(--mw-font-body);color:var(--journal-muted)}
+.company-overlay .overview-context{color:var(--journal-muted);font-size:13px;line-height:1.5}
+.company-overlay .overview-clear{margin:14px 0;padding:9px 0;border-block:1px solid var(--journal-rule-faint);font-size:14px}
+.company-overlay .overview-alerts{margin:14px 0;padding:11px 14px;border:1px solid var(--journal-rule);border-left:3px solid var(--mw-paper-warning)}
+.company-overlay .overview-alerts li{line-height:1.5}
+.company-overlay .overview-flag{
+  padding:0 5px 0 0;border:0;border-radius:0;background:transparent;
+  font:700 12px/1.4 var(--mw-font-body);
+}
+.company-overlay .overview-grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:0;margin:16px 0 0;border-top:1px solid var(--journal-rule)}
+.company-overlay .overview-card{
+  padding:17px 20px 18px;min-width:0;border:0;
+  border-bottom:1px solid var(--journal-rule-faint);border-right:1px solid var(--journal-rule-faint);
+}
+.company-overlay .overview-card:nth-child(3n+1){padding-left:0}
+.company-overlay .overview-card:nth-child(3n){padding-right:0;border-right:0}
+.company-overlay .overview-card h4{margin:0 0 8px;color:var(--journal-muted);font:700 12px/1.4 var(--mw-font-body);text-transform:uppercase;letter-spacing:.8px}
+.company-overlay .overview-card strong{font:700 23px/1.18 var(--mw-font-body);color:var(--journal-ink)}
+.company-overlay .overview-card.warning strong{color:var(--mw-paper-warning)}
+.company-overlay .overview-card.urgent strong{color:var(--mw-paper-danger)}
+.company-overlay .overview-card p{margin:8px 0 0;color:var(--journal-ink);font:14px/1.5 var(--mw-font-body)}
+.company-overlay .overview-trend{margin:6px 0;color:var(--journal-muted);font:12px/1.5 var(--mw-font-labels)}
+.company-overlay .overview-actions{gap:8px 14px;margin:13px 0 0;align-items:center}
+.company-overlay :is(.overview-actions,.field-book) button:not(.mw-attention-link){
+  padding:5px 0;background:transparent;color:#483620;border:0;border-radius:0;box-shadow:none;
+  font:700 13px/1.5 var(--mw-font-body);text-decoration:underline;text-decoration-color:#8c7350;
+  text-underline-offset:3px;text-decoration-thickness:1px;text-align:left;
+}
+.company-overlay :is(.overview-actions,.field-book) button:not(.mw-attention-link):hover{background:#8c704214;color:#241b12}
+.company-overlay button:focus-visible,.company-overlay summary:focus-visible{outline:2px solid #6d5535;outline-offset:4px}
+.company-overlay .mw-guide-links{margin-top:6px}
+.company-overlay :is(.company-overview>h3,.casualty-register>h3,.field-record-section>h3){
+  margin:24px 0 0;padding:10px 0 9px;border:0;border-block:3px double var(--journal-rule);
+  color:var(--journal-ink);font:700 22px/1.2 var(--mw-font-body);letter-spacing:.1px;text-transform:none;
+}
+.company-overlay .overview-sectors{grid-template-columns:repeat(3,minmax(0,1fr));gap:0;margin:0}
+.company-overlay .overview-sector{padding:17px 20px 0;border:0;border-right:1px solid var(--journal-rule-faint)}
+.company-overlay .overview-sector:nth-child(3n+1){padding-left:0}
+.company-overlay .overview-sector:nth-child(3n){border-right:0;padding-right:0}
+.company-overlay .overview-sector:nth-child(n+4){border-top:1px solid var(--journal-rule-faint);padding-top:17px;margin-top:18px}
+.company-overlay .overview-sector header{display:block;padding-bottom:9px;border-bottom:1px solid var(--journal-rule);min-height:58px}
+.company-overlay .overview-sector h4{margin:0 0 4px;font:700 18px/1.25 var(--mw-font-body);color:var(--journal-ink)}
+.company-overlay .overview-sector dl{margin:9px 0;font:14px/1.45 var(--mw-font-body)}
+.company-overlay .overview-sector dl>div{grid-template-columns:73px minmax(0,1fr);gap:8px;padding:7px 0;border-bottom:1px solid var(--journal-rule-faint)}
+.company-overlay .overview-sector dt{color:var(--journal-muted);font-size:12px;font-weight:700}
+.company-overlay .overview-sector dd{min-width:0;color:var(--journal-ink)}
+.company-overlay .overview-sector .overview-actions{margin-top:9px;padding-top:8px;border-top:1px solid var(--journal-rule-faint)}
+.company-overlay .overview-deliveries{margin:0;font-size:15px}
+.company-overlay .overview-deliveries li{display:flex;gap:12px;flex-wrap:wrap;justify-content:space-between;padding:12px 0;border-bottom:1px solid var(--journal-rule-faint)}
+.company-overlay .overview-deliveries span{margin:0;color:var(--journal-muted);font-size:14px}
+.company-overlay .journal-rest-note{margin:0;padding:13px 0;border:0;border-bottom:1px solid var(--journal-rule-faint);font:italic 14px/1.5 var(--mw-font-body);color:var(--journal-muted)}
+.company-overlay>.casualty-register{padding:0;margin:0;border:0}
+.company-overlay .casualty-columns{grid-template-columns:repeat(3,minmax(0,1fr));gap:0;margin:0}
+.company-overlay .casualty-columns>article{padding:16px 20px;border:0;border-right:1px solid var(--journal-rule-faint)}
+.company-overlay .casualty-columns>article:first-child{padding-left:0}
+.company-overlay .casualty-columns>article:last-child{padding-right:0;border:0}
+.company-overlay .casualty-columns h4{margin:0 0 8px;color:var(--journal-ink);font:700 16px/1.3 var(--mw-font-body);text-transform:none;letter-spacing:0}
+.company-overlay .casualty-columns p{color:var(--journal-muted);font:14px/1.5 var(--mw-font-body)}
+.company-overlay .field-book.journal-correspondence{padding:0;margin:0;border:0;font:14px/1.5 var(--mw-font-body);color:var(--journal-ink)}
+.company-overlay .journal-correspondence>.field-record-section{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:0 28px;margin:0;padding:0;border:0;align-items:start}
+.company-overlay .field-record-section>h3{grid-column:1/-1;margin-top:20px}
+.company-overlay .journal-correspondence .field-fold{margin:0;padding:0;border:0;border-bottom:1px solid var(--journal-rule-faint);min-width:0}
+.company-overlay .journal-correspondence .field-fold>summary{padding:14px 0;color:var(--journal-ink);font:700 16px/1.4 var(--mw-font-body);list-style-position:inside}
+.company-overlay .journal-correspondence .field-fold>summary>small{margin:4px 0 0;padding-left:0;display:block;color:var(--journal-muted);font:italic 13px/1.4 var(--mw-font-body)}
+.company-overlay .journal-correspondence .field-fold[open]>summary{border-bottom:1px solid var(--journal-rule-faint)}
+.company-overlay .journal-correspondence .field-fold-body{padding:10px 0 17px;min-width:0;color:var(--journal-ink)}
+.company-overlay .journal-correspondence .field-fold-body h3{margin:10px 0 8px;padding-bottom:7px;border-color:var(--journal-rule-faint);font:700 18px/1.3 var(--mw-font-body);text-transform:none;letter-spacing:0}
+.company-overlay .journal-correspondence .field-fold-body :is(.sector-log p,.casualty-register){color:var(--journal-ink);box-shadow:none}
+.company-overlay .journal-correspondence .field-records li{padding:11px 0;border-bottom:1px solid var(--journal-rule-faint)}
+.company-overlay .captain-intel-entry{border:0;border-top:1px solid var(--journal-rule-faint);padding:10px 0;color:var(--journal-ink)}
+.company-overlay .captain-intel-entry span{color:var(--journal-muted)}
+.company-overlay .mw-ration-ledger{font:14px/1.5 var(--mw-font-body)}
+.company-overlay .mw-ration-ledger article{background:transparent;border:0;border-bottom:1px solid var(--journal-rule-faint);padding:10px 0}
+@media(max-width:1000px){
+  .company-overlay .overview-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .company-overlay .overview-card:nth-child(n){padding:15px 18px;border-right:1px solid var(--journal-rule-faint)}
+  .company-overlay .overview-card:nth-child(2n+1){padding-left:0}
+  .company-overlay .overview-card:nth-child(2n){padding-right:0;border-right:0}
+  .company-overlay .overview-sectors{grid-template-columns:1fr}
+  .company-overlay .overview-sector:nth-child(n){padding:16px 0;margin:0;border:0;border-bottom:1px solid var(--journal-rule-faint)}
+  .company-overlay .overview-sector header{min-height:0;display:flex;gap:10px;align-items:baseline;flex-wrap:wrap}
+  .company-overlay .overview-sector dl>div{grid-template-columns:100px minmax(0,1fr)}
+}
+@media(max-width:640px){
+  .company-overlay{inset:6px;padding:12px 16px 24px;font-size:14px}
+  .company-overlay .journal-heading{padding:12px 0;margin:8px 0 20px}
+  .company-overlay .journal-heading h2{font-size:clamp(27px,7vw,39px);letter-spacing:.6px}
+  .company-overlay .journal-heading small{font-size:10px;letter-spacing:1px}
+  .company-overlay .overview-heading h3{font-size:25px}
+  .company-overlay .overview-card:nth-child(n){padding:14px 12px}
+  .company-overlay .overview-card:nth-child(2n+1){padding-left:0}
+  .company-overlay .overview-card:nth-child(2n){padding-right:0}
+  .company-overlay .overview-card strong{font-size:21px}
+  .company-overlay .casualty-columns{grid-template-columns:1fr}
+  .company-overlay .casualty-columns>article:nth-child(n){padding:13px 0;border:0;border-bottom:1px solid var(--journal-rule-faint)}
+  .company-overlay .journal-correspondence>.field-record-section{grid-template-columns:1fr;gap:0}
+  .company-overlay .overview-deliveries li{gap:4px;flex-direction:column}
+}
+@media(max-width:430px){
+  .company-overlay .overview-grid{grid-template-columns:1fr}
+  .company-overlay .overview-card:nth-child(n){padding:14px 0;border-right:0}
+}

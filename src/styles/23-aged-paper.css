@@ -1,0 +1,40 @@
+/* Shared correspondence stock: faint folds and rubbed edges, with no overlay
+   elements that could intercept input, hide text, or change native scrolling. */
+:root{
+  --mw-letter-stock:#e5d6b3;
+  --mw-letter-ink:#3b2e20;
+  --mw-letter-fibres:repeating-linear-gradient(6deg,#604b2c03 0 1px,transparent 1px 5px);
+  --mw-letter-wear:
+    radial-gradient(ellipse at 1% 4%,#78572f18 0,transparent 20%),
+    radial-gradient(ellipse at 97% 97%,#76522b14 0,transparent 23%),
+    linear-gradient(178deg,transparent 0 46.8%,#795d3908 47%,#fff8df18 47.25%,transparent 47.55%),
+    linear-gradient(92deg,transparent 0 68.5%,#785c3507 68.8%,#fff8df16 69%,transparent 69.3%),
+    var(--mw-letter-fibres);
+}
+:is(.orders-paper,.deployment-card,.tour-paper,.tutorial-guide,.mw-company-guide,
+    .mw-attention-list,.closing-sheet,.support-sheet,.crate-ledger,
+    .company-overlay .journal-heading,.company-overview,.casualty-register,
+    .company-overlay .field-book,.company-overlay .journal-correspondence,
+    .company-overlay .journal-rest-note){
+  background-color:var(--mw-letter-stock);
+  background-image:var(--mw-letter-wear);
+  background-attachment:local;
+  color:var(--mw-letter-ink);
+  border-color:#ad9468 #8f7752 #91784f #ad956c;
+  border-radius:2px 3px 1px 2px;
+  box-shadow:inset 0 0 26px #71532d19,inset 0 1px 0 #fff4,0 7px 24px #0005;
+}
+/* Keep figures and coloured readiness borders clear on the enclosed returns. */
+:is(.overview-card,.overview-sector,.overview-alerts,.journal-correspondence .field-fold,
+    .orders-paper .weekly-objective,.orders-paper .weekly-orders,.tour-orders,
+    .tour-note,.tour-choice-record,.support-columns>section,.support-offer){
+  background-image:var(--mw-letter-fibres);
+  box-shadow:inset 0 0 14px #77593109;
+}
+/* Sticky headings remain opaque; the paper grain continues behind their ink. */
+:is(.tutorial-toolbar,.mw-company-guide header,.support-heading,.closing-nav){
+  background-image:var(--mw-letter-fibres);
+  box-shadow:0 1px 0 #8c734826;
+}
+/* Avoid bright modern form fields on the quartermaster's allocation sheet. */
+.support-field input{background-color:#f1e5c9;background-image:var(--mw-letter-fibres);color:#35291d}

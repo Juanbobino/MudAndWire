@@ -1,0 +1,4436 @@
+{
+  "format": 1,
+  "entry": "src/main.js",
+  "modules": [
+    {
+      "file": "src/runtime.js",
+      "install": "install_runtime",
+      "originalScriptLine": 1
+    },
+    {
+      "file": "src/settings.js",
+      "install": "install_settings",
+      "originalScriptLine": 3
+    },
+    {
+      "file": "src/configuration.js",
+      "install": "install_configuration",
+      "originalScriptLine": 183
+    },
+    {
+      "file": "src/sprite-definitions.js",
+      "install": "install_sprite_definitions",
+      "originalScriptLine": 260
+    },
+    {
+      "file": "src/terrain-art.js",
+      "install": "install_terrain_art",
+      "originalScriptLine": 269
+    },
+    {
+      "file": "src/initial-state.js",
+      "install": "install_initial_state",
+      "originalScriptLine": 670
+    },
+    {
+      "file": "src/supplies-and-calendar.js",
+      "install": "install_supplies_and_calendar",
+      "originalScriptLine": 685
+    },
+    {
+      "file": "src/lighting-and-lifecycle.js",
+      "install": "install_lighting_and_lifecycle",
+      "originalScriptLine": 770
+    },
+    {
+      "file": "src/casualties-and-rotation.js",
+      "install": "install_casualties_and_rotation",
+      "originalScriptLine": 794
+    },
+    {
+      "file": "src/movement-and-work.js",
+      "install": "install_movement_and_work",
+      "originalScriptLine": 991
+    },
+    {
+      "file": "src/assaults.js",
+      "install": "install_assaults",
+      "originalScriptLine": 1280
+    },
+    {
+      "file": "src/artillery-and-gas.js",
+      "install": "install_artillery_and_gas",
+      "originalScriptLine": 1382
+    },
+    {
+      "file": "src/orders.js",
+      "install": "install_orders",
+      "originalScriptLine": 1421
+    },
+    {
+      "file": "src/friendly-raids.js",
+      "install": "install_friendly_raids",
+      "originalScriptLine": 1452
+    },
+    {
+      "file": "src/enemy-actions.js",
+      "install": "install_enemy_actions",
+      "originalScriptLine": 1579
+    },
+    {
+      "file": "src/simulation.js",
+      "install": "install_simulation",
+      "originalScriptLine": 1660
+    },
+    {
+      "file": "src/soldier-rendering.js",
+      "install": "install_soldier_rendering",
+      "originalScriptLine": 1765
+    },
+    {
+      "file": "src/trench-and-map-rendering.js",
+      "install": "install_trench_and_map_rendering",
+      "originalScriptLine": 1966
+    },
+    {
+      "file": "src/aiming-and-tour-end.js",
+      "install": "install_aiming_and_tour_end",
+      "originalScriptLine": 2229
+    },
+    {
+      "file": "src/captain-intelligence.js",
+      "install": "install_captain_intelligence",
+      "originalScriptLine": 2245
+    },
+    {
+      "file": "src/scene-and-interface.js",
+      "install": "install_scene_and_interface",
+      "originalScriptLine": 2399
+    },
+    {
+      "file": "src/tutorial.js",
+      "install": "install_tutorial",
+      "originalScriptLine": 2532
+    },
+    {
+      "file": "src/deployment.js",
+      "install": "install_deployment",
+      "originalScriptLine": 2696
+    },
+    {
+      "file": "src/scripted-campaign-and-saves.js",
+      "install": "install_scripted_campaign_and_saves",
+      "originalScriptLine": 2713
+    },
+    {
+      "file": "src/atmosphere-and-audio.js",
+      "install": "install_atmosphere_and_audio",
+      "originalScriptLine": 3358
+    },
+    {
+      "file": "src/company-events.js",
+      "install": "install_company_events",
+      "originalScriptLine": 3506
+    },
+    {
+      "file": "src/night-watch.js",
+      "install": "install_night_watch",
+      "originalScriptLine": 3657
+    },
+    {
+      "file": "src/rotations-and-surplus.js",
+      "install": "install_rotations_and_surplus",
+      "originalScriptLine": 3819
+    },
+    {
+      "file": "src/selection-orders.js",
+      "install": "install_selection_orders",
+      "originalScriptLine": 3907
+    },
+    {
+      "file": "src/company-journal.js",
+      "install": "install_company_journal",
+      "originalScriptLine": 4157
+    },
+    {
+      "file": "src/command-screen.js",
+      "install": "install_command_screen",
+      "originalScriptLine": 4436
+    },
+    {
+      "file": "src/company-integration.js",
+      "install": "install_company_integration",
+      "originalScriptLine": 4494
+    },
+    {
+      "file": "src/routes-and-hospital.js",
+      "install": "install_routes_and_hospital",
+      "originalScriptLine": 4589
+    },
+    {
+      "file": "src/journal-guides.js",
+      "install": "install_journal_guides",
+      "originalScriptLine": 4769
+    },
+    {
+      "file": "src/emplacements-and-wire.js",
+      "install": "install_emplacements_and_wire",
+      "originalScriptLine": 4951
+    },
+    {
+      "file": "src/patrol-integration.js",
+      "install": "install_patrol_integration",
+      "originalScriptLine": 5237
+    },
+    {
+      "file": "src/recon-reports.js",
+      "install": "install_recon_reports",
+      "originalScriptLine": 5405
+    },
+    {
+      "file": "src/render-performance.js",
+      "install": "install_render_performance",
+      "originalScriptLine": 5450
+    },
+    {
+      "file": "src/field-book.js",
+      "install": "install_field_book",
+      "originalScriptLine": 5471
+    },
+    {
+      "file": "src/remarks-and-radio.js",
+      "install": "install_remarks_and_radio",
+      "originalScriptLine": 5521
+    },
+    {
+      "file": "src/supporting-fire.js",
+      "install": "install_supporting_fire",
+      "originalScriptLine": 5625
+    },
+    {
+      "file": "src/ordnance-effects.js",
+      "install": "install_ordnance_effects",
+      "originalScriptLine": 5669
+    },
+    {
+      "file": "src/service-record-and-closing.js",
+      "install": "install_service_record_and_closing",
+      "originalScriptLine": 5775
+    },
+    {
+      "file": "src/rest-and-dugouts.js",
+      "install": "install_rest_and_dugouts",
+      "originalScriptLine": 5968
+    },
+    {
+      "file": "src/support-negotiations.js",
+      "install": "install_support_negotiations",
+      "originalScriptLine": 6297
+    },
+    {
+      "file": "src/planned-recon.js",
+      "install": "install_planned_recon",
+      "originalScriptLine": 6440
+    },
+    {
+      "file": "src/grenades.js",
+      "install": "install_grenades",
+      "originalScriptLine": 6565
+    },
+    {
+      "file": "src/soldier-vision.js",
+      "install": "install_soldier_vision"
+    },
+    {
+      "file": "src/startup.js",
+      "install": "install_startup",
+      "originalScriptLine": 6669
+    }
+  ],
+  "support": [
+    "src/battlefield-camera.js",
+    "src/battlefield-depth.js",
+    "src/contracts.js",
+    "src/composition.js",
+    "src/main.js"
+  ],
+  "styles": [
+    {
+      "file": "src/styles/01-base.css",
+      "attrs": ""
+    },
+    {
+      "file": "src/styles/02-battlefield.css",
+      "attrs": ""
+    },
+    {
+      "file": "src/styles/03-accessibility.css",
+      "attrs": " id=\"mw-batch-accessibility-fixes\""
+    },
+    {
+      "file": "src/styles/04-rotation.css",
+      "attrs": ""
+    },
+    {
+      "file": "src/styles/05-tutorial-keys.css",
+      "attrs": ""
+    },
+    {
+      "file": "src/styles/06-scrolling.css",
+      "attrs": ""
+    },
+    {
+      "file": "src/styles/07-game-setup.css",
+      "attrs": ""
+    },
+    {
+      "file": "src/styles/08-intelligence.css",
+      "attrs": ""
+    },
+    {
+      "file": "src/styles/09-setup-actions.css",
+      "attrs": ""
+    },
+    {
+      "file": "src/styles/10-typography.css",
+      "attrs": ""
+    },
+    {
+      "file": "src/styles/11-journal-layout.css",
+      "attrs": ""
+    },
+    {
+      "file": "src/styles/12-journal-paper.css",
+      "attrs": ""
+    },
+    {
+      "file": "src/styles/13-journal-close.css",
+      "attrs": ""
+    },
+    {
+      "file": "src/styles/14-correspondence.css",
+      "attrs": ""
+    },
+    {
+      "file": "src/styles/15-gun-returns.css",
+      "attrs": ""
+    },
+    {
+      "file": "src/styles/16-soldier-remarks.css",
+      "attrs": ""
+    },
+    {
+      "file": "src/styles/17-ordnance.css",
+      "attrs": ""
+    },
+    {
+      "file": "src/styles/18-closing-report.css",
+      "attrs": ""
+    },
+    {
+      "file": "src/styles/19-dugouts.css",
+      "attrs": ""
+    },
+    {
+      "file": "src/styles/20-tutorial-captain.css",
+      "attrs": ""
+    },
+    {
+      "file": "src/styles/21-support.css",
+      "attrs": ""
+    },
+    {
+      "file": "src/styles/22-support-heading.css",
+      "attrs": ""
+    },
+    {
+      "file": "src/styles/23-aged-paper.css",
+      "attrs": " id=\"mw-correspondence-paper\""
+    },
+    {
+      "file": "src/styles/24-weekly-paper.css",
+      "attrs": ""
+    },
+    {
+      "file": "src/styles/25-journal-newsprint.css",
+      "attrs": " id=\"mw-journal-newsprint\""
+    }
+  ],
+  "media": [
+    {
+      "file": "src/media/soldiers-friendly.png",
+      "mime": "image/png",
+      "sha256": "7b7c432171fff737094950e7531a6c07dc5e43ff58c4633662ab68c44ae09abc",
+      "bytes": 44038,
+      "token": "@@asset:soldiers-friendly.png@@"
+    },
+    {
+      "file": "src/media/soldiers-enemy.png",
+      "mime": "image/png",
+      "sha256": "cfd4443028323802ddf5264314db36cc220c2589a26a57f5a51b377ea2273f03",
+      "bytes": 40181,
+      "token": "@@asset:soldiers-enemy.png@@"
+    },
+    {
+      "file": "src/media/machine-gun.png",
+      "mime": "image/png",
+      "sha256": "ce2e3c73ef6e7412ac4a25b0003a4df4cf8232b3465747b32eb880a175aed715",
+      "bytes": 40307,
+      "token": "@@asset:machine-gun.png@@"
+    },
+    {
+      "file": "src/media/gunners.png",
+      "mime": "image/png",
+      "sha256": "b5e084bb77104cdaaf90e976e7a1b1c5a2f8889d2fd45c74d9797901146f53e1",
+      "bytes": 30744,
+      "token": "@@asset:gunners.png@@"
+    },
+    {
+      "file": "src/media/distant-explosion.m4a",
+      "mime": "audio/mp4",
+      "sha256": "fb3e04a7c35be46603d2f2e44bcf595b567acdd48b3205fd69e28b29c3a6627f",
+      "bytes": 57993,
+      "token": "@@asset:distant-explosion.m4a@@"
+    },
+    {
+      "file": "src/media/friendly-rifle.m4a",
+      "mime": "audio/mp4",
+      "sha256": "e43358cdde4d33e77d29c8871ee4af94fdf79394dc68a5657a6b60f71dc708e1",
+      "bytes": 37904,
+      "token": "@@asset:friendly-rifle.m4a@@"
+    },
+    {
+      "file": "src/media/enemy-rifle.m4a",
+      "mime": "audio/mp4",
+      "sha256": "525a52ef8cdec735345f8c650fdbffbae70a9e42762afd04aa6c85e1856c7670",
+      "bytes": 31957,
+      "token": "@@asset:enemy-rifle.m4a@@"
+    },
+    {
+      "file": "src/media/attack-whistle.m4a",
+      "mime": "audio/mp4",
+      "sha256": "0be9a6a7f83c50ff850666f02d757b55321d4e8814c4ade0419bc017edae1342",
+      "bytes": 88987,
+      "token": "@@asset:attack-whistle.m4a@@"
+    },
+    {
+      "file": "src/media/rain.m4a",
+      "mime": "audio/mp4",
+      "sha256": "1189073b0db81f6e09ab1cfb34ee51972d1e9275ec930973537c15490e5fc807",
+      "bytes": 1023920,
+      "token": "@@asset:rain.m4a@@"
+    },
+    {
+      "file": "src/media/plane.m4a",
+      "mime": "audio/mp4",
+      "sha256": "8381576532c377808c64d56dafa371c625a60076b89a60ac6b7309f3c6c506b0",
+      "bytes": 131693,
+      "token": "@@asset:plane.m4a@@"
+    },
+    {
+      "file": "src/media/radio-song.m4a",
+      "mime": "audio/mp4",
+      "sha256": "3998d0982a8ee64de70cdd2a45edd126b27691a22363b82f1770e86c440f0c23",
+      "bytes": 734782,
+      "token": "@@asset:radio-song.m4a@@"
+    }
+  ],
+  "baseline": {
+    "file": "backups/mud-and-wire-before-modular-conversion-2026-12-10.html",
+    "sha256": "da4e7527dd8daa1be67fb3703a2df91949577d50a6e0b1bb29f021b8ef6d0f74"
+  },
+  "removedShadowedFunctions": [
+    {
+      "name": "flareStep",
+      "line": 1561,
+      "activeLine": 3686
+    },
+    {
+      "name": "flareSvg",
+      "line": 1562,
+      "activeLine": 3708
+    },
+    {
+      "name": "enemyRaidVisible",
+      "line": 1587,
+      "activeLine": 3734
+    },
+    {
+      "name": "completeEnemyRaid",
+      "line": 1624,
+      "activeLine": 3739
+    },
+    {
+      "name": "endEnemyRaid",
+      "line": 1629,
+      "activeLine": 3770
+    },
+    {
+      "name": "enemyRaidStep",
+      "line": 1631,
+      "activeLine": 3782
+    }
+  ],
+  "bindingOwners": [
+    {
+      "name": "app",
+      "module": "src/runtime.js"
+    },
+    {
+      "name": "mwFrameLastStep",
+      "module": "src/runtime.js"
+    },
+    {
+      "name": "G",
+      "module": "src/runtime.js"
+    },
+    {
+      "name": "toastTimer",
+      "module": "src/runtime.js"
+    },
+    {
+      "name": "SID",
+      "module": "src/runtime.js"
+    },
+    {
+      "name": "ART",
+      "module": "src/runtime.js"
+    },
+    {
+      "name": "NAMEPOOL",
+      "module": "src/runtime.js"
+    },
+    {
+      "name": "attackWhistleContext",
+      "module": "src/runtime.js"
+    },
+    {
+      "name": "MW_SETTINGS_KEY",
+      "module": "src/settings.js"
+    },
+    {
+      "name": "MW_CONTROL_DEFS",
+      "module": "src/settings.js"
+    },
+    {
+      "name": "defaultSettings",
+      "module": "src/settings.js"
+    },
+    {
+      "name": "normalBinding",
+      "module": "src/settings.js"
+    },
+    {
+      "name": "cleanSettings",
+      "module": "src/settings.js"
+    },
+    {
+      "name": "MW_SETTINGS",
+      "module": "src/settings.js"
+    },
+    {
+      "name": "MW_SETTINGS_UI",
+      "module": "src/settings.js"
+    },
+    {
+      "name": "mwHeldKeys",
+      "module": "src/settings.js"
+    },
+    {
+      "name": "mwNormalisedEvents",
+      "module": "src/settings.js"
+    },
+    {
+      "name": "mwOriginalHints",
+      "module": "src/settings.js"
+    },
+    {
+      "name": "bindingLabel",
+      "module": "src/settings.js"
+    },
+    {
+      "name": "settingsSnapshot",
+      "module": "src/settings.js"
+    },
+    {
+      "name": "publishSettings",
+      "module": "src/settings.js"
+    },
+    {
+      "name": "applySettingsSnapshot",
+      "module": "src/settings.js"
+    },
+    {
+      "name": "multiSelectHeld",
+      "module": "src/settings.js"
+    },
+    {
+      "name": "mwSetBinding",
+      "module": "src/settings.js"
+    },
+    {
+      "name": "mwBeginSettings",
+      "module": "src/settings.js"
+    },
+    {
+      "name": "mwCloseSettings",
+      "module": "src/settings.js"
+    },
+    {
+      "name": "settingsMarkup",
+      "module": "src/settings.js"
+    },
+    {
+      "name": "renderSettingsOnly",
+      "module": "src/settings.js"
+    },
+    {
+      "name": "mwSettingsAction",
+      "module": "src/settings.js"
+    },
+    {
+      "name": "mwCaptureKeyHook",
+      "module": "src/settings.js"
+    },
+    {
+      "name": "mwCaptureKey",
+      "module": "src/settings.js"
+    },
+    {
+      "name": "boundHintText",
+      "module": "src/settings.js"
+    },
+    {
+      "name": "refreshBoundKeyHints",
+      "module": "src/settings.js"
+    },
+    {
+      "name": "renderSettingsEntrypoints",
+      "module": "src/settings.js"
+    },
+    {
+      "name": "accessibilityBattlefieldMarkup",
+      "module": "src/settings.js"
+    },
+    {
+      "name": "COMMAND_PAGES",
+      "module": "src/configuration.js"
+    },
+    {
+      "name": "clamp",
+      "module": "src/configuration.js"
+    },
+    {
+      "name": "rnd",
+      "module": "src/configuration.js"
+    },
+    {
+      "name": "pick",
+      "module": "src/configuration.js"
+    },
+    {
+      "name": "shuffle",
+      "module": "src/configuration.js"
+    },
+    {
+      "name": "XS",
+      "module": "src/configuration.js"
+    },
+    {
+      "name": "UNIT_SCALE",
+      "module": "src/configuration.js"
+    },
+    {
+      "name": "TN",
+      "module": "src/configuration.js"
+    },
+    {
+      "name": "SURNAMES",
+      "module": "src/configuration.js"
+    },
+    {
+      "name": "INITIALS",
+      "module": "src/configuration.js"
+    },
+    {
+      "name": "RANK",
+      "module": "src/configuration.js"
+    },
+    {
+      "name": "XPN",
+      "module": "src/configuration.js"
+    },
+    {
+      "name": "TOUR_DAYS",
+      "module": "src/configuration.js"
+    },
+    {
+      "name": "OPEN_ROLES",
+      "module": "src/configuration.js"
+    },
+    {
+      "name": "OFF_MAP",
+      "module": "src/configuration.js"
+    },
+    {
+      "name": "DIFFICULTY_LEVELS",
+      "module": "src/configuration.js"
+    },
+    {
+      "name": "difficultyConfigFor",
+      "module": "src/configuration.js"
+    },
+    {
+      "name": "difficultyConfig",
+      "module": "src/configuration.js"
+    },
+    {
+      "name": "difficultyMoraleLoss",
+      "module": "src/configuration.js"
+    },
+    {
+      "name": "difficultyRationOrder",
+      "module": "src/configuration.js"
+    },
+    {
+      "name": "difficultyDeliveryDelayChance",
+      "module": "src/configuration.js"
+    },
+    {
+      "name": "difficultyInspectRations",
+      "module": "src/configuration.js"
+    },
+    {
+      "name": "GAME_MODES",
+      "module": "src/configuration.js"
+    },
+    {
+      "name": "NEW_GAME_OPTIONS",
+      "module": "src/configuration.js"
+    },
+    {
+      "name": "normalizeGameOptions",
+      "module": "src/configuration.js"
+    },
+    {
+      "name": "isScriptedCampaign",
+      "module": "src/configuration.js"
+    },
+    {
+      "name": "gameModeLabel",
+      "module": "src/configuration.js"
+    },
+    {
+      "name": "gameDifficultyLabel",
+      "module": "src/configuration.js"
+    },
+    {
+      "name": "gameStatusLabel",
+      "module": "src/configuration.js"
+    },
+    {
+      "name": "modeDay",
+      "module": "src/configuration.js"
+    },
+    {
+      "name": "modeDeliveryDay",
+      "module": "src/configuration.js"
+    },
+    {
+      "name": "startNewGame",
+      "module": "src/configuration.js"
+    },
+    {
+      "name": "newGameSetupMarkup",
+      "module": "src/configuration.js"
+    },
+    {
+      "name": "pauseMenuMarkup",
+      "module": "src/configuration.js"
+    },
+    {
+      "name": "WORKS",
+      "module": "src/configuration.js"
+    },
+    {
+      "name": "RAIDS",
+      "module": "src/configuration.js"
+    },
+    {
+      "name": "CAP",
+      "module": "src/configuration.js"
+    },
+    {
+      "name": "SAP",
+      "module": "src/configuration.js"
+    },
+    {
+      "name": "HOSPITAL",
+      "module": "src/configuration.js"
+    },
+    {
+      "name": "SOLDIER_FRAME_DEFS",
+      "module": "src/sprite-definitions.js"
+    },
+    {
+      "name": "MACHINE_GUN_DEFS",
+      "module": "src/sprite-definitions.js"
+    },
+    {
+      "name": "BATTLE_OUTLINE_DEFS",
+      "module": "src/sprite-definitions.js"
+    },
+    {
+      "name": "GUNNER_SPRITE_DEFS",
+      "module": "src/sprite-definitions.js"
+    },
+    {
+      "name": "SOLDIER_FRAME_METRICS",
+      "module": "src/sprite-definitions.js"
+    },
+    {
+      "name": "TRENCH_PATHS",
+      "module": "src/sprite-definitions.js"
+    },
+    {
+      "name": "groundTexture",
+      "module": "src/sprite-definitions.js"
+    },
+    {
+      "name": "cleanConnectionPaths",
+      "module": "src/sprite-definitions.js"
+    },
+    {
+      "name": "TB_DEF",
+      "module": "src/sprite-definitions.js"
+    },
+    {
+      "name": "tPts",
+      "module": "src/terrain-art.js"
+    },
+    {
+      "name": "tSample",
+      "module": "src/terrain-art.js"
+    },
+    {
+      "name": "tLen",
+      "module": "src/terrain-art.js"
+    },
+    {
+      "name": "tSegDist",
+      "module": "src/terrain-art.js"
+    },
+    {
+      "name": "tNearFloor",
+      "module": "src/terrain-art.js"
+    },
+    {
+      "name": "tOffsetLine",
+      "module": "src/terrain-art.js"
+    },
+    {
+      "name": "f1",
+      "module": "src/terrain-art.js"
+    },
+    {
+      "name": "trenchArtSvg",
+      "module": "src/terrain-art.js"
+    },
+    {
+      "name": "trenchArtImage",
+      "module": "src/terrain-art.js"
+    },
+    {
+      "name": "trenchNetworkArt",
+      "module": "src/terrain-art.js"
+    },
+    {
+      "name": "trenchUpgradeArt",
+      "module": "src/terrain-art.js"
+    },
+    {
+      "name": "rifleCratePositions",
+      "module": "src/terrain-art.js"
+    },
+    {
+      "name": "rifleCrateAlcoves",
+      "module": "src/terrain-art.js"
+    },
+    {
+      "name": "rifleStockCrates",
+      "module": "src/terrain-art.js"
+    },
+    {
+      "name": "trenchLights",
+      "module": "src/terrain-art.js"
+    },
+    {
+      "name": "fieldRandom",
+      "module": "src/terrain-art.js"
+    },
+    {
+      "name": "shellHoleArt",
+      "module": "src/terrain-art.js"
+    },
+    {
+      "name": "fieldArt",
+      "module": "src/terrain-art.js"
+    },
+    {
+      "name": "fieldWire",
+      "module": "src/terrain-art.js"
+    },
+    {
+      "name": "organicWire",
+      "module": "src/terrain-art.js"
+    },
+    {
+      "name": "centralSapBuilt",
+      "module": "src/terrain-art.js"
+    },
+    {
+      "name": "wireSvg",
+      "module": "src/terrain-art.js"
+    },
+    {
+      "name": "mk",
+      "module": "src/initial-state.js"
+    },
+    {
+      "name": "init",
+      "module": "src/initial-state.js"
+    },
+    {
+      "name": "SHELL_INTERVAL",
+      "module": "src/supplies-and-calendar.js"
+    },
+    {
+      "name": "SHELL_RELOAD",
+      "module": "src/supplies-and-calendar.js"
+    },
+    {
+      "name": "SHELL_MORALE_FLOOR",
+      "module": "src/supplies-and-calendar.js"
+    },
+    {
+      "name": "rationRate",
+      "module": "src/supplies-and-calendar.js"
+    },
+    {
+      "name": "rationForecast",
+      "module": "src/supplies-and-calendar.js"
+    },
+    {
+      "name": "foodRecovery",
+      "module": "src/supplies-and-calendar.js"
+    },
+    {
+      "name": "stockLine",
+      "module": "src/supplies-and-calendar.js"
+    },
+    {
+      "name": "stockRoute",
+      "module": "src/supplies-and-calendar.js"
+    },
+    {
+      "name": "pendingSupplyText",
+      "module": "src/supplies-and-calendar.js"
+    },
+    {
+      "name": "supplyContents",
+      "module": "src/supplies-and-calendar.js"
+    },
+    {
+      "name": "supplyReadinessStep",
+      "module": "src/supplies-and-calendar.js"
+    },
+    {
+      "name": "supplyJournal",
+      "module": "src/supplies-and-calendar.js"
+    },
+    {
+      "name": "mwByIdCache",
+      "module": "src/supplies-and-calendar.js"
+    },
+    {
+      "name": "byId",
+      "module": "src/supplies-and-calendar.js"
+    },
+    {
+      "name": "alive",
+      "module": "src/supplies-and-calendar.js"
+    },
+    {
+      "name": "owner",
+      "module": "src/supplies-and-calendar.js"
+    },
+    {
+      "name": "inT",
+      "module": "src/supplies-and-calendar.js"
+    },
+    {
+      "name": "crewAll",
+      "module": "src/supplies-and-calendar.js"
+    },
+    {
+      "name": "linkState",
+      "module": "src/supplies-and-calendar.js"
+    },
+    {
+      "name": "isolated",
+      "module": "src/supplies-and-calendar.js"
+    },
+    {
+      "name": "mgActive",
+      "module": "src/supplies-and-calendar.js"
+    },
+    {
+      "name": "isRain",
+      "module": "src/supplies-and-calendar.js"
+    },
+    {
+      "name": "isNight",
+      "module": "src/supplies-and-calendar.js"
+    },
+    {
+      "name": "label",
+      "module": "src/supplies-and-calendar.js"
+    },
+    {
+      "name": "tn",
+      "module": "src/supplies-and-calendar.js"
+    },
+    {
+      "name": "later",
+      "module": "src/supplies-and-calendar.js"
+    },
+    {
+      "name": "rearDelay",
+      "module": "src/supplies-and-calendar.js"
+    },
+    {
+      "name": "wireOff",
+      "module": "src/supplies-and-calendar.js"
+    },
+    {
+      "name": "wireX",
+      "module": "src/supplies-and-calendar.js"
+    },
+    {
+      "name": "assaultInTrench",
+      "module": "src/supplies-and-calendar.js"
+    },
+    {
+      "name": "soldierMorale",
+      "module": "src/supplies-and-calendar.js"
+    },
+    {
+      "name": "weight",
+      "module": "src/supplies-and-calendar.js"
+    },
+    {
+      "name": "sumW",
+      "module": "src/supplies-and-calendar.js"
+    },
+    {
+      "name": "desc",
+      "module": "src/supplies-and-calendar.js"
+    },
+    {
+      "name": "msg",
+      "module": "src/supplies-and-calendar.js"
+    },
+    {
+      "name": "clock",
+      "module": "src/supplies-and-calendar.js"
+    },
+    {
+      "name": "dayClock",
+      "module": "src/supplies-and-calendar.js"
+    },
+    {
+      "name": "campaignDawn",
+      "module": "src/supplies-and-calendar.js"
+    },
+    {
+      "name": "campaignMorning",
+      "module": "src/supplies-and-calendar.js"
+    },
+    {
+      "name": "startCampaignWeek",
+      "module": "src/supplies-and-calendar.js"
+    },
+    {
+      "name": "awardWeeklyObjective",
+      "module": "src/supplies-and-calendar.js"
+    },
+    {
+      "name": "updateWeeklyObjectives",
+      "module": "src/supplies-and-calendar.js"
+    },
+    {
+      "name": "closeCampaignWeek",
+      "module": "src/supplies-and-calendar.js"
+    },
+    {
+      "name": "planCalendarEvents",
+      "module": "src/supplies-and-calendar.js"
+    },
+    {
+      "name": "reviewDeliverySchedules",
+      "module": "src/supplies-and-calendar.js"
+    },
+    {
+      "name": "deliveryLabel",
+      "module": "src/supplies-and-calendar.js"
+    },
+    {
+      "name": "resolveRecon",
+      "module": "src/supplies-and-calendar.js"
+    },
+    {
+      "name": "processCalendarEvents",
+      "module": "src/supplies-and-calendar.js"
+    },
+    {
+      "name": "supplyDeliveryPath",
+      "module": "src/supplies-and-calendar.js"
+    },
+    {
+      "name": "advanceSupplyRuns",
+      "module": "src/supplies-and-calendar.js"
+    },
+    {
+      "name": "fogHit",
+      "module": "src/supplies-and-calendar.js"
+    },
+    {
+      "name": "dawnAndDusk",
+      "module": "src/supplies-and-calendar.js"
+    },
+    {
+      "name": "fogLayer",
+      "module": "src/supplies-and-calendar.js"
+    },
+    {
+      "name": "dayPhase",
+      "module": "src/supplies-and-calendar.js"
+    },
+    {
+      "name": "nightStrength",
+      "module": "src/supplies-and-calendar.js"
+    },
+    {
+      "name": "mixHex",
+      "module": "src/supplies-and-calendar.js"
+    },
+    {
+      "name": "nightTone",
+      "module": "src/supplies-and-calendar.js"
+    },
+    {
+      "name": "nightRect",
+      "module": "src/supplies-and-calendar.js"
+    },
+    {
+      "name": "unitColourTransfer",
+      "module": "src/lighting-and-lifecycle.js"
+    },
+    {
+      "name": "unitColourFilter",
+      "module": "src/lighting-and-lifecycle.js"
+    },
+    {
+      "name": "nightColor",
+      "module": "src/lighting-and-lifecycle.js"
+    },
+    {
+      "name": "playAttackWhistle",
+      "module": "src/lighting-and-lifecycle.js"
+    },
+    {
+      "name": "toast",
+      "module": "src/lighting-and-lifecycle.js"
+    },
+    {
+      "name": "start",
+      "module": "src/lighting-and-lifecycle.js"
+    },
+    {
+      "name": "pause",
+      "module": "src/lighting-and-lifecycle.js"
+    },
+    {
+      "name": "finish",
+      "module": "src/lighting-and-lifecycle.js"
+    },
+    {
+      "name": "removeFromAssault",
+      "module": "src/casualties-and-rotation.js"
+    },
+    {
+      "name": "dropRescue",
+      "module": "src/casualties-and-rotation.js"
+    },
+    {
+      "name": "leaveParty",
+      "module": "src/casualties-and-rotation.js"
+    },
+    {
+      "name": "wound",
+      "module": "src/casualties-and-rotation.js"
+    },
+    {
+      "name": "rearHospitalRoute",
+      "module": "src/casualties-and-rotation.js"
+    },
+    {
+      "name": "routePoint",
+      "module": "src/casualties-and-rotation.js"
+    },
+    {
+      "name": "hospitalRouteClear",
+      "module": "src/casualties-and-rotation.js"
+    },
+    {
+      "name": "queueHospitalEvac",
+      "module": "src/casualties-and-rotation.js"
+    },
+    {
+      "name": "hospitalPath",
+      "module": "src/casualties-and-rotation.js"
+    },
+    {
+      "name": "advanceHospitalRuns",
+      "module": "src/casualties-and-rotation.js"
+    },
+    {
+      "name": "casualty",
+      "module": "src/casualties-and-rotation.js"
+    },
+    {
+      "name": "sectionNco",
+      "module": "src/casualties-and-rotation.js"
+    },
+    {
+      "name": "ncoEffect",
+      "module": "src/casualties-and-rotation.js"
+    },
+    {
+      "name": "individualMoraleStep",
+      "module": "src/casualties-and-rotation.js"
+    },
+    {
+      "name": "rotationRoute",
+      "module": "src/casualties-and-rotation.js"
+    },
+    {
+      "name": "rotationPlan",
+      "module": "src/casualties-and-rotation.js"
+    },
+    {
+      "name": "startRotation",
+      "module": "src/casualties-and-rotation.js"
+    },
+    {
+      "name": "advanceRotation",
+      "module": "src/casualties-and-rotation.js"
+    },
+    {
+      "name": "rotationMenuMarkup",
+      "module": "src/casualties-and-rotation.js"
+    },
+    {
+      "name": "trenchRoutePoints",
+      "module": "src/movement-and-work.js"
+    },
+    {
+      "name": "connectionTravelPoints",
+      "module": "src/movement-and-work.js"
+    },
+    {
+      "name": "makeMoveRoute",
+      "module": "src/movement-and-work.js"
+    },
+    {
+      "name": "startMove",
+      "module": "src/movement-and-work.js"
+    },
+    {
+      "name": "movePos",
+      "module": "src/movement-and-work.js"
+    },
+    {
+      "name": "rows",
+      "module": "src/movement-and-work.js"
+    },
+    {
+      "name": "TRENCH_POINTS",
+      "module": "src/movement-and-work.js"
+    },
+    {
+      "name": "IDLE_NAMES",
+      "module": "src/movement-and-work.js"
+    },
+    {
+      "name": "trenchXAt",
+      "module": "src/movement-and-work.js"
+    },
+    {
+      "name": "baseLinePos",
+      "module": "src/movement-and-work.js"
+    },
+    {
+      "name": "trenchLifeDanger",
+      "module": "src/movement-and-work.js"
+    },
+    {
+      "name": "visibleIdle",
+      "module": "src/movement-and-work.js"
+    },
+    {
+      "name": "idlePosition",
+      "module": "src/movement-and-work.js"
+    },
+    {
+      "name": "setIdle",
+      "module": "src/movement-and-work.js"
+    },
+    {
+      "name": "clearTrenchIdle",
+      "module": "src/movement-and-work.js"
+    },
+    {
+      "name": "updateTrenchLife",
+      "module": "src/movement-and-work.js"
+    },
+    {
+      "name": "posOf",
+      "module": "src/movement-and-work.js"
+    },
+    {
+      "name": "standingCache",
+      "module": "src/movement-and-work.js"
+    },
+    {
+      "name": "standingOverlap",
+      "module": "src/movement-and-work.js"
+    },
+    {
+      "name": "BILLET_ROWS",
+      "module": "src/movement-and-work.js"
+    },
+    {
+      "name": "trenchBillet",
+      "module": "src/movement-and-work.js"
+    },
+    {
+      "name": "billetClearOfCrates",
+      "module": "src/movement-and-work.js"
+    },
+    {
+      "name": "trenchWaitingSpots",
+      "module": "src/movement-and-work.js"
+    },
+    {
+      "name": "validTrenchBillet",
+      "module": "src/movement-and-work.js"
+    },
+    {
+      "name": "machineGunCrewSpot",
+      "module": "src/movement-and-work.js"
+    },
+    {
+      "name": "reservedWaitingSpots",
+      "module": "src/movement-and-work.js"
+    },
+    {
+      "name": "chooseWaitingSpot",
+      "module": "src/movement-and-work.js"
+    },
+    {
+      "name": "queueSurplus",
+      "module": "src/movement-and-work.js"
+    },
+    {
+      "name": "clearBilletMovement",
+      "module": "src/movement-and-work.js"
+    },
+    {
+      "name": "placeInFriendlyTrench",
+      "module": "src/movement-and-work.js"
+    },
+    {
+      "name": "holdForOfficers",
+      "module": "src/movement-and-work.js"
+    },
+    {
+      "name": "settleFriendlyBillets",
+      "module": "src/movement-and-work.js"
+    },
+    {
+      "name": "ensureWaitingSpot",
+      "module": "src/movement-and-work.js"
+    },
+    {
+      "name": "receiveReinforcements",
+      "module": "src/movement-and-work.js"
+    },
+    {
+      "name": "beginWaitingSpotWalk",
+      "module": "src/movement-and-work.js"
+    },
+    {
+      "name": "hospitalWaitingSpot",
+      "module": "src/movement-and-work.js"
+    },
+    {
+      "name": "advanceWaitingSpotWalks",
+      "module": "src/movement-and-work.js"
+    },
+    {
+      "name": "workRoute",
+      "module": "src/movement-and-work.js"
+    },
+    {
+      "name": "workRoutePrefix",
+      "module": "src/movement-and-work.js"
+    },
+    {
+      "name": "workTravelDuration",
+      "module": "src/movement-and-work.js"
+    },
+    {
+      "name": "workTravelPosition",
+      "module": "src/movement-and-work.js"
+    },
+    {
+      "name": "workReady",
+      "module": "src/movement-and-work.js"
+    },
+    {
+      "name": "assignWorkParty",
+      "module": "src/movement-and-work.js"
+    },
+    {
+      "name": "returnFromWork",
+      "module": "src/movement-and-work.js"
+    },
+    {
+      "name": "advanceWorkTravel",
+      "module": "src/movement-and-work.js"
+    },
+    {
+      "name": "crossTime",
+      "module": "src/assaults.js"
+    },
+    {
+      "name": "assaultX",
+      "module": "src/assaults.js"
+    },
+    {
+      "name": "assaultEdgeX",
+      "module": "src/assaults.js"
+    },
+    {
+      "name": "assaultSoldierPosition",
+      "module": "src/assaults.js"
+    },
+    {
+      "name": "beginRetreatWalk",
+      "module": "src/assaults.js"
+    },
+    {
+      "name": "advanceRetreatWalks",
+      "module": "src/assaults.js"
+    },
+    {
+      "name": "launch",
+      "module": "src/assaults.js"
+    },
+    {
+      "name": "rescueWoundedOnRecall",
+      "module": "src/assaults.js"
+    },
+    {
+      "name": "forecast",
+      "module": "src/assaults.js"
+    },
+    {
+      "name": "endAssault",
+      "module": "src/assaults.js"
+    },
+    {
+      "name": "sendHome",
+      "module": "src/assaults.js"
+    },
+    {
+      "name": "beginTrenchFight",
+      "module": "src/assaults.js"
+    },
+    {
+      "name": "withdrawFromTrench",
+      "module": "src/assaults.js"
+    },
+    {
+      "name": "trenchFightStep",
+      "module": "src/assaults.js"
+    },
+    {
+      "name": "capture",
+      "module": "src/assaults.js"
+    },
+    {
+      "name": "MW_CRATER_LIMIT",
+      "module": "src/artillery-and-gas.js"
+    },
+    {
+      "name": "mwCraterArtCache",
+      "module": "src/artillery-and-gas.js"
+    },
+    {
+      "name": "addCrater",
+      "module": "src/artillery-and-gas.js"
+    },
+    {
+      "name": "impact",
+      "module": "src/artillery-and-gas.js"
+    },
+    {
+      "name": "gasProtect",
+      "module": "src/artillery-and-gas.js"
+    },
+    {
+      "name": "gasTick",
+      "module": "src/artillery-and-gas.js"
+    },
+    {
+      "name": "sel",
+      "module": "src/orders.js"
+    },
+    {
+      "name": "selectTroop",
+      "module": "src/orders.js"
+    },
+    {
+      "name": "selectTrench",
+      "module": "src/orders.js"
+    },
+    {
+      "name": "order",
+      "module": "src/orders.js"
+    },
+    {
+      "name": "workBlock",
+      "module": "src/orders.js"
+    },
+    {
+      "name": "startTrenchWork",
+      "module": "src/orders.js"
+    },
+    {
+      "name": "processTrenchProjects",
+      "module": "src/orders.js"
+    },
+    {
+      "name": "doAct",
+      "module": "src/orders.js"
+    },
+    {
+      "name": "dispatchGameAct",
+      "module": "src/orders.js"
+    },
+    {
+      "name": "raidBook",
+      "module": "src/friendly-raids.js"
+    },
+    {
+      "name": "raidRecord",
+      "module": "src/friendly-raids.js"
+    },
+    {
+      "name": "startRaid",
+      "module": "src/friendly-raids.js"
+    },
+    {
+      "name": "completeRaid",
+      "module": "src/friendly-raids.js"
+    },
+    {
+      "name": "finishRaid",
+      "module": "src/friendly-raids.js"
+    },
+    {
+      "name": "raidStep",
+      "module": "src/friendly-raids.js"
+    },
+    {
+      "name": "raidOutcomeMarkup",
+      "module": "src/friendly-raids.js"
+    },
+    {
+      "name": "raidJournalMarkup",
+      "module": "src/friendly-raids.js"
+    },
+    {
+      "name": "raidDebriefMarkup",
+      "module": "src/friendly-raids.js"
+    },
+    {
+      "name": "rescueStep",
+      "module": "src/friendly-raids.js"
+    },
+    {
+      "name": "flareStep",
+      "module": "src/night-watch.js"
+    },
+    {
+      "name": "flareSvg",
+      "module": "src/night-watch.js"
+    },
+    {
+      "name": "assaultWhy",
+      "module": "src/friendly-raids.js"
+    },
+    {
+      "name": "weatherGround",
+      "module": "src/friendly-raids.js"
+    },
+    {
+      "name": "waterSvg",
+      "module": "src/friendly-raids.js"
+    },
+    {
+      "name": "inSmoke",
+      "module": "src/friendly-raids.js"
+    },
+    {
+      "name": "smoked",
+      "module": "src/friendly-raids.js"
+    },
+    {
+      "name": "smokeAt",
+      "module": "src/friendly-raids.js"
+    },
+    {
+      "name": "smokeSvg",
+      "module": "src/friendly-raids.js"
+    },
+    {
+      "name": "NEWS",
+      "module": "src/friendly-raids.js"
+    },
+    {
+      "name": "LETTERS",
+      "module": "src/friendly-raids.js"
+    },
+    {
+      "name": "dawnPost",
+      "module": "src/friendly-raids.js"
+    },
+    {
+      "name": "patrolReport",
+      "module": "src/friendly-raids.js"
+    },
+    {
+      "name": "enemyGasCheck",
+      "module": "src/enemy-actions.js"
+    },
+    {
+      "name": "raidX",
+      "module": "src/enemy-actions.js"
+    },
+    {
+      "name": "enemyRaidVisible",
+      "module": "src/night-watch.js"
+    },
+    {
+      "name": "enemyRaidCheck",
+      "module": "src/enemy-actions.js"
+    },
+    {
+      "name": "spotEnemyRaid",
+      "module": "src/enemy-actions.js"
+    },
+    {
+      "name": "completeEnemyRaid",
+      "module": "src/night-watch.js"
+    },
+    {
+      "name": "endEnemyRaid",
+      "module": "src/night-watch.js"
+    },
+    {
+      "name": "enemyRaidStep",
+      "module": "src/night-watch.js"
+    },
+    {
+      "name": "ai",
+      "module": "src/enemy-actions.js"
+    },
+    {
+      "name": "tick",
+      "module": "src/simulation.js"
+    },
+    {
+      "name": "enemySoldierVisible",
+      "module": "src/simulation.js"
+    },
+    {
+      "name": "visibleCombatTarget",
+      "module": "src/simulation.js"
+    },
+    {
+      "name": "fireRifleRound",
+      "module": "src/simulation.js"
+    },
+    {
+      "name": "rifleCombatStep",
+      "module": "src/simulation.js"
+    },
+    {
+      "name": "simStep",
+      "module": "src/simulation.js"
+    },
+    {
+      "name": "loop",
+      "module": "src/simulation.js"
+    },
+    {
+      "name": "activitySvg",
+      "module": "src/soldier-rendering.js"
+    },
+    {
+      "name": "soldierGaits",
+      "module": "src/soldier-rendering.js"
+    },
+    {
+      "name": "WALK_ART",
+      "module": "src/soldier-rendering.js"
+    },
+    {
+      "name": "soldierGait",
+      "module": "src/soldier-rendering.js"
+    },
+    {
+      "name": "walkerGeometry",
+      "module": "src/soldier-rendering.js"
+    },
+    {
+      "name": "walkerMarkup",
+      "module": "src/soldier-rendering.js"
+    },
+    {
+      "name": "updateWalker",
+      "module": "src/soldier-rendering.js"
+    },
+    {
+      "name": "WORK_FRAMES",
+      "module": "src/soldier-rendering.js"
+    },
+    {
+      "name": "WORK_VIEW",
+      "module": "src/soldier-rendering.js"
+    },
+    {
+      "name": "WORK_STROKES",
+      "module": "src/soldier-rendering.js"
+    },
+    {
+      "name": "workFrameArt",
+      "module": "src/soldier-rendering.js"
+    },
+    {
+      "name": "workSpriteDefs",
+      "module": "src/soldier-rendering.js"
+    },
+    {
+      "name": "workPose",
+      "module": "src/soldier-rendering.js"
+    },
+    {
+      "name": "soldierPose",
+      "module": "src/soldier-rendering.js"
+    },
+    {
+      "name": "soldierFrameKey",
+      "module": "src/soldier-rendering.js"
+    },
+    {
+      "name": "soldierSpriteMarkup",
+      "module": "src/soldier-rendering.js"
+    },
+    {
+      "name": "updateSoldierPose",
+      "module": "src/soldier-rendering.js"
+    },
+    {
+      "name": "troopSvg",
+      "module": "src/soldier-rendering.js"
+    },
+    {
+      "name": "ownershipFlags",
+      "module": "src/soldier-rendering.js"
+    },
+    {
+      "name": "trenchHud",
+      "module": "src/soldier-rendering.js"
+    },
+    {
+      "name": "capturedLinkProgress",
+      "module": "src/trench-and-map-rendering.js"
+    },
+    {
+      "name": "sapPathD",
+      "module": "src/trench-and-map-rendering.js"
+    },
+    {
+      "name": "capturedLinkMask",
+      "module": "src/trench-and-map-rendering.js"
+    },
+    {
+      "name": "sapBag",
+      "module": "src/trench-and-map-rendering.js"
+    },
+    {
+      "name": "sapTapeArt",
+      "module": "src/trench-and-map-rendering.js"
+    },
+    {
+      "name": "sapHolesArt",
+      "module": "src/trench-and-map-rendering.js"
+    },
+    {
+      "name": "sapShallowArt",
+      "module": "src/trench-and-map-rendering.js"
+    },
+    {
+      "name": "capturedLinkArt",
+      "module": "src/trench-and-map-rendering.js"
+    },
+    {
+      "name": "consolidationArt",
+      "module": "src/trench-and-map-rendering.js"
+    },
+    {
+      "name": "linkVisualState",
+      "module": "src/trench-and-map-rendering.js"
+    },
+    {
+      "name": "linkVisualFrame",
+      "module": "src/trench-and-map-rendering.js"
+    },
+    {
+      "name": "communicationLinkPaths",
+      "module": "src/trench-and-map-rendering.js"
+    },
+    {
+      "name": "communicationPathD",
+      "module": "src/trench-and-map-rendering.js"
+    },
+    {
+      "name": "linkRenderHp",
+      "module": "src/trench-and-map-rendering.js"
+    },
+    {
+      "name": "communicationDamageSites",
+      "module": "src/trench-and-map-rendering.js"
+    },
+    {
+      "name": "communicationDamageMask",
+      "module": "src/trench-and-map-rendering.js"
+    },
+    {
+      "name": "communicationConditionDefs",
+      "module": "src/trench-and-map-rendering.js"
+    },
+    {
+      "name": "communicationRubble",
+      "module": "src/trench-and-map-rendering.js"
+    },
+    {
+      "name": "communicationDamageArt",
+      "module": "src/trench-and-map-rendering.js"
+    },
+    {
+      "name": "isCommunicationCrater",
+      "module": "src/trench-and-map-rendering.js"
+    },
+    {
+      "name": "communicationBlastHidden",
+      "module": "src/trench-and-map-rendering.js"
+    },
+    {
+      "name": "communicationHitArt",
+      "module": "src/trench-and-map-rendering.js"
+    },
+    {
+      "name": "communicationWorkArt",
+      "module": "src/trench-and-map-rendering.js"
+    },
+    {
+      "name": "communicationSurfaceArt",
+      "module": "src/trench-and-map-rendering.js"
+    },
+    {
+      "name": "linkSvg",
+      "module": "src/trench-and-map-rendering.js"
+    },
+    {
+      "name": "syncCommunicationVisuals",
+      "module": "src/trench-and-map-rendering.js"
+    },
+    {
+      "name": "rifleCrateHitTargets",
+      "module": "src/trench-and-map-rendering.js"
+    },
+    {
+      "name": "machineGunPosition",
+      "module": "src/trench-and-map-rendering.js"
+    },
+    {
+      "name": "machineGunHitTargets",
+      "module": "src/trench-and-map-rendering.js"
+    },
+    {
+      "name": "mgEmplacement",
+      "module": "src/trench-and-map-rendering.js"
+    },
+    {
+      "name": "mgEmplacements",
+      "module": "src/trench-and-map-rendering.js"
+    },
+    {
+      "name": "machineGunSvg",
+      "module": "src/trench-and-map-rendering.js"
+    },
+    {
+      "name": "isFieldImpact",
+      "module": "src/trench-and-map-rendering.js"
+    },
+    {
+      "name": "shellCraterArt",
+      "module": "src/trench-and-map-rendering.js"
+    },
+    {
+      "name": "shellCraterContent",
+      "module": "src/trench-and-map-rendering.js"
+    },
+    {
+      "name": "fieldImpactArt",
+      "module": "src/trench-and-map-rendering.js"
+    },
+    {
+      "name": "craterSvg",
+      "module": "src/trench-and-map-rendering.js"
+    },
+    {
+      "name": "syncShellCraterVisuals",
+      "module": "src/trench-and-map-rendering.js"
+    },
+    {
+      "name": "campGround",
+      "module": "src/trench-and-map-rendering.js"
+    },
+    {
+      "name": "trenchExits",
+      "module": "src/trench-and-map-rendering.js"
+    },
+    {
+      "name": "rearLinkArt",
+      "module": "src/trench-and-map-rendering.js"
+    },
+    {
+      "name": "supplyPartyArt",
+      "module": "src/trench-and-map-rendering.js"
+    },
+    {
+      "name": "fieldGunArt",
+      "module": "src/trench-and-map-rendering.js"
+    },
+    {
+      "name": "rearAssets",
+      "module": "src/trench-and-map-rendering.js"
+    },
+    {
+      "name": "baseTroopSvg",
+      "module": "src/trench-and-map-rendering.js"
+    },
+    {
+      "name": "baseRearAssets",
+      "module": "src/trench-and-map-rendering.js"
+    },
+    {
+      "name": "baseCompanyMarkup",
+      "module": "src/trench-and-map-rendering.js"
+    },
+    {
+      "name": "battlefieldBounds",
+      "module": "src/trench-and-map-rendering.js"
+    },
+    {
+      "name": "groundTextureUses",
+      "module": "src/trench-and-map-rendering.js"
+    },
+    {
+      "name": "mapSvg",
+      "module": "src/trench-and-map-rendering.js"
+    },
+    {
+      "name": "openObject",
+      "module": "src/trench-and-map-rendering.js"
+    },
+    {
+      "name": "startAim",
+      "module": "src/aiming-and-tour-end.js"
+    },
+    {
+      "name": "screenToMap",
+      "module": "src/aiming-and-tour-end.js"
+    },
+    {
+      "name": "cannonAt",
+      "module": "src/aiming-and-tour-end.js"
+    },
+    {
+      "name": "openMachineGunTarget",
+      "module": "src/aiming-and-tour-end.js"
+    },
+    {
+      "name": "machineGunMuzzle",
+      "module": "src/aiming-and-tour-end.js"
+    },
+    {
+      "name": "attackStateText",
+      "module": "src/aiming-and-tour-end.js"
+    },
+    {
+      "name": "reconSetupOverlay",
+      "module": "src/aiming-and-tour-end.js"
+    },
+    {
+      "name": "ordersBriefingOverlay",
+      "module": "src/aiming-and-tour-end.js"
+    },
+    {
+      "name": "trenchManagementOverlay",
+      "module": "src/aiming-and-tour-end.js"
+    },
+    {
+      "name": "finishTour",
+      "module": "src/aiming-and-tour-end.js"
+    },
+    {
+      "name": "campaignDate",
+      "module": "src/aiming-and-tour-end.js"
+    },
+    {
+      "name": "weeklyOrdersMarkup",
+      "module": "src/aiming-and-tour-end.js"
+    },
+    {
+      "name": "captainKnowledge",
+      "module": "src/captain-intelligence.js"
+    },
+    {
+      "name": "captainRandom",
+      "module": "src/captain-intelligence.js"
+    },
+    {
+      "name": "captainIntelligence",
+      "module": "src/captain-intelligence.js"
+    },
+    {
+      "name": "captainEnemySituation",
+      "module": "src/captain-intelligence.js"
+    },
+    {
+      "name": "reportCaptainPreparations",
+      "module": "src/captain-intelligence.js"
+    },
+    {
+      "name": "captainNotes",
+      "module": "src/captain-intelligence.js"
+    },
+    {
+      "name": "captainForecasts",
+      "module": "src/captain-intelligence.js"
+    },
+    {
+      "name": "captainForecastMarkup",
+      "module": "src/captain-intelligence.js"
+    },
+    {
+      "name": "captainCalendarEntryKnown",
+      "module": "src/captain-intelligence.js"
+    },
+    {
+      "name": "captainKnownEventText",
+      "module": "src/captain-intelligence.js"
+    },
+    {
+      "name": "captainIntelMarkup",
+      "module": "src/captain-intelligence.js"
+    },
+    {
+      "name": "captainObserveWeather",
+      "module": "src/captain-intelligence.js"
+    },
+    {
+      "name": "captainIntelStep",
+      "module": "src/captain-intelligence.js"
+    },
+    {
+      "name": "captainObserveEnemyShell",
+      "module": "src/captain-intelligence.js"
+    },
+    {
+      "name": "captainKnownOrdersMarkup",
+      "module": "src/captain-intelligence.js"
+    },
+    {
+      "name": "calendarOverlay",
+      "module": "src/captain-intelligence.js"
+    },
+    {
+      "name": "companyMarkup",
+      "module": "src/captain-intelligence.js"
+    },
+    {
+      "name": "projectileVisualIds",
+      "module": "src/captain-intelligence.js"
+    },
+    {
+      "name": "nextProjectileVisualId",
+      "module": "src/captain-intelligence.js"
+    },
+    {
+      "name": "projectileVisualId",
+      "module": "src/captain-intelligence.js"
+    },
+    {
+      "name": "syncProjectileVisuals",
+      "module": "src/captain-intelligence.js"
+    },
+    {
+      "name": "mwSetAttr",
+      "module": "src/scene-and-interface.js"
+    },
+    {
+      "name": "updateScene",
+      "module": "src/scene-and-interface.js"
+    },
+    {
+      "name": "uiRenderDepth",
+      "module": "src/scene-and-interface.js"
+    },
+    {
+      "name": "uiExtrasSeen",
+      "module": "src/scene-and-interface.js"
+    },
+    {
+      "name": "uiNodeKey",
+      "module": "src/scene-and-interface.js"
+    },
+    {
+      "name": "mwSvgKey",
+      "module": "src/scene-and-interface.js"
+    },
+    {
+      "name": "mwSyncSvgTree",
+      "module": "src/scene-and-interface.js"
+    },
+    {
+      "name": "syncUiChildren",
+      "module": "src/scene-and-interface.js"
+    },
+    {
+      "name": "syncUiNode",
+      "module": "src/scene-and-interface.js"
+    },
+    {
+      "name": "renderBattleApp",
+      "module": "src/scene-and-interface.js"
+    },
+    {
+      "name": "renderUiExtra",
+      "module": "src/scene-and-interface.js"
+    },
+    {
+      "name": "gameSpeedMarkup",
+      "module": "src/scene-and-interface.js"
+    },
+    {
+      "name": "draw",
+      "module": "src/scene-and-interface.js"
+    },
+    {
+      "name": "updateBattleScene",
+      "module": "src/scene-and-interface.js"
+    },
+    {
+      "name": "mwMapPan",
+      "module": "src/scene-and-interface.js"
+    },
+    {
+      "name": "endMapPan",
+      "module": "src/scene-and-interface.js"
+    },
+    {
+      "name": "resizeFrame",
+      "module": "src/scene-and-interface.js"
+    },
+    {
+      "name": "tutorial",
+      "module": "src/tutorial.js"
+    },
+    {
+      "name": "TUTORIAL_LESSONS",
+      "module": "src/tutorial.js"
+    },
+    {
+      "name": "TUTORIAL_CAPTAIN",
+      "module": "src/tutorial.js"
+    },
+    {
+      "name": "tutorialCaptainMarkup",
+      "module": "src/tutorial.js"
+    },
+    {
+      "name": "tutorialCopy",
+      "module": "src/tutorial.js"
+    },
+    {
+      "name": "tutorialClosePanels",
+      "module": "src/tutorial.js"
+    },
+    {
+      "name": "tutorialStart",
+      "module": "src/tutorial.js"
+    },
+    {
+      "name": "tutorialFinish",
+      "module": "src/tutorial.js"
+    },
+    {
+      "name": "tutorialNext",
+      "module": "src/tutorial.js"
+    },
+    {
+      "name": "tutorialObserve",
+      "module": "src/tutorial.js"
+    },
+    {
+      "name": "tutorialMarkup",
+      "module": "src/tutorial.js"
+    },
+    {
+      "name": "tutorialDrawBase",
+      "module": "src/tutorial.js"
+    },
+    {
+      "name": "tutorialActBase",
+      "module": "src/tutorial.js"
+    },
+    {
+      "name": "tutorialCannonBase",
+      "module": "src/tutorial.js"
+    },
+    {
+      "name": "tutorialTickBase",
+      "module": "src/tutorial.js"
+    },
+    {
+      "name": "DEPLOYMENT_POSTURES",
+      "module": "src/deployment.js"
+    },
+    {
+      "name": "deploymentReady",
+      "module": "src/deployment.js"
+    },
+    {
+      "name": "deploymentPopulation",
+      "module": "src/deployment.js"
+    },
+    {
+      "name": "deploymentPresent",
+      "module": "src/deployment.js"
+    },
+    {
+      "name": "deploymentOccupancy",
+      "module": "src/deployment.js"
+    },
+    {
+      "name": "deploymentShares",
+      "module": "src/deployment.js"
+    },
+    {
+      "name": "deploymentTargets",
+      "module": "src/deployment.js"
+    },
+    {
+      "name": "deploymentTransferProposal",
+      "module": "src/deployment.js"
+    },
+    {
+      "name": "deploymentRecommendation",
+      "module": "src/deployment.js"
+    },
+    {
+      "name": "initializeCustomShares",
+      "module": "src/deployment.js"
+    },
+    {
+      "name": "deploymentMarkup",
+      "module": "src/deployment.js"
+    },
+    {
+      "name": "deploymentAutoStep",
+      "module": "src/deployment.js"
+    },
+    {
+      "name": "deployTickBase",
+      "module": "src/deployment.js"
+    },
+    {
+      "name": "campaignLaunchBase",
+      "module": "src/deployment.js"
+    },
+    {
+      "name": "deployActBase",
+      "module": "src/deployment.js"
+    },
+    {
+      "name": "TOUR_SAVE_KEY",
+      "module": "src/scripted-campaign-and-saves.js"
+    },
+    {
+      "name": "GAME_SAVE_KEY",
+      "module": "src/scripted-campaign-and-saves.js"
+    },
+    {
+      "name": "TOUR_CHAPTERS",
+      "module": "src/scripted-campaign-and-saves.js"
+    },
+    {
+      "name": "tourDate",
+      "module": "src/scripted-campaign-and-saves.js"
+    },
+    {
+      "name": "tourEntry",
+      "module": "src/scripted-campaign-and-saves.js"
+    },
+    {
+      "name": "tourLog",
+      "module": "src/scripted-campaign-and-saves.js"
+    },
+    {
+      "name": "tourBegin",
+      "module": "src/scripted-campaign-and-saves.js"
+    },
+    {
+      "name": "tourReview",
+      "module": "src/scripted-campaign-and-saves.js"
+    },
+    {
+      "name": "tourDawn",
+      "module": "src/scripted-campaign-and-saves.js"
+    },
+    {
+      "name": "tourReturnToDuty",
+      "module": "src/scripted-campaign-and-saves.js"
+    },
+    {
+      "name": "tourReady",
+      "module": "src/scripted-campaign-and-saves.js"
+    },
+    {
+      "name": "tourHoldDuty",
+      "module": "src/scripted-campaign-and-saves.js"
+    },
+    {
+      "name": "TOUR_DIALOGUE",
+      "module": "src/scripted-campaign-and-saves.js"
+    },
+    {
+      "name": "TOUR_STAFF",
+      "module": "src/scripted-campaign-and-saves.js"
+    },
+    {
+      "name": "tourContext",
+      "module": "src/scripted-campaign-and-saves.js"
+    },
+    {
+      "name": "tourOfferDialogue",
+      "module": "src/scripted-campaign-and-saves.js"
+    },
+    {
+      "name": "tourAddScene",
+      "module": "src/scripted-campaign-and-saves.js"
+    },
+    {
+      "name": "tourRequestReport",
+      "module": "src/scripted-campaign-and-saves.js"
+    },
+    {
+      "name": "tourDispatchDelay",
+      "module": "src/scripted-campaign-and-saves.js"
+    },
+    {
+      "name": "tourApplyChoice",
+      "module": "src/scripted-campaign-and-saves.js"
+    },
+    {
+      "name": "tourResolveScene",
+      "module": "src/scripted-campaign-and-saves.js"
+    },
+    {
+      "name": "tourOpenEvent",
+      "module": "src/scripted-campaign-and-saves.js"
+    },
+    {
+      "name": "tourReportCut",
+      "module": "src/scripted-campaign-and-saves.js"
+    },
+    {
+      "name": "tourStep",
+      "module": "src/scripted-campaign-and-saves.js"
+    },
+    {
+      "name": "dispatchPending",
+      "module": "src/scripted-campaign-and-saves.js"
+    },
+    {
+      "name": "tourSaveMessage",
+      "module": "src/scripted-campaign-and-saves.js"
+    },
+    {
+      "name": "tourReadSave",
+      "module": "src/scripted-campaign-and-saves.js"
+    },
+    {
+      "name": "tourSave",
+      "module": "src/scripted-campaign-and-saves.js"
+    },
+    {
+      "name": "tourLoad",
+      "module": "src/scripted-campaign-and-saves.js"
+    },
+    {
+      "name": "tourHasSave",
+      "module": "src/scripted-campaign-and-saves.js"
+    },
+    {
+      "name": "tourEscape",
+      "module": "src/scripted-campaign-and-saves.js"
+    },
+    {
+      "name": "tourPlate",
+      "module": "src/scripted-campaign-and-saves.js"
+    },
+    {
+      "name": "tourGoalProgress",
+      "module": "src/scripted-campaign-and-saves.js"
+    },
+    {
+      "name": "tourOrdersMarkup",
+      "module": "src/scripted-campaign-and-saves.js"
+    },
+    {
+      "name": "tourUnread",
+      "module": "src/scripted-campaign-and-saves.js"
+    },
+    {
+      "name": "tourPanelMarkup",
+      "module": "src/scripted-campaign-and-saves.js"
+    },
+    {
+      "name": "openTourPanel",
+      "module": "src/scripted-campaign-and-saves.js"
+    },
+    {
+      "name": "drawWithoutTour",
+      "module": "src/scripted-campaign-and-saves.js"
+    },
+    {
+      "name": "actWithoutTour",
+      "module": "src/scripted-campaign-and-saves.js"
+    },
+    {
+      "name": "MW_DISTANT_EXPLOSION_AUDIO",
+      "module": "src/atmosphere-and-audio.js"
+    },
+    {
+      "name": "MW_FRIENDLY_RIFLE_AUDIO",
+      "module": "src/atmosphere-and-audio.js"
+    },
+    {
+      "name": "MW_ENEMY_RIFLE_AUDIO",
+      "module": "src/atmosphere-and-audio.js"
+    },
+    {
+      "name": "MW_ATTACK_WHISTLE_AUDIO",
+      "module": "src/atmosphere-and-audio.js"
+    },
+    {
+      "name": "MW_RAIN_AUDIO",
+      "module": "src/atmosphere-and-audio.js"
+    },
+    {
+      "name": "MW_PLANE_AUDIO",
+      "module": "src/atmosphere-and-audio.js"
+    },
+    {
+      "name": "MW_ATMOSPHERE",
+      "module": "src/atmosphere-and-audio.js"
+    },
+    {
+      "name": "MW_AUDIO",
+      "module": "src/atmosphere-and-audio.js"
+    },
+    {
+      "name": "atmosphereRandom",
+      "module": "src/atmosphere-and-audio.js"
+    },
+    {
+      "name": "MW_ATMOSPHERE_RANDOM",
+      "module": "src/atmosphere-and-audio.js"
+    },
+    {
+      "name": "MW_AUDIO_RANDOM",
+      "module": "src/atmosphere-and-audio.js"
+    },
+    {
+      "name": "atmosphereSettings",
+      "module": "src/atmosphere-and-audio.js"
+    },
+    {
+      "name": "atmosphereLive",
+      "module": "src/atmosphere-and-audio.js"
+    },
+    {
+      "name": "atmosphereState",
+      "module": "src/atmosphere-and-audio.js"
+    },
+    {
+      "name": "audioNoiseBuffer",
+      "module": "src/atmosphere-and-audio.js"
+    },
+    {
+      "name": "audioSet",
+      "module": "src/atmosphere-and-audio.js"
+    },
+    {
+      "name": "atmosphereUnlock",
+      "module": "src/atmosphere-and-audio.js"
+    },
+    {
+      "name": "syncPlaneSound",
+      "module": "src/atmosphere-and-audio.js"
+    },
+    {
+      "name": "atmosphereMix",
+      "module": "src/atmosphere-and-audio.js"
+    },
+    {
+      "name": "audioPan",
+      "module": "src/atmosphere-and-audio.js"
+    },
+    {
+      "name": "audioNoiseEvent",
+      "module": "src/atmosphere-and-audio.js"
+    },
+    {
+      "name": "audioToneEvent",
+      "module": "src/atmosphere-and-audio.js"
+    },
+    {
+      "name": "playSoundSample",
+      "module": "src/atmosphere-and-audio.js"
+    },
+    {
+      "name": "soundPlay",
+      "module": "src/atmosphere-and-audio.js"
+    },
+    {
+      "name": "atmosphereAmbient",
+      "module": "src/atmosphere-and-audio.js"
+    },
+    {
+      "name": "atmosphereContent",
+      "module": "src/atmosphere-and-audio.js"
+    },
+    {
+      "name": "atmosphereSvg",
+      "module": "src/atmosphere-and-audio.js"
+    },
+    {
+      "name": "rainLightLevels",
+      "module": "src/atmosphere-and-audio.js"
+    },
+    {
+      "name": "rainLightingSvg",
+      "module": "src/atmosphere-and-audio.js"
+    },
+    {
+      "name": "rainPaths",
+      "module": "src/atmosphere-and-audio.js"
+    },
+    {
+      "name": "rainSvg",
+      "module": "src/atmosphere-and-audio.js"
+    },
+    {
+      "name": "syncRainVisuals",
+      "module": "src/atmosphere-and-audio.js"
+    },
+    {
+      "name": "atmosphereStep",
+      "module": "src/atmosphere-and-audio.js"
+    },
+    {
+      "name": "companyEventRandom",
+      "module": "src/company-events.js"
+    },
+    {
+      "name": "mwCompanyOperationEventIndex",
+      "module": "src/company-events.js"
+    },
+    {
+      "name": "companyOperationEventMap",
+      "module": "src/company-events.js"
+    },
+    {
+      "name": "compactCampaignHistory",
+      "module": "src/company-events.js"
+    },
+    {
+      "name": "companyEventsInit",
+      "module": "src/company-events.js"
+    },
+    {
+      "name": "scheduleNextRandomOperation",
+      "module": "src/company-events.js"
+    },
+    {
+      "name": "companyEventDate",
+      "module": "src/company-events.js"
+    },
+    {
+      "name": "companyEventLog",
+      "module": "src/company-events.js"
+    },
+    {
+      "name": "startRatInfestation",
+      "module": "src/company-events.js"
+    },
+    {
+      "name": "companyAdoptScriptedEvent",
+      "module": "src/company-events.js"
+    },
+    {
+      "name": "companyOperationDeadline",
+      "module": "src/company-events.js"
+    },
+    {
+      "name": "companyOperationDeliveries",
+      "module": "src/company-events.js"
+    },
+    {
+      "name": "startCompanyOperation",
+      "module": "src/company-events.js"
+    },
+    {
+      "name": "syncCompanyOperationAttacks",
+      "module": "src/company-events.js"
+    },
+    {
+      "name": "resolveCompanyOperation",
+      "module": "src/company-events.js"
+    },
+    {
+      "name": "companyEventsStep",
+      "module": "src/company-events.js"
+    },
+    {
+      "name": "companyEventsDawn",
+      "module": "src/company-events.js"
+    },
+    {
+      "name": "regionalPressure",
+      "module": "src/company-events.js"
+    },
+    {
+      "name": "companyRatControls",
+      "module": "src/company-events.js"
+    },
+    {
+      "name": "companyEventAct",
+      "module": "src/company-events.js"
+    },
+    {
+      "name": "companyRegionalWeeklyMarkup",
+      "module": "src/company-events.js"
+    },
+    {
+      "name": "companyEventJournalMarkup",
+      "module": "src/company-events.js"
+    },
+    {
+      "name": "companyEventCalendarText",
+      "module": "src/company-events.js"
+    },
+    {
+      "name": "companyRatsSvg",
+      "module": "src/company-events.js"
+    },
+    {
+      "name": "nightWatchInit",
+      "module": "src/night-watch.js"
+    },
+    {
+      "name": "flareLightAt",
+      "module": "src/night-watch.js"
+    },
+    {
+      "name": "launchVeryLight",
+      "module": "src/night-watch.js"
+    },
+    {
+      "name": "orderVeryLight",
+      "module": "src/night-watch.js"
+    },
+    {
+      "name": "enemyRaidRecord",
+      "module": "src/night-watch.js"
+    },
+    {
+      "name": "spotEnemyRaidBeforeWatch",
+      "module": "src/night-watch.js"
+    },
+    {
+      "name": "nightWatchDawn",
+      "module": "src/night-watch.js"
+    },
+    {
+      "name": "nightWatchJournalMarkup",
+      "module": "src/night-watch.js"
+    },
+    {
+      "name": "canCommitSurplus",
+      "module": "src/rotations-and-surplus.js"
+    },
+    {
+      "name": "surplusMarkup",
+      "module": "src/rotations-and-surplus.js"
+    },
+    {
+      "name": "drawBeforeRotation",
+      "module": "src/rotations-and-surplus.js"
+    },
+    {
+      "name": "actBeforeRotation",
+      "module": "src/rotations-and-surplus.js"
+    },
+    {
+      "name": "drawBeforeSurplus",
+      "module": "src/rotations-and-surplus.js"
+    },
+    {
+      "name": "doActBeforeSurplus",
+      "module": "src/rotations-and-surplus.js"
+    },
+    {
+      "name": "hasSelectionOrders",
+      "module": "src/selection-orders.js"
+    },
+    {
+      "name": "selectionAssaultBlock",
+      "module": "src/selection-orders.js"
+    },
+    {
+      "name": "orderPanelButton",
+      "module": "src/selection-orders.js"
+    },
+    {
+      "name": "selectionOrdersMarkup",
+      "module": "src/selection-orders.js"
+    },
+    {
+      "name": "orderMoveTargets",
+      "module": "src/selection-orders.js"
+    },
+    {
+      "name": "hasBattlefieldPanel",
+      "module": "src/selection-orders.js"
+    },
+    {
+      "name": "battlefieldObjectPanelMarkup",
+      "module": "src/selection-orders.js"
+    },
+    {
+      "name": "radialMarkup",
+      "module": "src/selection-orders.js"
+    },
+    {
+      "name": "actBeforeSelectionPanel",
+      "module": "src/selection-orders.js"
+    },
+    {
+      "name": "journalCampaignMinute",
+      "module": "src/company-journal.js"
+    },
+    {
+      "name": "journalMetrics",
+      "module": "src/company-journal.js"
+    },
+    {
+      "name": "recordJournalSnapshot",
+      "module": "src/company-journal.js"
+    },
+    {
+      "name": "journalBaseline",
+      "module": "src/company-journal.js"
+    },
+    {
+      "name": "journalRecordDate",
+      "module": "src/company-journal.js"
+    },
+    {
+      "name": "journalTrend",
+      "module": "src/company-journal.js"
+    },
+    {
+      "name": "journalFlag",
+      "module": "src/company-journal.js"
+    },
+    {
+      "name": "journalDeliveryDescription",
+      "module": "src/company-journal.js"
+    },
+    {
+      "name": "journalSectorStatus",
+      "module": "src/company-journal.js"
+    },
+    {
+      "name": "companyOverviewMarkup",
+      "module": "src/company-journal.js"
+    },
+    {
+      "name": "tickBeforeJournalHistory",
+      "module": "src/company-journal.js"
+    },
+    {
+      "name": "actBeforeJournalOverview",
+      "module": "src/company-journal.js"
+    },
+    {
+      "name": "commandSection",
+      "module": "src/company-journal.js"
+    },
+    {
+      "name": "closeCommandPages",
+      "module": "src/company-journal.js"
+    },
+    {
+      "name": "openCommandPage",
+      "module": "src/company-journal.js"
+    },
+    {
+      "name": "commandPanel",
+      "module": "src/company-journal.js"
+    },
+    {
+      "name": "commandMenuMarkup",
+      "module": "src/company-journal.js"
+    },
+    {
+      "name": "actBeforeRaidDebrief",
+      "module": "src/command-screen.js"
+    },
+    {
+      "name": "actBeforeCommandMenu",
+      "module": "src/command-screen.js"
+    },
+    {
+      "name": "initBeforeCompanyFeatures",
+      "module": "src/company-integration.js"
+    },
+    {
+      "name": "tickBeforeCompanyFeatures",
+      "module": "src/company-integration.js"
+    },
+    {
+      "name": "dawnBeforeCompanyFeatures",
+      "module": "src/company-integration.js"
+    },
+    {
+      "name": "morningBeforeCompanyFeatures",
+      "module": "src/company-integration.js"
+    },
+    {
+      "name": "tourEventBeforeCompanyFeatures",
+      "module": "src/company-integration.js"
+    },
+    {
+      "name": "tourChoiceBeforeCompanyFeatures",
+      "module": "src/company-integration.js"
+    },
+    {
+      "name": "weeklyBeforeCompanyFeatures",
+      "module": "src/company-integration.js"
+    },
+    {
+      "name": "actionBeforeCompanyFeatures",
+      "module": "src/company-integration.js"
+    },
+    {
+      "name": "drawBeforeCompanyFeatures",
+      "module": "src/company-integration.js"
+    },
+    {
+      "name": "actBeforeGameModes",
+      "module": "src/company-integration.js"
+    },
+    {
+      "name": "sceneBeforeCompanyFeatures",
+      "module": "src/company-integration.js"
+    },
+    {
+      "name": "mwSceneFxLastPaint",
+      "module": "src/company-integration.js"
+    },
+    {
+      "name": "rifleBeforeCompanySounds",
+      "module": "src/company-integration.js"
+    },
+    {
+      "name": "impactBeforeCompanySounds",
+      "module": "src/company-integration.js"
+    },
+    {
+      "name": "pendingBeforeCompanySounds",
+      "module": "src/company-integration.js"
+    },
+    {
+      "name": "simBeforeCompanySounds",
+      "module": "src/company-integration.js"
+    },
+    {
+      "name": "launchBeforeCalendarHistory",
+      "module": "src/company-integration.js"
+    },
+    {
+      "name": "endAssaultBeforeCalendarHistory",
+      "module": "src/company-integration.js"
+    },
+    {
+      "name": "impactBeforeCaptainKnowledge",
+      "module": "src/company-integration.js"
+    },
+    {
+      "name": "tickBeforeCaptainKnowledge",
+      "module": "src/company-integration.js"
+    },
+    {
+      "name": "mwEnsureRoutes",
+      "module": "src/routes-and-hospital.js"
+    },
+    {
+      "name": "mwRouteHp",
+      "module": "src/routes-and-hospital.js"
+    },
+    {
+      "name": "mwRouteState",
+      "module": "src/routes-and-hospital.js"
+    },
+    {
+      "name": "mwBestRoute",
+      "module": "src/routes-and-hospital.js"
+    },
+    {
+      "name": "mwLinkState",
+      "module": "src/routes-and-hospital.js"
+    },
+    {
+      "name": "mwDamageRoute",
+      "module": "src/routes-and-hospital.js"
+    },
+    {
+      "name": "mwRepairRoute",
+      "module": "src/routes-and-hospital.js"
+    },
+    {
+      "name": "mwNearestRoute",
+      "module": "src/routes-and-hospital.js"
+    },
+    {
+      "name": "mwAvailableRoute",
+      "module": "src/routes-and-hospital.js"
+    },
+    {
+      "name": "mwMoveDuration",
+      "module": "src/routes-and-hospital.js"
+    },
+    {
+      "name": "mwHospitalDestination",
+      "module": "src/routes-and-hospital.js"
+    },
+    {
+      "name": "mwHospitalReturn",
+      "module": "src/routes-and-hospital.js"
+    },
+    {
+      "name": "mwHospitalPathBase",
+      "module": "src/routes-and-hospital.js"
+    },
+    {
+      "name": "mwHospitalTroopBase",
+      "module": "src/routes-and-hospital.js"
+    },
+    {
+      "name": "mwAssignWorkBase",
+      "module": "src/routes-and-hospital.js"
+    },
+    {
+      "name": "mwRouteRepairOrder",
+      "module": "src/routes-and-hospital.js"
+    },
+    {
+      "name": "mwRouteManagementBase",
+      "module": "src/routes-and-hospital.js"
+    },
+    {
+      "name": "mwHospitalPanelBase",
+      "module": "src/routes-and-hospital.js"
+    },
+    {
+      "name": "mwRootActBase",
+      "module": "src/routes-and-hospital.js"
+    },
+    {
+      "name": "mwRoutePairSignature",
+      "module": "src/routes-and-hospital.js"
+    },
+    {
+      "name": "mwAlignMoveArrays",
+      "module": "src/routes-and-hospital.js"
+    },
+    {
+      "name": "mwRefreshMovingRoutes",
+      "module": "src/routes-and-hospital.js"
+    },
+    {
+      "name": "mwRotationRouteBase",
+      "module": "src/routes-and-hospital.js"
+    },
+    {
+      "name": "mwRootTickBase",
+      "module": "src/routes-and-hospital.js"
+    },
+    {
+      "name": "mwRootDrawBase",
+      "module": "src/routes-and-hospital.js"
+    },
+    {
+      "name": "mwRationNumber",
+      "module": "src/journal-guides.js"
+    },
+    {
+      "name": "mwLedgerDay",
+      "module": "src/journal-guides.js"
+    },
+    {
+      "name": "mwRationChange",
+      "module": "src/journal-guides.js"
+    },
+    {
+      "name": "mwRationLedgerMarkup",
+      "module": "src/journal-guides.js"
+    },
+    {
+      "name": "mwMoraleGuideMarkup",
+      "module": "src/journal-guides.js"
+    },
+    {
+      "name": "mwRationsGuideMarkup",
+      "module": "src/journal-guides.js"
+    },
+    {
+      "name": "mwGuidesMarkup",
+      "module": "src/journal-guides.js"
+    },
+    {
+      "name": "mwGuideButtons",
+      "module": "src/journal-guides.js"
+    },
+    {
+      "name": "mwAttentionKind",
+      "module": "src/journal-guides.js"
+    },
+    {
+      "name": "mwAttentionText",
+      "module": "src/journal-guides.js"
+    },
+    {
+      "name": "mwAttentionMen",
+      "module": "src/journal-guides.js"
+    },
+    {
+      "name": "mwFocusAttention",
+      "module": "src/journal-guides.js"
+    },
+    {
+      "name": "mwAttentionMarkup",
+      "module": "src/journal-guides.js"
+    },
+    {
+      "name": "mwAttentionVisuals",
+      "module": "src/journal-guides.js"
+    },
+    {
+      "name": "mwJournalOpen",
+      "module": "src/journal-guides.js"
+    },
+    {
+      "name": "mwJournalClose",
+      "module": "src/journal-guides.js"
+    },
+    {
+      "name": "mwGuideCompanyBase",
+      "module": "src/journal-guides.js"
+    },
+    {
+      "name": "mwGuideOverviewBase",
+      "module": "src/journal-guides.js"
+    },
+    {
+      "name": "mwGuideDoActBase",
+      "module": "src/journal-guides.js"
+    },
+    {
+      "name": "mwGuideDrawBase",
+      "module": "src/journal-guides.js"
+    },
+    {
+      "name": "mwGuideSceneBase",
+      "module": "src/journal-guides.js"
+    },
+    {
+      "name": "MW_TUTORIAL_POSITION_KEY",
+      "module": "src/journal-guides.js"
+    },
+    {
+      "name": "mwTutorialDrag",
+      "module": "src/journal-guides.js"
+    },
+    {
+      "name": "mwReadTutorialPosition",
+      "module": "src/journal-guides.js"
+    },
+    {
+      "name": "mwTutorialSaved",
+      "module": "src/journal-guides.js"
+    },
+    {
+      "name": "mwSaveTutorialPosition",
+      "module": "src/journal-guides.js"
+    },
+    {
+      "name": "mwTutorialPosition",
+      "module": "src/journal-guides.js"
+    },
+    {
+      "name": "mwRationDisplayText",
+      "module": "src/journal-guides.js"
+    },
+    {
+      "name": "mwRationMsgBase",
+      "module": "src/journal-guides.js"
+    },
+    {
+      "name": "mwRationRenderBase",
+      "module": "src/journal-guides.js"
+    },
+    {
+      "name": "MW_COMBAT",
+      "module": "src/emplacements-and-wire.js"
+    },
+    {
+      "name": "mwGunContext",
+      "module": "src/emplacements-and-wire.js"
+    },
+    {
+      "name": "mwGunState",
+      "module": "src/emplacements-and-wire.js"
+    },
+    {
+      "name": "mwGunIndex",
+      "module": "src/emplacements-and-wire.js"
+    },
+    {
+      "name": "mwGuns",
+      "module": "src/emplacements-and-wire.js"
+    },
+    {
+      "name": "mwGunList",
+      "module": "src/emplacements-and-wire.js"
+    },
+    {
+      "name": "mwGunCrew",
+      "module": "src/emplacements-and-wire.js"
+    },
+    {
+      "name": "mwGunActive",
+      "module": "src/emplacements-and-wire.js"
+    },
+    {
+      "name": "mwGunnerReadiness",
+      "module": "src/emplacements-and-wire.js"
+    },
+    {
+      "name": "mwGunPosition",
+      "module": "src/emplacements-and-wire.js"
+    },
+    {
+      "name": "mwOriginalGunPosition",
+      "module": "src/emplacements-and-wire.js"
+    },
+    {
+      "name": "mwGunCrewSlot",
+      "module": "src/emplacements-and-wire.js"
+    },
+    {
+      "name": "mwOriginalGunCrewSpot",
+      "module": "src/emplacements-and-wire.js"
+    },
+    {
+      "name": "mwDestroyGun",
+      "module": "src/emplacements-and-wire.js"
+    },
+    {
+      "name": "mwWithGun",
+      "module": "src/emplacements-and-wire.js"
+    },
+    {
+      "name": "mwFreshGun",
+      "module": "src/emplacements-and-wire.js"
+    },
+    {
+      "name": "mwCombatState",
+      "module": "src/emplacements-and-wire.js"
+    },
+    {
+      "name": "mwSyncWire",
+      "module": "src/emplacements-and-wire.js"
+    },
+    {
+      "name": "mwWireSection",
+      "module": "src/emplacements-and-wire.js"
+    },
+    {
+      "name": "mwCutWire",
+      "module": "src/emplacements-and-wire.js"
+    },
+    {
+      "name": "mwArtilleryScatter",
+      "module": "src/emplacements-and-wire.js"
+    },
+    {
+      "name": "mwClassifyShell",
+      "module": "src/emplacements-and-wire.js"
+    },
+    {
+      "name": "mwPrepareShell",
+      "module": "src/emplacements-and-wire.js"
+    },
+    {
+      "name": "mwOriginalCannonAt",
+      "module": "src/emplacements-and-wire.js"
+    },
+    {
+      "name": "mwImpactBefore",
+      "module": "src/emplacements-and-wire.js"
+    },
+    {
+      "name": "mwWireSvgBefore",
+      "module": "src/emplacements-and-wire.js"
+    },
+    {
+      "name": "mwCaptureBefore",
+      "module": "src/emplacements-and-wire.js"
+    },
+    {
+      "name": "mwGunWreck",
+      "module": "src/emplacements-and-wire.js"
+    },
+    {
+      "name": "mwEmplacementsBefore",
+      "module": "src/emplacements-and-wire.js"
+    },
+    {
+      "name": "mwOpenObjectBefore",
+      "module": "src/emplacements-and-wire.js"
+    },
+    {
+      "name": "mwWorkBlockBefore",
+      "module": "src/emplacements-and-wire.js"
+    },
+    {
+      "name": "mwWorkOverlayBefore",
+      "module": "src/emplacements-and-wire.js"
+    },
+    {
+      "name": "mwProjectsBefore",
+      "module": "src/emplacements-and-wire.js"
+    },
+    {
+      "name": "mwReliefCandidates",
+      "module": "src/emplacements-and-wire.js"
+    },
+    {
+      "name": "mwRotateGun",
+      "module": "src/emplacements-and-wire.js"
+    },
+    {
+      "name": "mwPosBefore",
+      "module": "src/emplacements-and-wire.js"
+    },
+    {
+      "name": "mwGunReliefPathCache",
+      "module": "src/emplacements-and-wire.js"
+    },
+    {
+      "name": "mwGunReliefTripIndex",
+      "module": "src/emplacements-and-wire.js"
+    },
+    {
+      "name": "mwGunReliefTrip",
+      "module": "src/emplacements-and-wire.js"
+    },
+    {
+      "name": "mwGunReliefPosition",
+      "module": "src/emplacements-and-wire.js"
+    },
+    {
+      "name": "mwBeginGunReliefReturn",
+      "module": "src/emplacements-and-wire.js"
+    },
+    {
+      "name": "mwGunReliefsStep",
+      "module": "src/emplacements-and-wire.js"
+    },
+    {
+      "name": "mwPanelBefore",
+      "module": "src/emplacements-and-wire.js"
+    },
+    {
+      "name": "mwGunChangingCrew",
+      "module": "src/emplacements-and-wire.js"
+    },
+    {
+      "name": "mwUnmannedGuns",
+      "module": "src/emplacements-and-wire.js"
+    },
+    {
+      "name": "mwNearestUnmannedGun",
+      "module": "src/emplacements-and-wire.js"
+    },
+    {
+      "name": "mwAssignGunCrew",
+      "module": "src/emplacements-and-wire.js"
+    },
+    {
+      "name": "mwActBefore",
+      "module": "src/emplacements-and-wire.js"
+    },
+    {
+      "name": "mwExtraGunBurst",
+      "module": "src/emplacements-and-wire.js"
+    },
+    {
+      "name": "mwExtraGunCover",
+      "module": "src/emplacements-and-wire.js"
+    },
+    {
+      "name": "mwCombatStep",
+      "module": "src/emplacements-and-wire.js"
+    },
+    {
+      "name": "mwSimBefore",
+      "module": "src/emplacements-and-wire.js"
+    },
+    {
+      "name": "mwMapBefore",
+      "module": "src/emplacements-and-wire.js"
+    },
+    {
+      "name": "mwSceneBefore",
+      "module": "src/emplacements-and-wire.js"
+    },
+    {
+      "name": "mwGunSceneKey",
+      "module": "src/emplacements-and-wire.js"
+    },
+    {
+      "name": "mwWireSvgUncached",
+      "module": "src/emplacements-and-wire.js"
+    },
+    {
+      "name": "mwWireCache",
+      "module": "src/emplacements-and-wire.js"
+    },
+    {
+      "name": "mwGunSvgUnkeyed",
+      "module": "src/emplacements-and-wire.js"
+    },
+    {
+      "name": "RAID_TASK_TIMING",
+      "module": "src/patrol-integration.js"
+    },
+    {
+      "name": "mwRaidPointerDown",
+      "module": "src/patrol-integration.js"
+    },
+    {
+      "name": "mwRaidGrounded",
+      "module": "src/patrol-integration.js"
+    },
+    {
+      "name": "mwRaidNoiseRisk",
+      "module": "src/patrol-integration.js"
+    },
+    {
+      "name": "mwRaidBombTarget",
+      "module": "src/patrol-integration.js"
+    },
+    {
+      "name": "mwRaidThrow",
+      "module": "src/patrol-integration.js"
+    },
+    {
+      "name": "mwRaidBombBurst",
+      "module": "src/patrol-integration.js"
+    },
+    {
+      "name": "mwRaidNoiseBurst",
+      "module": "src/patrol-integration.js"
+    },
+    {
+      "name": "mwCompleteNightRaid",
+      "module": "src/patrol-integration.js"
+    },
+    {
+      "name": "mwFinishNightRaid",
+      "module": "src/patrol-integration.js"
+    },
+    {
+      "name": "mwEnemyRaidBomb",
+      "module": "src/patrol-integration.js"
+    },
+    {
+      "name": "mwAdvanceEnemyPatrol",
+      "module": "src/patrol-integration.js"
+    },
+    {
+      "name": "mwPatrolTroopSvg",
+      "module": "src/patrol-integration.js"
+    },
+    {
+      "name": "mwRaidGrenadeSvg",
+      "module": "src/patrol-integration.js"
+    },
+    {
+      "name": "mwPatrolFlareSvg",
+      "module": "src/patrol-integration.js"
+    },
+    {
+      "name": "mwPatrolUpdateScene",
+      "module": "src/patrol-integration.js"
+    },
+    {
+      "name": "mwPatrolLastPaint",
+      "module": "src/patrol-integration.js"
+    },
+    {
+      "name": "mwUpdateRaidHud",
+      "module": "src/patrol-integration.js"
+    },
+    {
+      "name": "mwDrawPatrol",
+      "module": "src/patrol-integration.js"
+    },
+    {
+      "name": "mwReconReturn",
+      "module": "src/recon-reports.js"
+    },
+    {
+      "name": "mwReconAct",
+      "module": "src/recon-reports.js"
+    },
+    {
+      "name": "mwProcessPatrolCalendar",
+      "module": "src/recon-reports.js"
+    },
+    {
+      "name": "mwResolveLegacyRecon",
+      "module": "src/recon-reports.js"
+    },
+    {
+      "name": "mwTickPatrol",
+      "module": "src/recon-reports.js"
+    },
+    {
+      "name": "mwRainLastPaint",
+      "module": "src/render-performance.js"
+    },
+    {
+      "name": "mwAudioTargets",
+      "module": "src/render-performance.js"
+    },
+    {
+      "name": "mwAudioSetBeforePerf",
+      "module": "src/render-performance.js"
+    },
+    {
+      "name": "mwRainSyncBeforePerf",
+      "module": "src/render-performance.js"
+    },
+    {
+      "name": "mwFieldFold",
+      "module": "src/field-book.js"
+    },
+    {
+      "name": "mwDutyNote",
+      "module": "src/field-book.js"
+    },
+    {
+      "name": "mwMenTable",
+      "module": "src/field-book.js"
+    },
+    {
+      "name": "mwReliefNotes",
+      "module": "src/field-book.js"
+    },
+    {
+      "name": "MW_MORALE_LINES",
+      "module": "src/remarks-and-radio.js"
+    },
+    {
+      "name": "MW_COMPANY_AUDIO",
+      "module": "src/remarks-and-radio.js"
+    },
+    {
+      "name": "MW_MOOD_TEXT",
+      "module": "src/remarks-and-radio.js"
+    },
+    {
+      "name": "mwMoodText",
+      "module": "src/remarks-and-radio.js"
+    },
+    {
+      "name": "mwMoodBand",
+      "module": "src/remarks-and-radio.js"
+    },
+    {
+      "name": "mwMoodTargetMatches",
+      "module": "src/remarks-and-radio.js"
+    },
+    {
+      "name": "mwMoodNoteMarkup",
+      "module": "src/remarks-and-radio.js"
+    },
+    {
+      "name": "mwChooseMoodNote",
+      "module": "src/remarks-and-radio.js"
+    },
+    {
+      "name": "mwSyncMoodNote",
+      "module": "src/remarks-and-radio.js"
+    },
+    {
+      "name": "mwMoodPanelBase",
+      "module": "src/remarks-and-radio.js"
+    },
+    {
+      "name": "mwMoodActionBase",
+      "module": "src/remarks-and-radio.js"
+    },
+    {
+      "name": "mwWirelessBurst",
+      "module": "src/remarks-and-radio.js"
+    },
+    {
+      "name": "MW_RADIO_SONG",
+      "module": "src/remarks-and-radio.js"
+    },
+    {
+      "name": "mwRadioState",
+      "module": "src/remarks-and-radio.js"
+    },
+    {
+      "name": "mwStopRadioSong",
+      "module": "src/remarks-and-radio.js"
+    },
+    {
+      "name": "mwRadioPriority",
+      "module": "src/remarks-and-radio.js"
+    },
+    {
+      "name": "mwPlayRadioSong",
+      "module": "src/remarks-and-radio.js"
+    },
+    {
+      "name": "mwQuietRadioStepBase",
+      "module": "src/remarks-and-radio.js"
+    },
+    {
+      "name": "mwFireVisuals",
+      "module": "src/supporting-fire.js"
+    },
+    {
+      "name": "mwRecordMuzzle",
+      "module": "src/supporting-fire.js"
+    },
+    {
+      "name": "mwRifleFeedbackBase",
+      "module": "src/supporting-fire.js"
+    },
+    {
+      "name": "mwSupportingFire",
+      "module": "src/supporting-fire.js"
+    },
+    {
+      "name": "mwMuzzleMarkup",
+      "module": "src/supporting-fire.js"
+    },
+    {
+      "name": "mwFightMapBase",
+      "module": "src/supporting-fire.js"
+    },
+    {
+      "name": "mwFightSceneBase",
+      "module": "src/supporting-fire.js"
+    },
+    {
+      "name": "mwOrdnanceFx",
+      "module": "src/ordnance-effects.js"
+    },
+    {
+      "name": "MW_CLOUD_PUFFS",
+      "module": "src/ordnance-effects.js"
+    },
+    {
+      "name": "mwOrdnanceEase",
+      "module": "src/ordnance-effects.js"
+    },
+    {
+      "name": "mwOrdnanceState",
+      "module": "src/ordnance-effects.js"
+    },
+    {
+      "name": "mwOrdnanceDefs",
+      "module": "src/ordnance-effects.js"
+    },
+    {
+      "name": "mwOrdnanceShellPose",
+      "module": "src/ordnance-effects.js"
+    },
+    {
+      "name": "mwOrdnanceShellMarkup",
+      "module": "src/ordnance-effects.js"
+    },
+    {
+      "name": "mwOrdnancePaintShell",
+      "module": "src/ordnance-effects.js"
+    },
+    {
+      "name": "mwOrdnanceShellLayerSvg",
+      "module": "src/ordnance-effects.js"
+    },
+    {
+      "name": "mwOrdnanceCloudEntries",
+      "module": "src/ordnance-effects.js"
+    },
+    {
+      "name": "mwOrdnanceCloudMarkup",
+      "module": "src/ordnance-effects.js"
+    },
+    {
+      "name": "mwOrdnancePaintCloud",
+      "module": "src/ordnance-effects.js"
+    },
+    {
+      "name": "mwOrdnanceCloudLayerSvg",
+      "module": "src/ordnance-effects.js"
+    },
+    {
+      "name": "mwOrdnanceBurstMarkup",
+      "module": "src/ordnance-effects.js"
+    },
+    {
+      "name": "mwOrdnancePaintBurst",
+      "module": "src/ordnance-effects.js"
+    },
+    {
+      "name": "mwOrdnanceMuzzleMarkup",
+      "module": "src/ordnance-effects.js"
+    },
+    {
+      "name": "mwOrdnancePaintMuzzle",
+      "module": "src/ordnance-effects.js"
+    },
+    {
+      "name": "mwOrdnanceBurstLayerSvg",
+      "module": "src/ordnance-effects.js"
+    },
+    {
+      "name": "mwOrdnanceSyncLayer",
+      "module": "src/ordnance-effects.js"
+    },
+    {
+      "name": "syncOrdnanceVisuals",
+      "module": "src/ordnance-effects.js"
+    },
+    {
+      "name": "mwOrdnanceImpactBase",
+      "module": "src/ordnance-effects.js"
+    },
+    {
+      "name": "mwOrdnanceDispatchBase",
+      "module": "src/ordnance-effects.js"
+    },
+    {
+      "name": "mwServiceRecord",
+      "module": "src/service-record-and-closing.js"
+    },
+    {
+      "name": "mwRecordLoss",
+      "module": "src/service-record-and-closing.js"
+    },
+    {
+      "name": "mwMemorialRoster",
+      "module": "src/service-record-and-closing.js"
+    },
+    {
+      "name": "mwInitBeforeServiceRecord",
+      "module": "src/service-record-and-closing.js"
+    },
+    {
+      "name": "mwLoadBeforeServiceRecord",
+      "module": "src/service-record-and-closing.js"
+    },
+    {
+      "name": "mwWoundBeforeServiceRecord",
+      "module": "src/service-record-and-closing.js"
+    },
+    {
+      "name": "mwCasualtyBeforeServiceRecord",
+      "module": "src/service-record-and-closing.js"
+    },
+    {
+      "name": "mwCaptureBeforeServiceRecord",
+      "module": "src/service-record-and-closing.js"
+    },
+    {
+      "name": "mwDispatchBeforeServiceRecord",
+      "module": "src/service-record-and-closing.js"
+    },
+    {
+      "name": "mwFinishBeforeClosing",
+      "module": "src/service-record-and-closing.js"
+    },
+    {
+      "name": "mwClosingDate",
+      "module": "src/service-record-and-closing.js"
+    },
+    {
+      "name": "mwClosingNumber",
+      "module": "src/service-record-and-closing.js"
+    },
+    {
+      "name": "mwClosingFacts",
+      "module": "src/service-record-and-closing.js"
+    },
+    {
+      "name": "mwClosingArticle",
+      "module": "src/service-record-and-closing.js"
+    },
+    {
+      "name": "mwClosingMemorial",
+      "module": "src/service-record-and-closing.js"
+    },
+    {
+      "name": "mwClosingStats",
+      "module": "src/service-record-and-closing.js"
+    },
+    {
+      "name": "mwClosingMarkup",
+      "module": "src/service-record-and-closing.js"
+    },
+    {
+      "name": "mwActBeforeClosing",
+      "module": "src/service-record-and-closing.js"
+    },
+    {
+      "name": "mwKeyBeforeClosing",
+      "module": "src/service-record-and-closing.js"
+    },
+    {
+      "name": "mwOriginalMessage",
+      "module": "src/service-record-and-closing.js"
+    },
+    {
+      "name": "MW_REST",
+      "module": "src/rest-and-dugouts.js"
+    },
+    {
+      "name": "mwRestRole",
+      "module": "src/rest-and-dugouts.js"
+    },
+    {
+      "name": "mwRestInit",
+      "module": "src/rest-and-dugouts.js"
+    },
+    {
+      "name": "mwRestDanger",
+      "module": "src/rest-and-dugouts.js"
+    },
+    {
+      "name": "mwRestPath",
+      "module": "src/rest-and-dugouts.js"
+    },
+    {
+      "name": "mwBeginRest",
+      "module": "src/rest-and-dugouts.js"
+    },
+    {
+      "name": "mwWakeSoldier",
+      "module": "src/rest-and-dugouts.js"
+    },
+    {
+      "name": "mwRestDescription",
+      "module": "src/rest-and-dugouts.js"
+    },
+    {
+      "name": "mwEndRest",
+      "module": "src/rest-and-dugouts.js"
+    },
+    {
+      "name": "mwRestStep",
+      "module": "src/rest-and-dugouts.js"
+    },
+    {
+      "name": "mwQueueRestOrder",
+      "module": "src/rest-and-dugouts.js"
+    },
+    {
+      "name": "mwRestReplaying",
+      "module": "src/rest-and-dugouts.js"
+    },
+    {
+      "name": "mwRunRestOrders",
+      "module": "src/rest-and-dugouts.js"
+    },
+    {
+      "name": "mwRestTickBase",
+      "module": "src/rest-and-dugouts.js"
+    },
+    {
+      "name": "mwRestInitBase",
+      "module": "src/rest-and-dugouts.js"
+    },
+    {
+      "name": "mwRestLoadBase",
+      "module": "src/rest-and-dugouts.js"
+    },
+    {
+      "name": "mwRestPosBase",
+      "module": "src/rest-and-dugouts.js"
+    },
+    {
+      "name": "mwRestPoseBase",
+      "module": "src/rest-and-dugouts.js"
+    },
+    {
+      "name": "mwRestWeightBase",
+      "module": "src/rest-and-dugouts.js"
+    },
+    {
+      "name": "mwRestTroopBase",
+      "module": "src/rest-and-dugouts.js"
+    },
+    {
+      "name": "mwRestPaint",
+      "module": "src/rest-and-dugouts.js"
+    },
+    {
+      "name": "mwRestSceneBase",
+      "module": "src/rest-and-dugouts.js"
+    },
+    {
+      "name": "mwDugoutTransform",
+      "module": "src/rest-and-dugouts.js"
+    },
+    {
+      "name": "mwDugoutTargets",
+      "module": "src/rest-and-dugouts.js"
+    },
+    {
+      "name": "mwRestMapBase",
+      "module": "src/rest-and-dugouts.js"
+    },
+    {
+      "name": "mwDugoutPanel",
+      "module": "src/rest-and-dugouts.js"
+    },
+    {
+      "name": "mwRestRadialBase",
+      "module": "src/rest-and-dugouts.js"
+    },
+    {
+      "name": "mwRestActBase",
+      "module": "src/rest-and-dugouts.js"
+    },
+    {
+      "name": "mwRestMoveBase",
+      "module": "src/rest-and-dugouts.js"
+    },
+    {
+      "name": "mwRestJournalBase",
+      "module": "src/rest-and-dugouts.js"
+    },
+    {
+      "name": "mwRestRotationBase",
+      "module": "src/rest-and-dugouts.js"
+    },
+    {
+      "name": "mwRestWorkBase",
+      "module": "src/rest-and-dugouts.js"
+    },
+    {
+      "name": "mwRestDeploymentBase",
+      "module": "src/rest-and-dugouts.js"
+    },
+    {
+      "name": "mwRestExtraActBase",
+      "module": "src/rest-and-dugouts.js"
+    },
+    {
+      "name": "mwRestVisibilityBase",
+      "module": "src/rest-and-dugouts.js"
+    },
+    {
+      "name": "mwRestSilentSelectBase",
+      "module": "src/rest-and-dugouts.js"
+    },
+    {
+      "name": "mwRestPoseDefs",
+      "module": "src/rest-and-dugouts.js"
+    },
+    {
+      "name": "mwRestArtMapBase",
+      "module": "src/rest-and-dugouts.js"
+    },
+    {
+      "name": "mwHuddledPoseBase",
+      "module": "src/rest-and-dugouts.js"
+    },
+    {
+      "name": "mwPlaceDugoutRoster",
+      "module": "src/rest-and-dugouts.js"
+    },
+    {
+      "name": "mwDugoutRosterSceneBase",
+      "module": "src/rest-and-dugouts.js"
+    },
+    {
+      "name": "MW_SUPPORT",
+      "module": "src/support-negotiations.js"
+    },
+    {
+      "name": "mwSupportState",
+      "module": "src/support-negotiations.js"
+    },
+    {
+      "name": "mwTrustChange",
+      "module": "src/support-negotiations.js"
+    },
+    {
+      "name": "mwTrustLabel",
+      "module": "src/support-negotiations.js"
+    },
+    {
+      "name": "mwSupportTermsText",
+      "module": "src/support-negotiations.js"
+    },
+    {
+      "name": "mwSupportDate",
+      "module": "src/support-negotiations.js"
+    },
+    {
+      "name": "mwSupportFacts",
+      "module": "src/support-negotiations.js"
+    },
+    {
+      "name": "mwSupportTerms",
+      "module": "src/support-negotiations.js"
+    },
+    {
+      "name": "mwSupportBlock",
+      "module": "src/support-negotiations.js"
+    },
+    {
+      "name": "mwSupportOdds",
+      "module": "src/support-negotiations.js"
+    },
+    {
+      "name": "mwSupportNewMeeting",
+      "module": "src/support-negotiations.js"
+    },
+    {
+      "name": "mwSupportOpen",
+      "module": "src/support-negotiations.js"
+    },
+    {
+      "name": "mwSupportSubmit",
+      "module": "src/support-negotiations.js"
+    },
+    {
+      "name": "mwSupportOfferDay",
+      "module": "src/support-negotiations.js"
+    },
+    {
+      "name": "mwSupportAccept",
+      "module": "src/support-negotiations.js"
+    },
+    {
+      "name": "mwSupportTentMarkup",
+      "module": "src/support-negotiations.js"
+    },
+    {
+      "name": "mwSupportTrustMarkup",
+      "module": "src/support-negotiations.js"
+    },
+    {
+      "name": "supportNegotiationMarkup",
+      "module": "src/support-negotiations.js"
+    },
+    {
+      "name": "mwSupportPanelBase",
+      "module": "src/support-negotiations.js"
+    },
+    {
+      "name": "mwSupportOrderBase",
+      "module": "src/support-negotiations.js"
+    },
+    {
+      "name": "mwSupportActBase",
+      "module": "src/support-negotiations.js"
+    },
+    {
+      "name": "mwSupportKeyBase",
+      "module": "src/support-negotiations.js"
+    },
+    {
+      "name": "mwSupportInitBase",
+      "module": "src/support-negotiations.js"
+    },
+    {
+      "name": "mwSupportLoadBase",
+      "module": "src/support-negotiations.js"
+    },
+    {
+      "name": "mwSupportCaptureBase",
+      "module": "src/support-negotiations.js"
+    },
+    {
+      "name": "mwSupportDeathBase",
+      "module": "src/support-negotiations.js"
+    },
+    {
+      "name": "mwSupportEndAssaultBase",
+      "module": "src/support-negotiations.js"
+    },
+    {
+      "name": "mwReconFit",
+      "module": "src/planned-recon.js"
+    },
+    {
+      "name": "mwReconBusy",
+      "module": "src/planned-recon.js"
+    },
+    {
+      "name": "mwReconWatch",
+      "module": "src/planned-recon.js"
+    },
+    {
+      "name": "mwReconPlanEvent",
+      "module": "src/planned-recon.js"
+    },
+    {
+      "name": "mwReconReport",
+      "module": "src/planned-recon.js"
+    },
+    {
+      "name": "mwReconStatus",
+      "module": "src/planned-recon.js"
+    },
+    {
+      "name": "mwReconCover",
+      "module": "src/planned-recon.js"
+    },
+    {
+      "name": "mwReconClearDuty",
+      "module": "src/planned-recon.js"
+    },
+    {
+      "name": "mwReconReturnRelief",
+      "module": "src/planned-recon.js"
+    },
+    {
+      "name": "mwReconCancel",
+      "module": "src/planned-recon.js"
+    },
+    {
+      "name": "mwReconHoldForAttack",
+      "module": "src/planned-recon.js"
+    },
+    {
+      "name": "mwReconStartRelief",
+      "module": "src/planned-recon.js"
+    },
+    {
+      "name": "mwReconDispatchPlan",
+      "module": "src/planned-recon.js"
+    },
+    {
+      "name": "mwReconPlanStep",
+      "module": "src/planned-recon.js"
+    },
+    {
+      "name": "mwReconPlanMarkup",
+      "module": "src/planned-recon.js"
+    },
+    {
+      "name": "mwPlannedReconAct",
+      "module": "src/planned-recon.js"
+    },
+    {
+      "name": "mwPlannedReconPanel",
+      "module": "src/planned-recon.js"
+    },
+    {
+      "name": "mwPlannedReconForm",
+      "module": "src/planned-recon.js"
+    },
+    {
+      "name": "mwPlannedReconTick",
+      "module": "src/planned-recon.js"
+    },
+    {
+      "name": "mwPlannedReconLaunch",
+      "module": "src/planned-recon.js"
+    },
+    {
+      "name": "mwPlannedReconKnown",
+      "module": "src/planned-recon.js"
+    },
+    {
+      "name": "mwPlannedReconEvent",
+      "module": "src/planned-recon.js"
+    },
+    {
+      "name": "MW_GRENADE",
+      "module": "src/grenades.js"
+    },
+    {
+      "name": "mwGrenadeMkBase",
+      "module": "src/grenades.js"
+    },
+    {
+      "name": "mwGrenadeState",
+      "module": "src/grenades.js"
+    },
+    {
+      "name": "mwGrenadeInitBase",
+      "module": "src/grenades.js"
+    },
+    {
+      "name": "mwGrenadeLoadBase",
+      "module": "src/grenades.js"
+    },
+    {
+      "name": "mwGrenadeFit",
+      "module": "src/grenades.js"
+    },
+    {
+      "name": "mwGrenadeThrow",
+      "module": "src/grenades.js"
+    },
+    {
+      "name": "mwGrenadeSafeTarget",
+      "module": "src/grenades.js"
+    },
+    {
+      "name": "mwGrenadeAutoStep",
+      "module": "src/grenades.js"
+    },
+    {
+      "name": "mwGrenadeBlast",
+      "module": "src/grenades.js"
+    },
+    {
+      "name": "mwGrenadeStep",
+      "module": "src/grenades.js"
+    },
+    {
+      "name": "mwGrenadeTickBase",
+      "module": "src/grenades.js"
+    },
+    {
+      "name": "mwGrenadeSoundBase",
+      "module": "src/grenades.js"
+    },
+    {
+      "name": "mwGrenadeBurstArt",
+      "module": "src/grenades.js"
+    },
+    {
+      "name": "mwGrenadeArt",
+      "module": "src/grenades.js"
+    },
+    {
+      "name": "mwGrenadeMapBase",
+      "module": "src/grenades.js"
+    },
+    {
+      "name": "mwGrenadeSceneBase",
+      "module": "src/grenades.js"
+    },
+    {
+      "name": "mwGrenadePanelBase",
+      "module": "src/grenades.js"
+    },
+    {
+      "name": "mwGrenadeDescBase",
+      "module": "src/grenades.js"
+    },
+    {
+      "name": "MW_VISION",
+      "module": "src/soldier-vision.js"
+    },
+    {
+      "name": "mwVisionState",
+      "module": "src/soldier-vision.js"
+    },
+    {
+      "name": "mwVisionReset",
+      "module": "src/soldier-vision.js"
+    },
+    {
+      "name": "mwVisionCache",
+      "module": "src/soldier-vision.js"
+    },
+    {
+      "name": "mwVisionInvalidate",
+      "module": "src/soldier-vision.js"
+    },
+    {
+      "name": "mwVisionGeometryKey",
+      "module": "src/soldier-vision.js"
+    },
+    {
+      "name": "mwVisionOffset",
+      "module": "src/soldier-vision.js"
+    },
+    {
+      "name": "mwVisionBuildCover",
+      "module": "src/soldier-vision.js"
+    },
+    {
+      "name": "mwVisionInside",
+      "module": "src/soldier-vision.js"
+    },
+    {
+      "name": "mwVisionIntersection",
+      "module": "src/soldier-vision.js"
+    },
+    {
+      "name": "mwVisionShelter",
+      "module": "src/soldier-vision.js"
+    },
+    {
+      "name": "mwVisionParticipant",
+      "module": "src/soldier-vision.js"
+    },
+    {
+      "name": "mwVisionObserver",
+      "module": "src/soldier-vision.js"
+    },
+    {
+      "name": "mwVisionRecentShot",
+      "module": "src/soldier-vision.js"
+    },
+    {
+      "name": "mwVisionExposed",
+      "module": "src/soldier-vision.js"
+    },
+    {
+      "name": "mwVisionWatch",
+      "module": "src/soldier-vision.js"
+    },
+    {
+      "name": "mwVisionProne",
+      "module": "src/soldier-vision.js"
+    },
+    {
+      "name": "mwVisionParapetPass",
+      "module": "src/soldier-vision.js"
+    },
+    {
+      "name": "mwVisionBlock",
+      "module": "src/soldier-vision.js"
+    },
+    {
+      "name": "mwVisionSmoke",
+      "module": "src/soldier-vision.js"
+    },
+    {
+      "name": "mwVisionRange",
+      "module": "src/soldier-vision.js"
+    },
+    {
+      "name": "mwVisionEngaged",
+      "module": "src/soldier-vision.js"
+    },
+    {
+      "name": "mwVisionPair",
+      "module": "src/soldier-vision.js"
+    },
+    {
+      "name": "mwVisionUpdate",
+      "module": "src/soldier-vision.js"
+    },
+    {
+      "name": "mwTargetDetected",
+      "module": "src/soldier-vision.js"
+    },
+    {
+      "name": "mwCanSee",
+      "module": "src/soldier-vision.js"
+    },
+    {
+      "name": "mwCanTarget",
+      "module": "src/soldier-vision.js"
+    },
+    {
+      "name": "mwGunCanSee",
+      "module": "src/soldier-vision.js"
+    },
+    {
+      "name": "mwVisionGunFired",
+      "module": "src/soldier-vision.js"
+    },
+    {
+      "name": "mwVisionWitnessed",
+      "module": "src/soldier-vision.js"
+    },
+    {
+      "name": "mwVisionPointSeen",
+      "module": "src/soldier-vision.js"
+    },
+    {
+      "name": "mwVisionSelection",
+      "module": "src/soldier-vision.js"
+    },
+    {
+      "name": "mwVisionSummary",
+      "module": "src/soldier-vision.js"
+    },
+    {
+      "name": "mwVisionOverlay",
+      "module": "src/soldier-vision.js"
+    },
+    {
+      "name": "mwVisionSyncScene",
+      "module": "src/soldier-vision.js"
+    },
+    {
+      "name": "install_soldier_vision",
+      "module": "src/soldier-vision.js"
+    },
+    {
+      "name": "angledBattlefield",
+      "module": "src/battlefield-camera.js"
+    },
+    {
+      "name": "battlefieldProject",
+      "module": "src/battlefield-camera.js"
+    },
+    {
+      "name": "battlefieldViewBox",
+      "module": "src/battlefield-camera.js"
+    },
+    {
+      "name": "battlefieldPaintBounds",
+      "module": "src/battlefield-camera.js"
+    },
+    {
+      "name": "battlefieldBoxString",
+      "module": "src/battlefield-camera.js"
+    },
+    {
+      "name": "uprightAt",
+      "module": "src/battlefield-camera.js"
+    },
+    {
+      "name": "battlefieldScene",
+      "module": "src/battlefield-camera.js"
+    },
+    {
+      "name": "sortBattlefieldTroops",
+      "module": "src/battlefield-camera.js"
+    },
+    {
+      "name": "angledTentArt",
+      "module": "src/battlefield-camera.js"
+    },
+    {
+      "name": "angledCrateArt",
+      "module": "src/battlefield-camera.js"
+    },
+    {
+      "name": "battlefieldFraming",
+      "module": "src/trench-and-map-rendering.js"
+    },
+    {
+      "name": "battlefieldVerticalOffset",
+      "module": "src/battlefield-camera.js"
+    },
+    {
+      "name": "battlefieldGroundHeight",
+      "module": "src/battlefield-depth.js"
+    },
+    {
+      "name": "battlefieldGroundPoint",
+      "module": "src/battlefield-depth.js"
+    },
+    {
+      "name": "battlefieldGroundUnproject",
+      "module": "src/battlefield-depth.js"
+    },
+    {
+      "name": "battlefieldDepthSync",
+      "module": "src/battlefield-depth.js"
+    },
+    {
+      "name": "install_battlefield_depth",
+      "module": "src/battlefield-depth.js"
+    },
+    {
+      "name": "battlefieldBulletPoint",
+      "module": "src/battlefield-depth.js"
+    }
+  ]
+}

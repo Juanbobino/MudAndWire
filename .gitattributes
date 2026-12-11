@@ -3,6 +3,8 @@
 
 # Source & web files
 *.html text
+# The built game embeds media as base64; never diff it line by line
+index.html -diff linguist-generated
 *.css text
 *.js text
 *.mjs text
@@ -21,6 +23,7 @@
 *.wav binary
 *.mp3 binary
 *.ogg binary
+*.m4a binary
 *.flac binary
 *.ttf binary
 *.otf binary

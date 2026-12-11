@@ -1,0 +1,6 @@
+/* A short, attributed remark belongs with the selected men's orders. */
+.selection-panel .company-mood-note{margin:0 0 12px;padding:9px 13px 10px;border-left:2px solid #aa9568;background:#20231c;color:#eee3c9;overflow-wrap:anywhere;box-shadow:inset 0 1px #ffffff04}
+.selection-panel .company-mood-note small{display:block;color:#cfbf99;font:600 10px/1.45 var(--mw-font-labels);letter-spacing:.35px}
+.selection-panel .company-mood-note small span{color:#aaa994;font-weight:400}
+.selection-panel .company-mood-note p{margin:4px 0 0;font:italic 16px/1.45 var(--mw-font-heading);color:#eee3c9}
+@media(max-width:580px){.selection-panel .company-mood-note{padding:8px 10px;margin-bottom:10px}.selection-panel .company-mood-note p{font-size:15px}}

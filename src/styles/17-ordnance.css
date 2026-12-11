@@ -1,0 +1,6 @@
+/* Physical rounds and payload vapour stay in the battlefield palette. */
+.ordnance-shell-layer,.ordnance-cloud-layer,.ordnance-burst-layer{pointer-events:none}
+.artillery-round{fill:none;stroke:none;filter:none;shape-rendering:geometricPrecision}
+.shell-model{paint-order:stroke;transform-origin:0 0}
+.ordnance-cloud,.ordnance-burst,.ordnance-muzzle{isolation:isolate}
+.cloud-vapour{mix-blend-mode:normal}

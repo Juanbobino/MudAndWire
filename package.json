@@ -1,0 +1,17 @@
+{
+  "name": "mud-and-wire",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Modular source for the standalone Mud & Wire game.",
+  "scripts": {
+    "build": "node --experimental-vm-modules tools/build.mjs",
+    "check": "node --experimental-vm-modules tools/build.mjs --check",
+    "verify": "node tools/verify.mjs --modules-only",
+    "verify:vision": "node tools/verify-vision.mjs",
+    "verify:camera": "node tools/verify-camera.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  }
+}

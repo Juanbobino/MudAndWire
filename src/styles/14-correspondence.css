@@ -1,0 +1,12 @@
+/* Correspondence uses the same paper, type and inset cards as Company Overview. */
+.company-overlay .journal-correspondence{background:#e5d6b3;border:1px solid #97805a;color:#403323;padding:16px;margin:0 0 22px;box-shadow:2px 4px 10px #0004}
+.journal-correspondence>.field-record-section{margin:0;padding:0;border:0}
+.journal-correspondence h3{margin:3px 0 14px;font-size:20px;color:#35291d}
+.journal-correspondence .field-fold{margin:9px 0;background:#eee2c4;border:1px solid #ad956d;padding:0 12px}
+.journal-correspondence .field-fold>summary{padding:12px 0;color:#403323;font-size:14px}
+.journal-correspondence .field-fold>summary>small{color:#705c40;font-size:12px}
+.journal-correspondence .field-fold-body{padding:10px 0 14px;color:#403323}
+.journal-correspondence .field-fold-body h3{font-size:17px;color:#35291d}
+.journal-correspondence .field-fold-body .sector-log p,.journal-correspondence .field-fold-body .casualty-register{color:#403323}
+.journal-correspondence .field-records li{border-color:#b49a6e}
+@media(max-width:520px){.company-overlay .journal-correspondence{padding:12px}.journal-correspondence .field-fold{padding:0 10px}}

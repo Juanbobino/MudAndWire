@@ -1,0 +1,18 @@
+/* Keep trench choices in the rotation dialog readable against its dark panel. */
+.recon-card .orders-secondary button[data-act="rotationLine"]{background:#39372d!important;color:#f1e8d2!important;border:1px solid #8a7954!important}
+.recon-card .orders-secondary button[data-act="rotationLine"][aria-pressed="true"]{background:#6c5937!important;color:#fff0c6!important;border-color:#ddc37d!important}
+.recon-card .orders-secondary button[data-act="rotationLine"]:hover{background:#514630!important}
+/* In Company Command, let the main content pane own vertical calendar scrolling. */
+.command-menu[data-page="calendar"] .command-content{
+  overflow-x:hidden!important;overflow-y:auto!important;overscroll-behavior-y:contain;
+  -webkit-overflow-scrolling:touch;touch-action:pan-y;scrollbar-gutter:stable
+}
+.command-menu[data-page="calendar"] .calendar-screen{
+  position:relative!important;inset:auto!important;z-index:auto!important;display:block!important;
+  padding:0!important;background:transparent!important;backdrop-filter:none!important;overflow:visible!important
+}
+.command-menu[data-page="calendar"] .month-card{
+  width:100%!important;max-width:none!important;max-height:none!important;height:auto!important;
+  margin:0!important;overflow:visible!important
+}
+.command-menu[data-page="calendar"] .month-grid{overflow-x:auto!important;overflow-y:hidden!important;touch-action:pan-x pan-y}

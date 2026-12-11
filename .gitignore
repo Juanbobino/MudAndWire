@@ -30,3 +30,7 @@ out/
 target/
 .cache/
 *.tmp
+
+# Mud & Wire build reports, verification screenshots, and in-progress builds
+.build/
+*.building

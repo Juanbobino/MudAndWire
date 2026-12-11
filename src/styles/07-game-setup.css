@@ -1,0 +1,14 @@
+.game-setup{width:min(720px,100%)!important;max-width:720px}
+.game-setup fieldset{border:1px solid #777052;margin:14px 0;padding:10px}
+.game-setup legend{color:#d5c58f;font-weight:700;padding:0 6px}
+.setup-modes,.setup-difficulties{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px}
+.game-setup fieldset button{text-align:left;padding:10px;background:#34382a;border:1px solid #66694e}
+.game-setup button[aria-pressed="true"]{background:#51543b;border-color:#d6bd7c;box-shadow:inset 3px 0 #d6bd7c}
+.game-setup fieldset b,.game-setup fieldset small{display:block}.game-setup small{font-size:12px;line-height:1.4;margin-top:5px;color:#d1cbb8}
+.setup-selected{color:#e0c77d!important;font-weight:700}
+.campaign-pause-panel{position:fixed;top:55px;right:14px;z-index:18;width:min(340px,calc(100vw - 28px));max-height:calc(100dvh - 70px);overflow:auto;overscroll-behavior:contain;background:#29271ff5;color:#e9dfc7;border:1px solid #9a8055;padding:15px;box-shadow:0 8px 28px #0008}
+.campaign-pause-panel small{color:#d6bd7c;font-size:10px;letter-spacing:1px}.campaign-pause-panel h2{font:700 21px var(--mw-font-heading);margin:6px 0}.campaign-pause-panel p{font-size:12px;line-height:1.4}
+.campaign-pause-panel button{padding:7px 10px;background:#39372d;border:1px solid #777052;color:#eee3c9}.pause-actions{display:flex;gap:8px;flex-wrap:wrap}
+@media(max-width:480px){.setup-modes,.setup-difficulties{grid-template-columns:1fr}}
+
+.pause-view-choice{border:1px solid #777052;margin:14px 0;padding:10px}.pause-view-choice legend{color:#d5c58f;padding:0 6px;font-weight:700}.pause-view-choice button[aria-pressed="true"]{background:#51543b;border-color:#d6bd7c;box-shadow:inset 3px 0 #d6bd7c}.pause-view-choice button:focus-visible{outline:2px solid #e0c77d;outline-offset:2px}

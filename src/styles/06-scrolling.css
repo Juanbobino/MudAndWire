@@ -1,0 +1,12 @@
+/* One bounded vertical scroll area per menu; retain native wheel/touch behaviour. */
+.company-overlay,.command-content,.command-sidebar,.command-nav,.month-grid,.orders-paper-screen,
+.speed-menu,.selection-panel,.recon-card,.tour-paper,.tutorial-guide,.mw-settings-sheet,.introbox,.surplus-card{
+  overflow-anchor:none;scroll-behavior:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch
+}
+.command-content,.command-sidebar{min-height:0}
+.command-content,.company-overlay,.orders-paper-screen,.selection-panel,.tour-paper,.mw-settings-sheet{scrollbar-gutter:stable}
+.recon-screen,.tour-screen,.surplus-screen,.mw-settings-overlay{--menu-gap:clamp(8px,2vw,20px);padding:var(--menu-gap);min-height:0;overflow:hidden}
+.recon-screen>.recon-card,.tour-screen>.tour-paper,.surplus-screen>.surplus-card,.mw-settings-overlay>.mw-settings-sheet{
+  min-height:0;max-height:calc(100dvh - var(--menu-gap) - var(--menu-gap))!important;overflow:auto
+}
+.introbox .roll{max-height:none;overflow:visible}
