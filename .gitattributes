@@ -1,0 +1,29 @@
+# Auto-detect text files and normalize to LF
+* text=auto eol=lf
+
+# Source & web files
+*.html text
+*.css text
+*.js text
+*.mjs text
+*.ts text
+*.json text
+*.md text
+*.svg text
+
+# Binary game assets (prevent line-ending corruption)
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.webp binary
+*.gif binary
+*.ico binary
+*.wav binary
+*.mp3 binary
+*.ogg binary
+*.flac binary
+*.ttf binary
+*.otf binary
+*.woff binary
+*.woff2 binary
+*.wasm binary

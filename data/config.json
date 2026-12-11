@@ -1,0 +1,12 @@
+{
+  "title": "Mud and Wire",
+  "version": "0.1.0",
+  "display": {
+    "width": 960,
+    "height": 540,
+    "backgroundColor": "#161412"
+  },
+  "simulation": {
+    "maxDeltaSeconds": 0.05
+  }
+}

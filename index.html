@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <meta name="description" content="Mud and Wire — HTML5 video game">
+  <title>Mud and Wire</title>
+  <link rel="stylesheet" href="./css/style.css">
+</head>
+<body>
+  <main id="game-shell">
+    <header class="hud" aria-label="Game status">
+      <h1 class="hud__title">Mud and Wire</h1>
+      <p id="hud-status" class="hud__status">WASD / Arrows to move · P to pause</p>
+    </header>
+
+    <div class="stage">
+      <canvas id="game-canvas" width="960" height="540" aria-label="Mud and Wire game canvas">
+        Your browser does not support the HTML5 canvas element.
+      </canvas>
+    </div>
+  </main>
+
+  <script type="module" src="./js/main.js"></script>
+</body>
+</html>
