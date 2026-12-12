@@ -20,6 +20,8 @@ func _ready() -> void:
 	_test_trench_capture()
 	_test_enemy_assault()
 	_test_friendly_assault()
+	_test_artillery()
+	_test_sound()
 	print("%d checks, %d failed" % [_checks, _failures])
 	get_tree().quit(1 if _failures else 0)
 
@@ -219,6 +221,7 @@ func _test_enemy_assault() -> void:
 	G.ai.timer = 6.5
 	run_for(2.0, func(): return G.ai.phase == "warned")
 	check(G.ai.phase == "warned", "the enemy warns before attacking")
+	check(G.shells.size() == 1 and G.shells[0].side == 1, "the warning is a ranging shell from the enemy guns")
 	var ready: int = Game.in_t(3, 1).filter(func(x): return x.role == "line" and not x.wounded).size()
 	run_for(40.0, func(): return G.assault[1] != null)
 	check(G.assault[1] != null, "the enemy launches its assault after the warning")
@@ -250,3 +253,114 @@ func _test_friendly_assault() -> void:
 	run_for(300.0, func(): return G.assault[0] == null)
 	check(G.assault[0] == null, "the friendly assault is resolved within five minutes")
 	check(G.F == 3 or G.F == 2, "the assault takes the trench or falls back")
+
+
+func _test_artillery() -> void:
+	Game.new_game("classic", "line")
+	Game.vision.real_throttle = false
+	var G := Game.G
+	var A := Game.artillery
+	G.dayMinute = 720.0
+	G.fog = 0.0
+	G.weather = "Clear"
+	G.ai.timer = 100000.0
+	G.nextShell = 100000.0
+	G.nextEvent = 100000.0
+	# Scatter (mwArtilleryScatter): base + range + wind, and enemy guns are less accurate.
+	near(A.scatter(500, 260, 0), 10.0 + Vector2(542, -14).length() / 100.0 * 2.7 + 6.0, "friendly scatter at the enemy line", 0.01)
+	near(A.scatter(500, 260, 1), (10.0 + Vector2(-500, 20).length() / 100.0 * 2.7 + 6.0) * 1.22, "enemy scatter is 22% wider", 0.01)
+	near(A.scatter(-30, 270, 0), 16.32, "scatter has a floor of base and wind", 0.05)
+	var sh := {"tx": Config.XS[3], "ty": 260.0}
+	A.classify(sh)
+	check(sh.kind == "trench" and sh.idx == 3, "a shell on the enemy fire trench is a trench hit")
+	sh = {"tx": 500.0, "ty": -250.0}
+	A.classify(sh)
+	check(sh.kind == "ground", "a shell far from any trench lands in open ground")
+	var link: Vector2 = Combat.route_point(Game.connection_travel_points(0, 1, "top"), 0.53)
+	sh = {"tx": link.x, "ty": link.y}
+	A.classify(sh)
+	check(sh.kind == "link" and sh.idx == 0 and sh.route == "top", "a shell on a communication trench is a route hit")
+	# The field gun.
+	var before: int = G.sides[0].shells
+	check(A.cannon_at(Config.XS[3], 260.0, "he"), "the field gun fires when loaded")
+	check(G.sides[0].shells == before - 1 and G.sides[0].gunReload == 20.0, "one shell is spent and the gun reloads for 20 s")
+	check(not A.cannon_at(Config.XS[3], 260.0, "he"), "the gun cannot fire while reloading")
+	run_for(4.5, func(): return not G.shells.is_empty())
+	check(G.shells.size() == 1, "the shell leaves after the crew lays the gun")
+	run_for(5.0, func(): return G.shells.is_empty())
+	check(G.shells.is_empty() and G.craters.size() == 1, "the shell lands and leaves a crater")
+	check(G.craters[0].payload == "he" and G.craters[0].radius >= 16 and G.craters[0].radius <= 23, "a high-explosive crater is 16 to 23 across")
+	# A direct trench hit.
+	G.trenches[3].cond = 100.0
+	var stock: int = G.trenches[3].rifleStock
+	A.impact({"tx": Config.XS[3], "ty": 260.0, "y": 260.0, "side": 0, "kind": "trench", "idx": 3})
+	near(G.trenches[3].cond, 65.0, "our shell knocks 35 off the enemy trench")
+	check(G.trenches[3].supp >= 5.0 and G.trenches[3].rifleStock == maxi(0, stock - 10), "the hit pins the defenders and destroys stores")
+	# The floor applies to the shock of the hit; men killed by it still cost morale, so empty the trench.
+	for x in Game.in_t(0, 0):
+		x.t = 1
+	G.sides[0].morale = 36.0
+	A.impact({"tx": Config.XS[0], "ty": 260.0, "y": 260.0, "side": 1, "kind": "trench", "idx": 0})
+	near(G.sides[0].morale, A.SHELL_MORALE_FLOOR, "shellfire alone never drops morale below 35")
+	# Communication trenches.
+	A.impact({"tx": link.x, "ty": link.y, "y": link.y, "side": 1, "kind": "link", "idx": 0, "route": "top"})
+	check(G.links[0].routes.top.hp == 40.0 and Game.route_state(0, "top") == "damaged", "an enemy shell damages one route by 60")
+	check(Game.link_state(0) == "ok", "the other route stays open")
+	var detour: Dictionary = Game.make_move_route(Vector2(Config.XS[0], 260), Vector2(Config.XS[1], 260), 0, 1, true)
+	check(detour.connection == "bottom" or detour.penalty == 1.8, "ordered moves weigh a damaged route at 1.8 times its length")
+	A.damage_route(0, "top", 100.0)
+	check(Game.make_move_route(Vector2(Config.XS[0], 100), Vector2(Config.XS[1], 100), 0, 1, true).connection == "bottom", "ordered moves avoid a cut route")
+	# Smoke and gas.
+	A.impact({"tx": 500.0, "ty": 260.0, "y": 260.0, "side": 0, "kind": "ground", "idx": 2, "smoke": true})
+	check(G.smoke.size() == 1, "a smoke shell lays a screen")
+	G.wind = 1
+	A.impact({"tx": 500.0, "ty": 260.0, "y": 260.0, "side": 0, "kind": "ground", "idx": 2, "gas": true})
+	check(G.gas.size() == 1, "a gas shell releases a cloud")
+	var x0: float = G.gas[0].x
+	run_for(1.0)
+	near(G.gas[0].x - x0, 40.0, "gas drifts 40 a second with the wind", 2.5)
+	run_for(11.0, func(): return G.gas.is_empty())
+	check(G.gas.is_empty(), "a gas cloud disperses within 11 s")
+	# Craters merge past the retained limit.
+	for i in 300:
+		A.add_crater(100.0 + i, 200.0)
+	check(G.craters.size() == A.CRATER_LIMIT, "old craters merge to keep at most 256")
+	# The battery wagon.
+	G.sides[0].shells = 0
+	G.shellSupply = 179.9
+	A.sim_step(0.2)
+	check(G.sides[0].shells == 1, "the battery wagon delivers a shell every 180 s")
+	# Weather.
+	G.weather = "Heavy rain"
+	G.weatherLeft = 0.1
+	run_for(0.2)
+	check(G.weather == "Clear", "heavy rain clears when its time is up")
+	# Very lights.
+	check(A.flare_blocker() != "", "no Very lights by day")
+	G.dayMinute = 60.0
+	G.sides[0].ammo = 5
+	check(A.order_very_light() and G.flare != null, "the forward sentry fires a Very light at night")
+	check(G.sides[0].ammo == 4 and not A.order_very_light(), "a flare costs a munition and the pistol reloads")
+	run_for(1.5)
+	check(G.flare != null and G.flare.lit and Game.flare_light_at(G.flare.x, G.flare.y), "the flare lights no man's land once it bursts")
+	run_for(8.0, func(): return G.flare == null)
+	check(G.flare == null, "the flare burns out after 8.8 s")
+
+
+func _test_sound() -> void:
+	check(Sound._samples.size() == Sound.SAMPLES.size(), "all six original recordings load")
+	var clip: AudioStreamWAV = Sound._noise_clip(0.1, 2600.0)
+	check(clip != null and clip.data.size() == int(0.13 * Sound.RATE) * 2, "a rifle crack is synthesised as in Web Audio")
+	check(Sound._noise_clip(0.1, 2600.0) == clip, "synthesised sounds are cached")
+	var tone: AudioStreamWAV = Sound._tone_clip(930.0, 1390.0, 0.24, "sine")
+	var peak := 0
+	for i in range(0, tone.data.size(), 2):
+		peak = maxi(peak, absi(tone.data.decode_s16(i)))
+	check(peak > 30000, "a tone reaches full level after its attack")
+	Game.new_game("classic", "line")
+	for kind in ["rifle", "machinegun", "shell", "impact", "grenade", "flare", "whistle"]:
+		Game.sound_event.emit(kind, 500.0, 0)
+	for kind in ["thud", "overhead", "boot", "drop", "creak", "bugle"]:
+		Sound.ambient(kind)
+	Sound.mix(0.1, 0.5)
+	check(Sound._voices.any(func(v): return v.playing), "battle sounds play")

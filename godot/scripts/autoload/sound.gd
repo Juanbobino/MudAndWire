@@ -1,0 +1,398 @@
+extends Node
+## Battle sound (atmosphere-and-audio.js). The original plays five recordings
+## and builds every other sound from filtered noise and swept tones in Web
+## Audio; this ports both: recordings from assets/audio, and the synthesised
+## sounds rendered once into AudioStreamWAV clips and cached.
+##
+## Three volume groups follow the original's buses: ambient, combat and
+## interface. Stereo position uses five panned buses.
+
+const RATE := 22050
+const PANS := [-0.8, -0.4, 0.0, 0.4, 0.8]
+const SAMPLES := {
+	"distantExplosion": "res://assets/audio/distant-explosion.wav",
+	"friendlyRifle": "res://assets/audio/friendly-rifle.wav",
+	"enemyRifle": "res://assets/audio/enemy-rifle.wav",
+	"attackWhistle": "res://assets/audio/attack-whistle.wav",
+	"rain": "res://assets/audio/rain.wav",
+	"plane": "res://assets/audio/plane.wav",
+}
+const VOICES := 40
+
+## MW_SETTINGS defaults for sound.
+var settings := {
+	"ambientEnabled": true, "ambientVolume": 0.45, "combatVolume": 0.65,
+	"interfaceVolume": 0.45, "backgroundEffects": true, "muted": false,
+}
+
+var _noise := PackedFloat32Array()
+var _samples: Dictionary = {}
+var _clips: Dictionary = {}
+var _voices: Array[AudioStreamPlayer] = []
+var _next_voice := 0
+var _queue: Array = []
+var _beds: Dictionary = {}
+var _bed_levels: Dictionary = {}
+var _now := 0.0
+var _last_combat := -100.0
+var _last_interface := -100.0
+var _random := RandomNumberGenerator.new()
+
+
+func _ready() -> void:
+	process_mode = Node.PROCESS_MODE_ALWAYS
+	_random.seed = 0x19160701
+	for i in PANS.size():
+		var bus := AudioServer.bus_count
+		AudioServer.add_bus(bus)
+		AudioServer.set_bus_name(bus, "Pan%d" % i)
+		AudioServer.set_bus_send(bus, "Master")
+		var panner := AudioEffectPanner.new()
+		panner.pan = PANS[i]
+		AudioServer.add_bus_effect(bus, panner)
+	for i in VOICES:
+		var p := AudioStreamPlayer.new()
+		add_child(p)
+		_voices.append(p)
+	for key in SAMPLES:
+		if ResourceLoader.exists(SAMPLES[key]):
+			_samples[key] = load(SAMPLES[key])
+	_noise = _noise_buffer()
+	_make_bed("wind", _filtered_loop("lowpass", 430.0))
+	_make_bed("hiss", _filtered_loop("highpass", 1350.0))
+	_make_bed("rumble", _filtered_loop("lowpass", 82.0))
+	_make_bed("aircraft", _filtered_loop("bandpass", 100.0))
+	if _samples.has("rain"):
+		var rain: AudioStream = _samples.rain.duplicate()
+		if rain is AudioStreamWAV:
+			rain.loop_mode = AudioStreamWAV.LOOP_FORWARD
+			rain.loop_end = int(rain.get_length() * rain.mix_rate)
+		_make_bed("rain", rain)
+	if _samples.has("plane"):
+		var plane: AudioStream = _samples.plane.duplicate()
+		if plane is AudioStreamWAV:
+			plane.loop_mode = AudioStreamWAV.LOOP_FORWARD
+			plane.loop_end = int(plane.get_length() * plane.mix_rate)
+		_make_bed("plane", plane)
+	Game.sound_event.connect(_on_event)
+
+
+# ---------- synthesis ----------
+
+## Ports audioNoiseBuffer(): four seconds of white noise mixed with brown noise.
+func _noise_buffer() -> PackedFloat32Array:
+	var out := PackedFloat32Array()
+	out.resize(RATE * 4)
+	var brown := 0.0
+	for i in out.size():
+		var white := _random.randf() * 2.0 - 1.0
+		brown = (brown + 0.023 * white) / 1.023
+		out[i] = white * 0.65 + brown * 2.5
+	return out
+
+
+## A two-pole filter close to the Web Audio biquad (lowpass, highpass or bandpass).
+static func _filter(data: PackedFloat32Array, kind: String, frequency: float) -> PackedFloat32Array:
+	var a := 1.0 - exp(-TAU * frequency / RATE)
+	var out := PackedFloat32Array()
+	out.resize(data.size())
+	var l1 := 0.0
+	var l2 := 0.0
+	var h1 := 0.0
+	var h2 := 0.0
+	for i in data.size():
+		var x := data[i]
+		l1 += a * (x - l1)
+		l2 += a * (l1 - l2)
+		match kind:
+			"lowpass":
+				out[i] = l2
+			"highpass":
+				out[i] = x - l2
+			_:
+				# Band: the low-passed signal with its slow drift removed.
+				h1 += a * 0.5 * (l2 - h1)
+				h2 += a * 0.5 * (h1 - h2)
+				out[i] = (l2 - h2) * 2.0
+	return out
+
+
+static func _to_wav(data: PackedFloat32Array, loop := false) -> AudioStreamWAV:
+	var bytes := PackedByteArray()
+	bytes.resize(data.size() * 2)
+	for i in data.size():
+		bytes.encode_s16(i * 2, int(clampf(data[i], -1.0, 1.0) * 32767.0))
+	var w := AudioStreamWAV.new()
+	w.format = AudioStreamWAV.FORMAT_16_BITS
+	w.mix_rate = RATE
+	w.stereo = false
+	w.data = bytes
+	if loop:
+		w.loop_mode = AudioStreamWAV.LOOP_FORWARD
+		w.loop_begin = 0
+		w.loop_end = data.size()
+	return w
+
+
+## Filtered noise that loops without a click: the tail is faded into the head.
+func _filtered_loop(kind: String, frequency: float) -> AudioStreamWAV:
+	var f := _filter(_noise, kind, frequency)
+	var fade := RATE / 2
+	var n := f.size() - fade
+	var out := PackedFloat32Array()
+	out.resize(n)
+	for i in n:
+		out[i] = f[i]
+	for i in fade:
+		var t := float(i) / fade
+		out[i] = f[n + i] * (1.0 - t) + f[i] * t
+	return _to_wav(out, true)
+
+
+## Ports the envelope of audioNoiseEvent(): a fast exponential attack and decay.
+static func _envelope(i: int, attack: float, duration: float) -> float:
+	var t := float(i) / RATE
+	if t < attack:
+		return 0.0001 * pow(10000.0, t / attack)
+	if t > duration:
+		return 0.0
+	return pow(0.0001, (t - attack) / maxf(0.001, duration - attack))
+
+
+func _noise_clip(duration: float, frequency: float) -> AudioStreamWAV:
+	var key := "n%d:%d" % [roundi(duration * 1000), roundi(frequency)]
+	if _clips.has(key):
+		return _clips[key]
+	var frames := int((duration + 0.03) * RATE)
+	var start := _random.randi_range(0, maxi(0, _noise.size() - frames - 1))
+	var raw := _noise.slice(start, start + frames)
+	var f := _filter(raw, "lowpass", frequency)
+	for i in frames:
+		f[i] *= _envelope(i, 0.012, duration)
+	_clips[key] = _to_wav(f)
+	return _clips[key]
+
+
+func _tone_clip(f0: float, f1: float, duration: float, wave: String) -> AudioStreamWAV:
+	var key := "t%d:%d:%d:%s" % [roundi(f0), roundi(f1), roundi(duration * 1000), wave]
+	if _clips.has(key):
+		return _clips[key]
+	var frames := int((duration + 0.02) * RATE)
+	var out := PackedFloat32Array()
+	out.resize(frames)
+	var phase := 0.0
+	var end := maxf(20.0, f1)
+	for i in frames:
+		var t := minf(1.0, float(i) / RATE / duration)
+		var freq := f0 * pow(end / f0, t)
+		phase = fmod(phase + freq / RATE, 1.0)
+		var v := sin(phase * TAU) if wave == "sine" else 1.0 - 4.0 * absf(phase - 0.5)
+		out[i] = v * _envelope(i, 0.025, duration)
+	_clips[key] = _to_wav(out)
+	return _clips[key]
+
+
+# ---------- playback ----------
+
+func _group_volume(group: String) -> float:
+	if settings.muted:
+		return 0.0
+	match group:
+		"ambient":
+			return settings.ambientVolume if settings.ambientEnabled and _live() else 0.0
+		"combat":
+			var busy: bool = not Game.G.is_empty() and (Game.G.assault.any(func(a): return a != null) or Game.G.attackPending)
+			return settings.combatVolume * (1.08 if busy else 1.0) if _live() else 0.0
+		_:
+			return settings.interfaceVolume
+
+
+func _live() -> bool:
+	return not Game.G.is_empty() and Game.G.running and Game.G.result == ""
+
+
+func _pan_bus(pan: float) -> String:
+	var best := 0
+	for i in PANS.size():
+		if absf(PANS[i] - pan) < absf(PANS[best] - pan):
+			best = i
+	return "Pan%d" % best
+
+
+## Plays a clip now or after a delay (seconds of real time).
+func _play(stream: AudioStream, group: String, volume: float, pan := 0.0, rate := 1.0, delay := 0.0) -> void:
+	if stream == null:
+		return
+	if delay > 0.0:
+		_queue.append({"at": _now + delay, "args": [stream, group, volume, pan, rate]})
+		return
+	var level := volume * _group_volume(group)
+	if level <= 0.00001:
+		return
+	var p: AudioStreamPlayer = null
+	for i in VOICES:
+		var v := _voices[(_next_voice + i) % VOICES]
+		if not v.playing:
+			p = v
+			break
+	if p == null:
+		p = _voices[_next_voice]
+	_next_voice = (_next_voice + 1) % VOICES
+	p.stream = stream
+	p.bus = _pan_bus(pan)
+	p.volume_db = linear_to_db(level)
+	p.pitch_scale = rate
+	p.play()
+
+
+func _noise_event(group: String, volume: float, duration: float, frequency: float, pan := 0.0, delay := 0.0) -> void:
+	_play(_noise_clip(duration, frequency), group, volume, pan, 1.0, delay)
+
+
+func _tone_event(group: String, f0: float, f1: float, volume: float, duration: float, wave := "sine", pan := 0.0, delay := 0.0) -> void:
+	_play(_tone_clip(f0, f1, duration, wave), group, volume, pan, 1.0, delay)
+
+
+func _sample(name: String, group: String, volume: float, pan := 0.0, rate := 1.0) -> bool:
+	if not _samples.has(name):
+		return false
+	_play(_samples[name], group, volume, pan, rate)
+	return true
+
+
+func _on_event(kind: String, x: float, side: int) -> void:
+	var pan := 0.0
+	match kind:
+		"rifle", "machinegun":
+			pan = -0.25 if side == 0 else 0.25
+		"impact":
+			pan = 0.25 if side == 0 else -0.25
+		"shell":
+			pan = -0.5 if side == 0 else 0.5
+		"grenade":
+			pan = clampf((x - 500.0) / 500.0, -1.0, 1.0)
+	play(kind, pan, side)
+
+
+## Ports soundPlay().
+func play(kind: String, pan := 0.0, side := 0) -> void:
+	if kind == "interface" or kind == "order":
+		if _now - _last_interface < 0.06:
+			return
+		_last_interface = _now
+		_tone_event("interface", 220.0 if kind == "order" else 370.0, 160.0 if kind == "order" else 320.0, 0.024, 0.09, "triangle")
+		return
+	if not _live() or _now - _last_combat < 0.022:
+		return
+	_last_combat = _now
+	match kind:
+		"rifle":
+			if not _sample("enemyRifle" if side == 1 else "friendlyRifle", "combat", 0.18, pan, 0.98 + _random.randf() * 0.04):
+				_noise_event("combat", 0.12, 0.1, 2600.0, pan)
+				_tone_event("combat", 110.0, 55.0, 0.03, 0.13, "triangle", pan)
+		"machinegun":
+			for i in 5:
+				_noise_event("combat", 0.075, 0.06, 2100.0, pan, i * 0.065)
+		"shell", "impact":
+			var hit := kind == "impact"
+			_noise_event("combat", 0.19 if hit else 0.105, 1.05 if hit else 0.42, 310.0 if hit else 650.0, pan)
+			_tone_event("combat", 70.0, 30.0, 0.055 if hit else 0.025, 0.65, "sine", pan)
+		"grenade":
+			# grenades.js: a sharp crack over a short low burst.
+			_noise_event("combat", 0.09, 0.08, 1700.0, pan)
+			_noise_event("combat", 0.07, 0.29, 280.0, pan, 0.025)
+			_tone_event("combat", 74.0, 38.0, 0.024, 0.32, "triangle", pan)
+		"flare":
+			_noise_event("combat", 0.07, 0.15, 1800.0, pan)
+			_tone_event("combat", 760.0, 160.0, 0.012, 0.65, "sine", pan)
+		"whistle":
+			if not _sample("attackWhistle", "combat", 0.12, pan, 0.98 + _random.randf() * 0.04):
+				_noise_event("combat", 0.035, 0.8, 2200.0, pan)
+				_tone_event("combat", 930.0, 1390.0, 0.065, 0.24, "sine", pan)
+				_tone_event("combat", 1390.0, 1060.0, 0.065, 0.64, "sine", pan, 0.2)
+
+
+## Ports atmosphereAmbient(): background sounds that do no harm.
+func ambient(kind: String, pan := 0.0) -> void:
+	if not settings.ambientEnabled or settings.ambientVolume <= 0 or not _live():
+		return
+	match kind:
+		"thud":
+			var distance := _random.randf()
+			var stereo := clampf(pan + (_random.randf() - 0.5) * 0.34, -1.0, 1.0)
+			# The original also low-passes the recording; distance lowers its pitch a little.
+			_sample("distantExplosion", "ambient", 0.075 + distance * 0.09, stereo, 0.94 + _random.randf() * 0.12)
+			_noise_event("ambient", 0.08 + distance * 0.07, 1.5 + distance * 0.5, 100.0 + distance * 80.0, stereo)
+			_tone_event("ambient", 48.0 + distance * 12.0, 24.0, 0.025 + distance * 0.018, 1.2, "sine", stereo)
+			_tone_event("ambient", 40.0, 22.0, 0.01, 1.0, "sine", stereo, 0.28)
+		"overhead":
+			_tone_event("ambient", 460.0, 95.0, 0.017, 1.2, "sine", pan)
+			_noise_event("ambient", 0.019, 0.9, 1100.0, pan)
+		"boot":
+			_noise_event("ambient", 0.018, 0.2, 220.0, pan)
+			_noise_event("ambient", 0.008, 0.09, 1300.0, pan, 0.1)
+		"drop":
+			_noise_event("ambient", 0.012, 0.05, 5200.0, pan)
+			_tone_event("ambient", 1900.0, 1350.0, 0.004, 0.055, "triangle", pan)
+		"creak":
+			_tone_event("ambient", 105.0, 67.0, 0.012, 0.9, "triangle", pan)
+			_noise_event("ambient", 0.008, 0.55, 160.0, pan)
+		"bugle":
+			var notes := [261.63, 329.63, 392.0, 329.63, 392.0, 523.25]
+			for i in notes.size():
+				_tone_event("ambient", notes[i], notes[i] * 0.998, 0.012, 0.8 if i == notes.size() - 1 else 0.34, "triangle", -0.65, i * 0.39)
+
+
+# ---------- beds (atmosphereMix) ----------
+
+func _make_bed(name: String, stream: AudioStream) -> void:
+	var p := AudioStreamPlayer.new()
+	p.stream = stream
+	p.volume_db = -80.0
+	add_child(p)
+	_beds[name] = p
+	_bed_levels[name] = 0.0
+
+
+func _set_bed(name: String, level: float, delta: float, tau := 0.12) -> void:
+	if not _beds.has(name):
+		return
+	var p: AudioStreamPlayer = _beds[name]
+	var k := 1.0 - exp(-delta / tau)
+	_bed_levels[name] += (level - _bed_levels[name]) * k
+	var v: float = _bed_levels[name]
+	if v < 0.0002:
+		if p.playing:
+			p.stop()
+		return
+	if not p.playing:
+		p.play()
+	p.volume_db = linear_to_db(v)
+
+
+## The weather and battle beds; plane_progress is -1 with no plane overhead.
+func mix(delta: float, plane_progress: float) -> void:
+	if Game.G.is_empty():
+		return
+	var G := Game.G
+	var night := Game.night_strength() / 0.68
+	var rain: bool = G.weather == "Heavy rain"
+	var busy: bool = G.assault.any(func(a): return a != null) or G.attackPending
+	var amb := _group_volume("ambient")
+	_set_bed("wind", 0.028 * (1.0 - night * 0.24) * (1.3 if rain else 1.0) * amb, delta)
+	_set_bed("hiss", (0.006 if rain else 0.0) * amb, delta, 0.65)
+	_set_bed("rain", (0.13 if rain else 0.0) * amb, delta, 0.65)
+	_set_bed("rumble", (0.025 if busy else 0.007) * (1.0 - night * 0.4) * amb, delta)
+	var plane: bool = plane_progress >= 0.0 and settings.backgroundEffects
+	_set_bed("plane", (0.11 if plane else 0.0) * amb, delta, 0.55 if plane else 0.65)
+	_set_bed("aircraft", (0.005 * maxf(0.0, sin(plane_progress * PI)) if plane else 0.0) * amb, delta, 0.3)
+
+
+func _process(delta: float) -> void:
+	_now += delta
+	if _queue.is_empty():
+		return
+	var due := _queue.filter(func(q): return q.at <= _now)
+	_queue = _queue.filter(func(q): return q.at > _now)
+	for q in due:
+		callv("_play", q.args)

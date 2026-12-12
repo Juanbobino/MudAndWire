@@ -14,6 +14,9 @@ signal front_changed
 signal assault_launched(side: int)
 signal grenade_burst(x: float, y: float)
 signal game_over(text: String, won: bool)
+## A sound the battle makes: kind as in soundPlay(), at map x, fired by side.
+signal sound_event(kind: String, x: float, side: int)
+signal craters_changed
 
 ## Original speed multipliers: the simulation runs this many ticks per frame.
 const SPEEDS: Array[int] = [1, 2, 4, 8]
@@ -26,6 +29,7 @@ var trench_points: Array[PackedVector2Array] = []
 ## Soldier sight (soldier-vision.js) and combat rules (simulation.js, assaults.js and others).
 var vision := SoldierVision.new()
 var combat := Combat.new()
+var artillery := Artillery.new()
 
 var _sid := 0
 var _name_pool: Array = []
@@ -178,6 +182,7 @@ func new_game(mode := "classic", difficulty := "line") -> void:
 		mk(1, pair[0], "mg")
 	settle_friendly_billets()
 	combat.init_state()
+	artillery.init_state()
 	vision.reset()
 	G.started = true
 	G.running = true
@@ -254,6 +259,18 @@ func night_strength() -> float:
 	return 0.68 * (1.0 - light)
 
 
+## Ports dayPhase().
+func day_phase() -> String:
+	var h: float = G.dayMinute / 60.0
+	if h >= 5 and h < 7:
+		return "DAWN"
+	if h >= 7 and h < 17:
+		return "DAY"
+	if h >= 17 and h < 19:
+		return "DUSK"
+	return "NIGHT"
+
+
 func is_night() -> bool:
 	return night_strength() > 0.4
 
@@ -284,6 +301,9 @@ func _dispatch_pending(p: Dictionary) -> void:
 	match p.kind:
 		"assault":
 			combat.dispatch_assault(p.data)
+		"gun":
+			artillery.fire(p.data.shell)
+			msg(p.data.message)
 
 
 ## Ports finish(): the game ends.
@@ -549,9 +569,16 @@ static func _route_length(pts: Array) -> float:
 
 
 ## Ports makeMoveRoute(): the shorter of the top and bottom connections.
-func make_move_route(start: Vector2, end: Vector2, from: int, to: int) -> Dictionary:
+## Ports makeMoveRoute(): the shorter of the two connection paths. With
+## usable_only it ports mwAvailableRoute() for ordered moves: a cut route is
+## avoided and a damaged one counts as 1.8 times as long.
+func make_move_route(start: Vector2, end: Vector2, from: int, to: int, usable_only := false) -> Dictionary:
 	var best := {}
+	var link := mini(from, to)
 	for kind in ["top", "bottom"]:
+		var state := route_state(link, kind) if usable_only and link >= 0 and link < 5 else "ok"
+		if state == "cut":
+			continue
 		var connection := connection_travel_points(from, to, kind)
 		var pts := [start]
 		var push := func(p: Vector2):
@@ -564,8 +591,8 @@ func make_move_route(start: Vector2, end: Vector2, from: int, to: int) -> Dictio
 		for p in trench_route_points(to, connection[connection.size() - 1].y, end.y):
 			push.call(p)
 		push.call(end)
-		var route := {"pts": pts, "total": _route_length(pts), "connection": kind}
-		if best.is_empty() or route.total < best.total:
+		var route := {"pts": pts, "total": _route_length(pts), "connection": kind, "penalty": 1.8 if state == "damaged" else 1.0}
+		if best.is_empty() or route.total * route.penalty < best.total * best.penalty:
 			best = route
 	return best
 
@@ -612,7 +639,7 @@ func start_move(ids: Array, from: int, to: int, side: int) -> int:
 		men.append(s)
 		homes.append(home.duplicate())
 		stops.append(stop.duplicate())
-		routes.append(make_move_route(Vector2(start.x, start.y), Vector2(stop.x, stop.y), from, to))
+		routes.append(make_move_route(Vector2(start.x, start.y), Vector2(stop.x, stop.y), from, to, true))
 	if men.is_empty():
 		if side == 0:
 			msg("Destination trench is full or has no free billets. The soldiers remain at their original waiting spots.")
@@ -627,7 +654,7 @@ func start_move(ids: Array, from: int, to: int, side: int) -> int:
 		* (1.7 if men.any(func(s): return s.wounded or s.fat >= 70) else 1.0)
 	var dur := 16.0
 	for route in routes:
-		dur = maxf(dur, route.total / 24.0 * weather)
+		dur = maxf(dur, route.total / 24.0 * route.get("penalty", 1.0) * weather)
 	for j in men.size():
 		var s: Dictionary = men[j]
 		s.role = "move"
@@ -775,6 +802,9 @@ func tick(dt: float) -> void:
 		_dispatch_pending(p)
 	combat.advance_retreat_walks(dt)
 	combat.assault_step(dt)
+	artillery.step(dt)
+	if G.result != "":
+		return
 	combat.bullet_step(dt)
 	for c in G.smoke:
 		c.age += dt
@@ -785,6 +815,7 @@ func tick(dt: float) -> void:
 		var step: float = G.simAcc
 		G.simAcc = 0.0
 		settle_friendly_billets()
+		artillery.sim_step(step)
 		combat.sim_step(step)
 		if G.result == "":
 			combat.gun_step(step)

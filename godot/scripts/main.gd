@@ -5,6 +5,8 @@ extends Node
 ##   godot --path godot -- --capture=out.png [--view=angled] [--after=2.5]
 ##     [--select=TRENCH] [--move=TRENCH] [--speed=INDEX] [--menu]
 ##     [--attack] [--enemy-attack=SECONDS] [--when-firing]
+##     [--hour=H] [--rain] [--flare] [--guns] [--shell=he|smoke|gas]
+##     [--when-shelling] [--at-burst] [--burst-delay=SECONDS]
 ## starts a battle (or stays on the start screen with --menu), waits, saves a
 ## screenshot and quits.
 
@@ -34,6 +36,9 @@ func _ready() -> void:
 	start_screen.begin.connect(_begin)
 	hud.view_requested.connect(_set_view)
 	hud.new_battle_requested.connect(_show_start)
+	hud.aim_requested.connect(func(kind): battlefield.set_aim("" if battlefield.aiming == kind else kind))
+	battlefield.aim_changed.connect(hud.set_aiming)
+	battlefield.guns_clicked.connect(hud.show_guns)
 	_parse_capture_args()
 
 
@@ -61,7 +66,19 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		KEY_P:
 			Game.toggle_pause()
 		KEY_ESCAPE:
-			Game.set_selection([])
+			if battlefield.aiming != "":
+				battlefield.set_aim("")
+			elif hud.guns_panel.visible:
+				hud.show_guns(false)
+			else:
+				Game.set_selection([])
+		KEY_G:
+			hud.show_guns(not hud.guns_panel.visible)
+		KEY_F:
+			Game.artillery.order_very_light()
+		KEY_M:
+			Sound.settings.muted = not Sound.settings.muted
+			Game.toast("Sound off" if Sound.settings.muted else "Sound on")
 		KEY_T:
 			Game.set_speed((Game.SPEEDS.find(Game.G.timeSpeed) + 1) % Game.SPEEDS.size())
 		KEY_V:
@@ -84,6 +101,12 @@ func _parse_capture_args() -> void:
 			_capture.speed = int(arg.get_slice("=", 1))
 		elif arg.begins_with("--enemy-attack="):
 			_capture.enemy = float(arg.get_slice("=", 1))
+		elif arg.begins_with("--hour="):
+			_capture.hour = float(arg.get_slice("=", 1))
+		elif arg.begins_with("--burst-delay="):
+			_capture.burst = float(arg.get_slice("=", 1))
+		elif arg.begins_with("--shell="):
+			_capture.shell = arg.get_slice("=", 1)
 	if not _capture.has("path"):
 		return
 	if not "--menu" in OS.get_cmdline_user_args():
@@ -99,6 +122,20 @@ func _parse_capture_args() -> void:
 	if _capture.has("enemy"):
 		Game.G.dayMinute = 720.0
 		Game.G.ai.timer = _capture.enemy
+	if _capture.has("hour"):
+		Game.G.dayMinute = _capture.hour * 60.0
+	if "--rain" in OS.get_cmdline_user_args():
+		Game.G.weather = "Heavy rain"
+		Game.G.weatherLeft = 600.0
+	if "--flare" in OS.get_cmdline_user_args():
+		Game.artillery.order_very_light()
+	if "--guns" in OS.get_cmdline_user_args():
+		hud.show_guns()
+	if _capture.has("shell"):
+		# Fire the field gun at the enemy front line, plus craters from an earlier bombardment.
+		for i in 6:
+			Game.artillery.add_crater(Game.rnd(380, 620), Game.rnd(60, 470))
+		Game.artillery.cannon_at(Config.XS[3] - 10.0, 250.0, _capture.shell)
 	if _capture.has("speed"):
 		Game.set_speed(_capture.speed)
 	await get_tree().create_timer(_capture.get("after", 2.0)).timeout
@@ -107,6 +144,16 @@ func _parse_capture_args() -> void:
 		while Game.G.bullets.is_empty() and waited < 20.0:
 			await get_tree().process_frame
 			waited += get_process_delta_time()
+	if "--when-shelling" in OS.get_cmdline_user_args():
+		var waited := 0.0
+		while Game.G.shells.is_empty() and waited < 20.0:
+			await get_tree().process_frame
+			waited += get_process_delta_time()
+		if "--at-burst" in OS.get_cmdline_user_args():
+			while not Game.G.shells.is_empty() and waited < 30.0:
+				await get_tree().process_frame
+				waited += get_process_delta_time()
+			await get_tree().create_timer(_capture.get("burst", 0.12)).timeout
 	await RenderingServer.frame_post_draw
 	var image := get_viewport().get_texture().get_image()
 	image.save_png(_capture.path)

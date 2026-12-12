@@ -22,6 +22,9 @@ Or open `godot/project.godot` in the Godot editor and press **Run**.
 | Send the selection to a neighbouring line | Right-click that line, or use the buttons in the selection panel |
 | Assault the enemy line | Select front-line riflemen, then **Over the top** in the selection panel |
 | Turn an assault back | **Sound the recall** (top right, while the wave is less than 84% across) |
+| Field guns | Click the guns in the rear, or `G`; choose **High explosive**, **Smoke** or **Gas**, then click the target (right-click or `Esc` cancels) |
+| Very light (at night) | **Fire a Very light**, or `F` |
+| Sound on / off | `M` |
 | Clear selection | `Esc` |
 | Pause / resume | `P` |
 | Game speed | `T`, or the ×1–×8 buttons |
@@ -34,7 +37,7 @@ Or open `godot/project.godot` in the Godot editor and press **Run**.
 godot --headless --path godot res://tests/test_runner.tscn
 ```
 
-The checks compare the ported rules with the original JavaScript: trench geometry, the starting company, billets, movement routes (to the same lengths and connection choice), arrival and trench capacity, soldier sight, fighting weight, crossing time, guns and wire, casualties, trench capture, and full friendly and enemy assaults played through to the end. The command exits with code 1 if any check fails.
+The checks compare the ported rules with the original JavaScript: trench geometry, the starting company, billets, movement routes (to the same lengths and connection choice), arrival and trench capacity, soldier sight, fighting weight, crossing time, guns and wire, casualties, trench capture, full friendly and enemy assaults played through to the end, artillery scatter and shell classification, the field gun, trench, route, smoke and gas hits, craters, the battery wagon, weather, Very lights, and the sound synthesis. The command exits with code 1 if any check fails.
 
 For visual checks, the game can start a battle, save a screenshot and quit:
 
@@ -42,7 +45,7 @@ For visual checks, the game can start a battle, save a screenshot and quit:
 godot --path godot -- --capture=/tmp/shot.png --view=angled --select=1 --move=2
 ```
 
-`--attack` orders the front line over the top at noon, `--enemy-attack=SECONDS` sets the enemy's assault timer, and `--when-firing` waits for bullets in the air before saving.
+`--attack` orders the front line over the top at noon, `--enemy-attack=SECONDS` sets the enemy's assault timer, and `--when-firing` waits for bullets in the air before saving. `--hour=H` sets the time of day, `--rain` starts heavy rain, `--flare` fires a Very light, `--guns` opens the field-gun panel, `--shell=he|smoke|gas` fires the field gun at the enemy front line, `--when-shelling` waits for a shell in the air, `--at-burst` for it to land and `--burst-delay=SECONDS` a little longer.
 
 ## How it is organised
 
@@ -52,13 +55,19 @@ godot --path godot -- --capture=/tmp/shot.png --view=angled --select=1 --move=2
 | `scripts/autoload/game.gd` | Game state `G`, the tick, movement and positions. Keys keep their original names so the remaining systems and the save format port directly |
 | `scripts/rules/vision.gd` | Soldier sight and cover (`soldier-vision.js`): trench banks, smoke, night and fog, detection |
 | `scripts/rules/combat.gd` | Rifles, machine guns, wire, grenades, casualties, assaults, trench fights, captures and the enemy's attack timer |
+| `scripts/rules/artillery.gd` | Shells and their scatter, impacts on trenches, routes, wire and guns, craters, smoke and gas, the field gun and battery wagon, enemy bombardment and gas, Very lights, weather |
+| `scripts/autoload/sound.gd` | Battle sound: the original recordings plus the original's synthesised noises and tones, ambient beds, panning |
 | `scripts/battlefield/terrain.gd` | Height-field ground with the trenches dug in: duckboard floor, earth walls, parapets, shell holes |
 | `scripts/battlefield/soldier_view.gd` | Soldier sprites from the original sheets, shadow and selection ring |
 | `scripts/battlefield/trench_flag.gd` | Ownership flags with a wind-driven cloth shader |
 | `scripts/battlefield/camera_rig.gd` | Orthographic camera: top-down (2D) and the original 2.5D angle (10° turn, 52° elevation) |
 | `scripts/battlefield/combat_effects.gd` | Tracers, muzzle flashes, impact dust, grenades, the fallen and barbed wire |
+| `scripts/battlefield/ordnance_effects.gd` | Shells in flight, gun flashes, shell bursts, craters, smoke and gas clouds, Very lights, trench lamps at night |
+| `scripts/battlefield/rear_area.gd` | Officers' tent, field guns and crews, aid post, rifle-ammunition crates |
+| `scripts/battlefield/atmosphere_overlay.gd` | Rain and overcast light, distant shellbursts, shells overhead, the spotter plane; schedules the ambient sounds |
 | `scripts/battlefield/battlefield.gd` | Scene assembly, lighting by time of day, hiding unseen enemies, selection and orders |
 | `scripts/ui/` | Start screen, battle interface, shared theme |
+| `assets/audio/` | The original recordings, converted from AAC to WAV (mono, 22 kHz) because Godot does not read AAC |
 | `tests/` | Headless rule checks |
 
 Both views render one 3D scene, so switching keeps the same battle, as in the original. Map coordinates match the original game's units; `TrenchTerrain.S` converts them to world units.
@@ -71,17 +80,18 @@ The original is about 20,000 lines across 54 modules in `src/`. The port proceed
 | --- | --- | --- |
 | 1. Foundation | Configuration, initial state, billets, movement and routes, time of day, selection, move orders, 2D and 2.5D views (`configuration`, `initial-state`, `movement-and-work`, parts of `simulation`, `selection-orders`, `battlefield-camera`) | **Done** |
 | 2. Combat | Rifle fire, soldier sight, machine guns, wire, grenades, enemy assaults and AI, wounds and casualties (`simulation`, `soldier-vision`, `emplacements-and-wire`, `grenades`, `assaults`, `enemy-actions`, `casualties-and-rotation`) | **Done** |
-| 3. Battlefield art and sound | Wire, crates, rear camp, hospital, field gun, lanterns, weather, flares, shells and gas, idle animations, audio (`terrain-art`, `trench-and-map-rendering`, `ordnance-effects`, `artillery-and-gas`, `atmosphere-and-audio`, `night-watch`) | Next |
-| 4. Command | Trench works, supplies and calendar, deployment, rest and dugouts, rotations, hospital runs, support requests (`orders`, `supplies-and-calendar`, `deployment`, `rest-and-dugouts`, `rotations-and-surplus`, `routes-and-hospital`, `support-negotiations`) | |
+| 3. Battlefield art and sound | Wire, crates, rear camp, hospital, field gun, lanterns, weather, flares, shells and gas, audio (`terrain-art`, `trench-and-map-rendering`, `ordnance-effects`, `artillery-and-gas`, `atmosphere-and-audio`, `night-watch`) | **Done** |
+| 4. Command | Trench works, supplies and calendar, deployment, rest and dugouts, rotations, hospital runs, support requests (`orders`, `supplies-and-calendar`, `deployment`, `rest-and-dugouts`, `rotations-and-surplus`, `routes-and-hospital`, `support-negotiations`) | Next |
 | 5. Intelligence and raids | Raids, patrols, reconnaissance, reports (`friendly-raids`, `patrol-integration`, `captain-intelligence`, `recon-reports`, `planned-recon`) | |
 | 6. Campaign | Scripted campaign, saves, company events, journal, field book, service records, closing report, tutorial, settings and accessibility (`scripted-campaign-and-saves`, `company-events`, `company-journal`, `field-book`, `journal-guides`, `service-record-and-closing`, `tutorial`, `settings`) | |
 
 ### Known gaps
 
-- Artillery, gas, smoke shells, flares and raids come in later phases. Where the original fires a ranging shell to warn of an enemy attack, the port posts the warning as a message.
+- Raids come in phase 5, so Very lights only rise when the player fires one; the enemy's flares over raiders, and the scatter bonus from aerial and scouting reports, arrive with raids and reconnaissance.
+- Shell damage to communication trenches is tracked and slows or cuts movement, but the broken trench is not drawn yet, and neither are the communication trenches behind the reserve line. Repair comes with trench works in phase 4.
+- Soldiers do not yet have idle animations, and the company radio song belongs to company remarks in phase 6.
 - No stretcher parties or hospital runs yet: wounded men stay in their trench, and a man lying out in no man's land bleeds to death after seven minutes unless a returning wave carries him in.
 - The central sap counts as built once the captured enemy front line is 75% consolidated; the original measures the sap's own digging, which comes with trench works in phase 4.
 - Friendly fatigue, hunger and rest, supplies beyond ammunition, and campaign events are not ported yet.
-- Audio is not imported yet. The original recordings are AAC (`.m4a`), which Godot does not load; they need converting to Ogg Vorbis in phase 3.
 - The original's fonts (Special Elite, Old Standard TT, Cutive Mono) are not bundled; the interface uses Godot's default font.
 - Web export is not set up yet. GDScript keeps browser export available.

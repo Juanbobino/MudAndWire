@@ -4,6 +4,10 @@ extends Node3D
 ## mouse selection and orders. Game rules live in the Game autoload.
 
 signal view_changed(view: String)
+## The player clicked the field guns in the rear.
+signal guns_clicked
+## Aiming the field gun started ("he", "smoke", "gas") or ended ("").
+signal aim_changed(kind: String)
 
 const S := TrenchTerrain.S
 ## Screen radius (pixels at default zoom) within which a click picks a soldier.
@@ -18,6 +22,13 @@ var soldiers: Dictionary = {}
 var flags: Array[TrenchFlag] = []
 var selection_box: ColorRect
 var effects: CombatEffects
+var ordnance: OrdnanceEffects
+var rear: RearArea
+var atmosphere: AtmosphereOverlay
+## The field gun's shell while the player picks a target, or "".
+var aiming := ""
+var _aim_ring: MeshInstance3D
+var _target_ring: MeshInstance3D
 
 var _fire_trenches: Array[PackedVector2Array] = []
 var _dug_links: Array = []
@@ -52,6 +63,14 @@ func _ready() -> void:
 	effects = CombatEffects.new()
 	effects.ground = _ground
 	add_child(effects)
+	ordnance = OrdnanceEffects.new()
+	ordnance.ground = _ground
+	add_child(ordnance)
+	rear = RearArea.new()
+	rear.ground = _ground
+	add_child(rear)
+	_aim_ring = _ring(Color(0.95, 0.84, 0.48, 0.85))
+	_target_ring = _ring(Color(0.95, 0.84, 0.48, 0.45))
 	for t in Config.XS.size():
 		var flag := TrenchFlag.new(t)
 		flags.append(flag)
@@ -60,6 +79,9 @@ func _ready() -> void:
 	var overlay := CanvasLayer.new()
 	overlay.layer = 0
 	add_child(overlay)
+	atmosphere = AtmosphereOverlay.new()
+	atmosphere.rig = rig
+	overlay.add_child(atmosphere)
 	selection_box = ColorRect.new()
 	selection_box.color = Color(0.945, 0.843, 0.478, 0.12)
 	selection_box.visible = false
@@ -86,6 +108,8 @@ func rebuild() -> void:
 		child.queue_free()
 	soldiers.clear()
 	effects.reset()
+	ordnance.reset()
+	set_aim("")
 	rig.reset_focus()
 	_apply_view()
 
@@ -103,6 +127,7 @@ func _apply_view() -> void:
 		var base := Vector2(Game.trench_x_at(t, 60.0) - 9.0, 60.0)
 		var top := rig.view == "top"
 		effects.top_view = top
+		ordnance.top_view = top
 		flags[t].position = TrenchTerrain.world(base.x, base.y, 0.6 if top else _ground(base))
 		flags[t].rotation.x = -PI / 2.0 if top else 0.0
 		flags[t].visible = true
@@ -145,7 +170,66 @@ func _process(delta: float) -> void:
 			soldiers.erase(id)
 	for t in flags.size():
 		flags[t].configure(Game.owner(t) == 0, Game.G.wind)
+	rear.refresh(rig.view == "top")
+	_update_rings()
 	_update_daylight()
+
+
+## A flat ring on the ground, scaled to a radius in map units.
+func _ring(colour: Color) -> MeshInstance3D:
+	var torus := TorusMesh.new()
+	torus.inner_radius = 0.94
+	torus.outer_radius = 1.0
+	torus.rings = 48
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	m.albedo_color = colour
+	m.no_depth_test = true
+	m.render_priority = 2
+	var node := MeshInstance3D.new()
+	node.mesh = torus
+	node.material_override = m
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	node.visible = false
+	add_child(node)
+	return node
+
+
+func _place_ring(ring: MeshInstance3D, p: Vector2, radius: float) -> void:
+	ring.visible = true
+	ring.position = TrenchTerrain.world(p.x, p.y, 0.8 if rig.view == "top" else _ground(p) + 0.1)
+	ring.scale = Vector3(radius * S, 0.2, radius * S)
+
+
+## The scatter circle under the cursor while aiming, and the last target for 15 s.
+func _update_rings() -> void:
+	var G := Game.G
+	if aiming != "" and Game.artillery.gun_blocker() != "":
+		set_aim("")
+	if aiming != "":
+		var p := rig.screen_to_map(get_viewport().get_mouse_position())
+		_place_ring(_aim_ring, p, Game.artillery.scatter(p.x, p.y))
+	else:
+		_aim_ring.visible = false
+	var last = G.get("lastArtilleryTarget")
+	if last != null and G.seconds < last.until:
+		_place_ring(_target_ring, Vector2(last.x, last.y), last.r)
+	else:
+		_target_ring.visible = false
+
+
+## Starts or stops aiming the field gun.
+func set_aim(kind: String) -> void:
+	if kind != "" and Game.artillery.gun_blocker() != "":
+		Game.toast(Game.artillery.gun_blocker())
+		kind = ""
+	if kind == aiming:
+		return
+	aiming = kind
+	if kind != "":
+		Game.toast("Click the target · right-click or Esc to cancel")
+	aim_changed.emit(kind)
 
 
 func _light_colour() -> Color:
@@ -155,9 +239,11 @@ func _light_colour() -> Color:
 
 func _update_daylight() -> void:
 	var day := Game.daylight()
-	sun.light_energy = lerpf(0.08, 1.1, smoothstep(0.1, 0.55, day))
-	sun.light_color = Color("#9fb0d6").lerp(Color("#ffe7c4"), smoothstep(0.1, 0.5, day))
-	environment.environment.ambient_light_energy = lerpf(0.25, 0.6, day)
+	# Rain overcast (rainLightLevels): a grey, flatter light.
+	var shade := atmosphere.rain_shade
+	sun.light_energy = lerpf(0.08, 1.1, smoothstep(0.1, 0.55, day)) * (1.0 - shade * 1.1)
+	sun.light_color = Color("#9fb0d6").lerp(Color("#ffe7c4"), smoothstep(0.1, 0.5, day)).lerp(Color("#b9c2bf"), shade * 1.5)
+	environment.environment.ambient_light_energy = lerpf(0.25, 0.6, day) * (1.0 - shade * 0.35)
 
 
 func _refresh_selection() -> void:
@@ -171,6 +257,13 @@ func _unhandled_input(event: InputEvent) -> void:
 	if Game.G.is_empty() or not Game.G.started:
 		return
 	if event is InputEventMouseButton:
+		if aiming != "" and event.pressed and event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
+			if event.button_index == MOUSE_BUTTON_LEFT:
+				var p := rig.screen_to_map(event.position)
+				Game.artillery.cannon_at(p.x, p.y, aiming)
+			set_aim("")
+			get_viewport().set_input_as_handled()
+			return
 		if event.button_index == MOUSE_BUTTON_LEFT:
 			if event.pressed:
 				_pressed = true
@@ -227,6 +320,10 @@ func _click(at: Vector2, additive: bool) -> void:
 		else:
 			ids = [best_id]
 		Game.set_selection(ids)
+		return
+	var guns := rig.map_to_screen(RearArea.GUNS, 0.6 if rig.view == "top" else 0.5)
+	if at.distance_to(guns) < 60.0 / rig.zoom:
+		guns_clicked.emit()
 		return
 	var flag := _flag_at(at)
 	if flag and flag.own:

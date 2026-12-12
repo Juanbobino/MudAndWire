@@ -6,10 +6,16 @@ extends Control
 
 signal view_requested(view: String)
 signal new_battle_requested
+## The player chose a shell for the field gun ("he", "smoke" or "gas").
+signal aim_requested(kind: String)
 
 var status: Label
 var combat_status: Label
 var recall_button: Button
+var flare_button: Button
+var guns_panel: PanelContainer
+var guns_detail: Label
+var gun_buttons: Array[Button] = []
 var end_panel: PanelContainer
 var end_title: Label
 var end_text: Label
@@ -71,6 +77,55 @@ func _ready() -> void:
 	recall_button.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	recall_button.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 12)
 	recall_button.position.y += 44
+
+	flare_button = Button.new()
+	flare_button.text = "Fire a Very light"
+	flare_button.tooltip_text = "The forward sentry lights up no man's land (F). Costs one work munition; 45 s to reload."
+	flare_button.visible = false
+	flare_button.pressed.connect(Game.artillery.order_very_light)
+	add_child(flare_button)
+	flare_button.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	flare_button.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 12)
+	flare_button.position.y += 88
+
+	guns_panel = PanelContainer.new()
+	guns_panel.custom_minimum_size = Vector2(300, 0)
+	guns_panel.visible = false
+	add_child(guns_panel)
+	guns_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	guns_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	guns_panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT, Control.PRESET_MODE_MINSIZE, 12)
+	var guns_box := VBoxContainer.new()
+	guns_box.add_theme_constant_override("separation", 6)
+	guns_panel.add_child(guns_box)
+	var guns_head := HBoxContainer.new()
+	guns_box.add_child(guns_head)
+	var guns_title := UiTheme.heading("FIELD GUNS")
+	guns_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	guns_head.add_child(guns_title)
+	var close := Button.new()
+	close.text = "×"
+	close.flat = true
+	close.pressed.connect(func(): guns_panel.visible = false)
+	guns_head.add_child(close)
+	guns_detail = UiTheme.muted("")
+	guns_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	guns_box.add_child(guns_detail)
+	var shells := HBoxContainer.new()
+	shells.add_theme_constant_override("separation", 6)
+	guns_box.add_child(shells)
+	for choice in [["he", "High explosive", "Smashes parapets, wire and guns; kills men in the open."],
+			["smoke", "Smoke", "A grey screen that drifts on the wind; nobody can shoot straight through it."],
+			["gas", "Gas", "A cloud that drifts with the wind. Check which way it blows."]]:
+		var b := Button.new()
+		b.text = choice[1]
+		b.tooltip_text = choice[2]
+		b.toggle_mode = true
+		var kind: String = choice[0]
+		b.pressed.connect(func(): aim_requested.emit(kind))
+		b.set_meta("kind", kind)
+		shells.add_child(b)
+		gun_buttons.append(b)
 
 	var feed_panel := PanelContainer.new()
 	feed_panel.custom_minimum_size = Vector2(360, 0)
@@ -161,6 +216,12 @@ func _process(delta: float) -> void:
 	feed.text = "\n".join(lines)
 	combat_status.text = _combat_text()
 	recall_button.visible = Game.combat.can_recall()
+	flare_button.visible = Game.is_night() and G.F >= 0 and G.F < 5
+	var flare_blocker: String = Game.artillery.flare_blocker()
+	flare_button.disabled = flare_blocker != ""
+	flare_button.tooltip_text = flare_blocker if flare_blocker != "" else "The forward sentry lights up no man's land (F). Costs one work munition; 45 s to reload."
+	if guns_panel.visible:
+		_refresh_guns()
 	_toast_time = maxf(0.0, _toast_time - delta)
 	toast_label.modulate.a = clampf(_toast_time, 0.0, 1.0)
 	if not G.selection.is_empty():
@@ -188,7 +249,35 @@ func _combat_text() -> String:
 		parts.append("Enemy preparing to attack")
 	elif G.sides[0].cool.attack > 0 and ours == null:
 		parts.append("Next assault in %ds" % ceili(G.sides[0].cool.attack))
+	if not G.gas.is_empty():
+		parts.append("GAS")
+	parts.append("Wind → enemy" if G.wind == 1 else "Wind → our line")
 	return " · ".join(parts)
+
+
+## Opens the field-gun orders (clicking the guns, or G).
+func show_guns(open := true) -> void:
+	guns_panel.visible = open
+	if open:
+		_refresh_guns()
+
+
+func _refresh_guns() -> void:
+	var G := Game.G
+	var s: Dictionary = G.sides[0]
+	var state := "Gun ready" if s.gunReload <= 0 else "Reloading · %ds" % ceili(s.gunReload)
+	guns_detail.text = "%d/%d shells · %s · shell wagon in %ds\n%s. Shells scatter around the aim point; range, rain, fog and darkness widen it." % [
+		s.shells, s.shellCapacity, state, ceili(Game.artillery.SHELL_INTERVAL - G.shellSupply),
+		"The wind blows toward the enemy" if G.wind == 1 else "The wind blows back toward our line"]
+	var blocker: String = Game.artillery.gun_blocker()
+	for b in gun_buttons:
+		b.disabled = blocker != ""
+
+
+## Marks which shell is being aimed.
+func set_aiming(kind: String) -> void:
+	for b in gun_buttons:
+		b.set_pressed_no_signal(b.get_meta("kind") == kind)
 
 
 func _game_over(text: String, won: bool) -> void:

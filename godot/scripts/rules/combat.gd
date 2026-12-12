@@ -252,6 +252,7 @@ func _gun_bullet(side: int, muzzle: Vector2, target: Vector2, id: int, hit: bool
 		"ux": u.x, "uy": u.y, "vx": u.x * MG_SPEED, "vy": u.y * MG_SPEED,
 		"id": id, "visionValidated": true, "hit": hit,
 	})
+	Game.sound_event.emit("machinegun", muzzle.x, side)
 
 
 func _gun_hit_chance(t: int, index: int, muzzle: Vector2, target: Dictionary) -> float:
@@ -406,6 +407,7 @@ func fire_rifle_round(shooter: Dictionary, target: Dictionary) -> void:
 	shooter.visionFiredAt = G.seconds
 	shooter.firedAt = G.seconds
 	Game.vision.invalidate()
+	Game.sound_event.emit("rifle", from.x, shooter.side)
 
 
 ## Ports rifleCombatStep(): during an assault each side fires one aimed round every 2-3 s.
@@ -1029,6 +1031,7 @@ func order_attack() -> bool:
 	G.attackStage = {"ids": ids.duplicate(), "starts": starts, "from": G.F, "age": 0.0, "dur": 1.8}
 	G.attackPending = true
 	G.timeSpeed = 1
+	Game.sound_event.emit("whistle", Config.XS[G.F], 0)
 	Game.msg("Whistle sounded. The assault party forms along the forward parapet; the attack will go over when the runners return.")
 	Game.toast("Attack forming at the parapet")
 	Game.later(Game.rnd(8, 14) + (4.0 if G.F > 0 and isolated(G.F) else 0.0) * 2.0, "assault", {"ids": ids, "from": G.F, "to": G.F + 1})
@@ -1151,8 +1154,10 @@ func grenade_auto_step() -> void:
 func grenade_blast(shot: Dictionary) -> void:
 	var x: float = shot.tx
 	var y: float = shot.ty
+	Game.artillery.add_crater(x, y, {"grenade": true})
 	G.grenadeBursts.append({"x": x, "y": y, "at": G.seconds})
 	Game.grenade_burst.emit(x, y)
+	Game.sound_event.emit("grenade", x, 0)
 	var inside := -1
 	for t in 6:
 		if absf(x - Game.trench_x_at(t, y)) < 23.0:
@@ -1240,6 +1245,7 @@ func ai(step: float) -> void:
 	var ft: int = G.F + 1
 	if G.F < 0 or ft > 5:
 		return
+	Game.artillery.enemy_gas_check(step)
 	A.shuffle -= step
 	if A.shuffle <= 0:
 		A.shuffle = 45.0
@@ -1280,9 +1286,8 @@ func ai(step: float) -> void:
 			return
 		A.phase = "warned"
 		A.timer = 55.0 if G.trenches[G.F].op else 35.0
-		# The original fires a ranging shell at the front line here; artillery comes in phase 3.
-		Game.msg("Movement is seen behind the enemy parapet. An attack on the %s may be coming." % Game.tn(G.F))
-		Game.toast("Enemy preparing to attack")
+		# A ranging shell on the front line is the only warning.
+		Game.artillery.fire_at_trench(G.F)
 	elif A.phase == "warned" and A.timer <= 0:
 		if G.assault[0] != null or G.attackPending:
 			A.timer = 90.0
