@@ -13,6 +13,10 @@ extends PanelContainer
 const TABS: Array[String] = ["stores", "works", "company", "intel", "battalion"]
 const TAB_TITLES := {"stores": "Stores", "works": "Works", "company": "Company", "intel": "Intelligence", "battalion": "Battalion"}
 
+## Subclasses (the journal) set their own pages and title in _init().
+var tabs: Array[String] = TABS
+var tab_titles: Dictionary = TAB_TITLES
+var panel_title := "Officers' tent"
 var tab := "stores"
 var work_trench := 0
 var _body: VBoxContainer
@@ -29,7 +33,7 @@ func _ready() -> void:
 	add_child(box)
 	var head := HBoxContainer.new()
 	box.add_child(head)
-	var title := UiTheme.heading("Officers' tent")
+	var title := UiTheme.heading(panel_title)
 	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(title)
 	var close := Button.new()
@@ -37,15 +41,15 @@ func _ready() -> void:
 	close.flat = true
 	close.pressed.connect(func(): visible = false)
 	head.add_child(close)
-	var tabs := HBoxContainer.new()
-	tabs.add_theme_constant_override("separation", 4)
-	box.add_child(tabs)
-	for key in TABS:
+	var tab_row := HBoxContainer.new()
+	tab_row.add_theme_constant_override("separation", 4)
+	box.add_child(tab_row)
+	for key in tabs:
 		var b := Button.new()
-		b.text = TAB_TITLES[key]
+		b.text = tab_titles[key]
 		b.toggle_mode = true
 		b.pressed.connect(func(): open(key))
-		tabs.add_child(b)
+		tab_row.add_child(b)
 		_tab_buttons[key] = b
 	var scroll := ScrollContainer.new()
 	scroll.custom_minimum_size = Vector2(0, 430)
@@ -79,7 +83,7 @@ func _refresh() -> void:
 	for key in _tab_buttons:
 		_tab_buttons[key].set_pressed_no_signal(key == tab)
 	work_trench = clampi(work_trench, 0, maxi(0, Game.G.F))
-	var key: String = tab + "|" + call("_key_" + tab)
+	var key: String = tab + "|" + str(call("_key_" + tab))
 	if key != _key:
 		_key = key
 		for child in _body.get_children():

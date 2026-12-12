@@ -506,6 +506,8 @@ func leave_party(s: Dictionary) -> void:
 func wound(s: Dictionary, x: float, y: float, cause: String, gas := false) -> void:
 	var contact: bool = s.side == 0 and assault_in_trench(s)
 	var open: bool = s.side == 0 and s.role in OPEN_ROLES and not contact and s.get("rescuedBy") == null
+	if s.side == 0 and not s.wounded and s.alive:
+		G.serviceRecord.wounds += 1
 	s.wounded = true
 	s.heal = 0.0
 	s.job = null
@@ -557,6 +559,7 @@ func casualty(s: Variant, x: float, y: float, cause: String) -> void:
 	G.sides[side].morale = clampf(G.sides[side].morale - moral_loss(4 if side == 0 and s.xp == 2 else 2, side), 0, 100)
 	if side == 0:
 		Game.command.record_result("death", label(s))
+		Game.campaign.on_result("death", s, cause)
 		G.mail.push_front({"day": G.dayCount, "text": "You write to the family of %s." % label(s)})
 		G.fallen.append("%s — %s" % [label(s), cause])
 		Game.msg("%s%s is killed %s." % [label(s), ", a %s soldier," % Config.XPN[s.xp] if s.xp else "", cause])
@@ -1063,6 +1066,8 @@ func dispatch_assault(data: Dictionary) -> void:
 	var stage = G.attackStage
 	G.attackStage = null
 	launch(0, ready, stage)
+	Game.campaign.on_assault_launched()
+	Game.msg("One soldier climbs out and advances toward the %s." % Game.tn(data.to) if ready.size() == 1 else "%d men climb out and advance toward the %s." % [ready.size(), Game.tn(data.to)])
 
 
 func can_recall() -> bool:

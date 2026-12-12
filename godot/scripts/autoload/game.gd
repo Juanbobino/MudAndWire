@@ -35,6 +35,9 @@ var artillery := Artillery.new()
 var duties := Duties.new()
 var command := Command.new()
 var raids := Raids.new()
+var campaign := Campaign.new()
+## While true (the journal is open) the battlefield clock is held, as in the original's dispatches.
+var held := false
 
 var _sid := 0
 var _name_pool: Array = []
@@ -48,7 +51,7 @@ func _ready() -> void:
 
 
 func _process(delta: float) -> void:
-	if G.is_empty() or not G.running:
+	if G.is_empty() or not G.running or held:
 		return
 	var dt := clampf(delta, 0.0, MAX_FRAME_STEP)
 	var steps: int = G.timeSpeed if _calm() else 1
@@ -193,11 +196,12 @@ func new_game(mode := "classic", difficulty := "line") -> void:
 	duties.init_state()
 	command.init_state()
 	raids.init_state()
+	campaign.init_state()
 	vision.reset()
+	held = false
 	G.started = true
 	G.running = true
 	game_started.emit()
-	msg("Stand-to at dawn: every man is on the fire-step with his rifle until the light comes up.")
 
 
 # ---------- lookups (supplies-and-calendar.js) ----------
@@ -313,7 +317,10 @@ func _dispatch_pending(p: Dictionary) -> void:
 			combat.dispatch_assault(p.data)
 		"gun":
 			artillery.fire(p.data.shell)
+			campaign.on_shell_fired(p.data.shell)
 			msg(p.data.message)
+		"headquarters":
+			campaign.receive_order(p.data.type)
 
 
 ## Ports finish(): the game ends.
@@ -323,8 +330,24 @@ func finish(text: String, won: bool) -> void:
 	G.running = false
 	G.result = text
 	G.won = won
+	campaign.on_finish(text)
 	msg(text)
 	game_over.emit(text, won)
+
+
+## Ports tourLoad(): replaces the battle with a saved one.
+func restore(game: Dictionary, sid: int, name_pool: Array) -> void:
+	G = game
+	_sid = sid
+	_name_pool = name_pool
+	_by_id.clear()
+	for s in G.men:
+		_by_id[s.id] = s
+	vision.reset()
+	game_started.emit()
+	front_changed.emit()
+	craters_changed.emit()
+	selection_changed.emit()
 
 
 ## Drops the dead from the company roll.
@@ -831,6 +854,7 @@ func tick(dt: float) -> void:
 	duties.step(dt)
 	command.step(dt)
 	raids.step(dt)
+	campaign.step(dt)
 	if G.simAcc >= 0.2:
 		var step: float = G.simAcc
 		G.simAcc = 0.0

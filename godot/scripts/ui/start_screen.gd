@@ -3,11 +3,16 @@ extends CenterContainer
 ## New-game screen: battlefield view, game mode and difficulty.
 
 signal begin(view: String, mode: String, difficulty: String)
+signal load_requested
+signal training_requested
+signal settings_requested
 
 var view := "top"
 var mode := "classic"
 var difficulty := "line"
 var _groups := {}
+var _load: Button
+var _message: Label
 
 
 func _ready() -> void:
@@ -41,8 +46,41 @@ func _ready() -> void:
 	start.custom_minimum_size = Vector2(160, 40)
 	start.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	start.pressed.connect(func(): begin.emit(view, mode, difficulty))
-	box.add_child(start)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	box.add_child(row)
+	row.add_child(start)
+	_load = Button.new()
+	_load.text = "Load saved game"
+	_load.custom_minimum_size = Vector2(0, 40)
+	_load.pressed.connect(func(): load_requested.emit())
+	row.add_child(_load)
+	var training := Button.new()
+	training.text = "Field training"
+	training.tooltip_text = "A guided practice battle, one lesson at a time"
+	training.custom_minimum_size = Vector2(0, 40)
+	training.pressed.connect(func(): training_requested.emit())
+	row.add_child(training)
+	var settings := Button.new()
+	settings.text = "Settings"
+	settings.custom_minimum_size = Vector2(0, 40)
+	settings.pressed.connect(func(): settings_requested.emit())
+	row.add_child(settings)
+	_message = UiTheme.muted("")
+	box.add_child(_message)
 	_sync()
+	refresh()
+
+
+## Shows the start screen again, offering the saved game if there is one.
+func refresh() -> void:
+	visible = true
+	_load.visible = Game.campaign.has_save()
+	_message.text = ""
+
+
+func set_message(text: String) -> void:
+	_message.text = text
 
 
 func _choice(title: String, field: String, options: Array) -> Control:

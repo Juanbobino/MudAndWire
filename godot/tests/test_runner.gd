@@ -35,6 +35,15 @@ func _ready() -> void:
 	_test_enemy_raid()
 	_test_recon()
 	_test_intelligence()
+	_test_weekly_orders()
+	_test_battalion_orders()
+	_test_post()
+	_test_scripted_tour()
+	_test_conversations()
+	_test_company_events()
+	_test_relief_and_closing()
+	_test_saves()
+	_test_settings()
 	_test_soak()
 	print("%d checks, %d failed" % [_checks, _failures])
 	get_tree().quit(1 if _failures else 0)
@@ -424,7 +433,7 @@ func _test_supplies() -> void:
 	check(G.supplyRuns.is_empty() and G.sides[0].ammo == ammo + 6 and G.trenches[0].rifleStock == stock + 120, "the stores reach the rear line")
 	# Replacements: open billets first, the rest wait with the officers.
 	var men: int = G.men.filter(func(s): return s.side == 0).size()
-	var got := C.receive_reinforcements(30)
+	var got = C.receive_reinforcements(30)
 	check(got.placed == 3 * Config.CAP - men and got.held == 30 - got.placed, "replacements fill open billets and the rest wait")
 	check(C.surplus_men().size() == got.held, "surplus men are offered to the officers")
 	var rations: float = G.sides[0].rations
@@ -552,7 +561,7 @@ func _test_support() -> void:
 	near(G.commandSupport.trust, 55.0, "battalion starts receptive")
 	C.record_result("capture")
 	near(G.commandSupport.trust, 61.0, "a captured trench raises trust by 6")
-	var n := C.new_meeting("supply")
+	var n = C.new_meeting("supply")
 	check(C.support_block(Command.clean_terms(n.request), n) == "", "a standard stores request can be sent")
 	G.sides[0].morale = 30.0
 	check(C.support_block({"rations": 0, "soldiers": 2, "stores": false}, n).begins_with("Company morale"), "low morale blocks replacements")
@@ -574,9 +583,9 @@ func _test_deployment() -> void:
 	var G := _quiet_game()
 	var C := Game.command
 	G.deploymentStrategy = "protect"
-	var shares := C.deployment_shares()
+	var shares = C.deployment_shares()
 	near(shares[2], 50.0, "protect the front puts half the men forward")
-	var targets := C.deployment_targets()
+	var targets = C.deployment_targets()
 	check(targets[0] + targets[1] + targets[2] == C.deployment_population(), "targets account for every man")
 	C.set_posture("protect")
 	run_for(240.0, func(): return not G.deploymentAuto)
@@ -609,6 +618,14 @@ func _night_game() -> Dictionary:
 	G.nextFlare = 100000.0
 	G.ai.raidCool = 100000.0
 	return G
+
+
+## Tops the front line up to four fit riflemen, so a chain of raid checks does
+## not depend on earlier casualties.
+func _reinforce_front() -> void:
+	while _raiders(4).size() < 4:
+		var s := Game.mk(0, Game.G.F)
+		Game.place_in_friendly_trench(s, Game.G.F)
 
 
 func _raiders(n := 3) -> Array:
@@ -683,6 +700,7 @@ func _test_raid_outcomes() -> void:
 	run_for(30.0, func(): return G.raid == null)
 	check(G.raidRecords[-1].status in ["Failed"], "a raid discovered before its task fails")
 	# Abort.
+	_reinforce_front()
 	R.start_raid("scout", _raiders(2))
 	G.nextFlare = 100000.0
 	run_for(3.0)
@@ -690,6 +708,7 @@ func _test_raid_outcomes() -> void:
 	run_for(30.0, func(): return G.raid == null)
 	check(G.raidRecords[-1].status == "Aborted", "an aborted raid comes home with nothing")
 	# Caught by daylight.
+	_reinforce_front()
 	R.start_raid("scout", _raiders(2))
 	G.dayMinute = 600.0
 	run_for(0.2)
@@ -800,6 +819,226 @@ func _test_intelligence() -> void:
 	check(R.current_reports().is_empty(), "reports go stale")
 	R.intelligence({"source": "Friendly aerial observer", "reliability": "Probable", "text": "Movement seen.", "timing": "soon"})
 	check(is_equal_approx(R.scatter_factor(), Raids.AIRCRAFT_SCATTER * Raids.SCOUTED_SCATTER), "aerial observation tightens our fire")
+
+
+## Runs the clock to the next dawn (00:00 starts a new campaign day).
+func _next_day() -> void:
+	Game.G.dayMinute = 1439.9
+	run_for(0.2)
+
+
+func _test_weekly_orders() -> void:
+	var G := _quiet_game()
+	var C := Game.campaign
+	var w: Dictionary = G.week
+	check(w != null and w.objectives.size() >= 3, "battalion issues weekly orders")
+	check(w.objectives[2].type == "capture" and w.objectives[2].target == 3, "the first week asks for the enemy front line")
+	var men: int = G.men.filter(func(s): return s.alive and s.side == 0).size()
+	C.on_result("repulse")
+	check(w.objectives[1].status == "complete", "repulsing an assault meets the order")
+	check(G.men.filter(func(s): return s.alive and s.side == 0).size() == men + 10, "ten soldiers are sent up as the reward")
+	var victim: Dictionary = _raiders(1)[0]
+	Game.combat.casualty(victim, 400, 260, "by a sniper")
+	if victim.alive:
+		victim.wounded = false
+		victim.alive = true
+		Game.combat.casualty(victim, 400, 260, "by a sniper")
+	check(w.confirmedDeaths >= 1 or victim.alive, "a confirmed death counts against the weekly ceiling")
+	var rations: float = G.sides[0].rations
+	C.close_week()
+	check(w.objectives[0].status == "complete" and G.sides[0].rations > rations, "few deaths earn the ration reward on Sunday")
+	check(w.objectives[2].status == "failed", "an untaken trench misses its order")
+	check(G.ordersTotal == w.objectives.size() and G.ordersDone >= 2, "the week's orders are counted")
+	# Day 5 is Monday 5 June: a new week of orders.
+	G.dayCount = 4
+	_next_day()
+	check(G.week.startDay == 5 and G.week != w, "new orders arrive on Monday")
+
+
+func _test_battalion_orders() -> void:
+	var G := _quiet_game()
+	var C := Game.campaign
+	G.nextHQOrder = 0.0
+	run_for(100.0, func(): return G.hqOrder != null)
+	check(G.hqOrder != null, "a battalion dispatch arrives by runner")
+	G.hqOrder.type = "patrol"
+	C.acknowledge_order()
+	check(G.hqOrder == null and G.patrolDue != null, "acknowledging a patrol order sets a deadline")
+	var ammo: int = G.sides[0].ammo
+	C.patrol_report(true)
+	check(G.patrolDue == null and G.sides[0].ammo == ammo + 3, "a successful raid earns battalion's commendation")
+	C.receive_order("hold")
+	var morale: float = G.sides[0].morale
+	G.hqOrder.deadline = G.seconds
+	run_for(0.1)
+	check(G.hqOrder == null and G.sides[0].morale < morale, "an unanswered order costs confidence")
+
+
+func _test_post() -> void:
+	var G := _quiet_game()
+	G.dayCount = 2
+	_next_day()
+	check(G.dayCount == 3 and G.mail.any(func(m): return " has " in m.text), "the post comes up every third day")
+	Game.new_game("scripted", "line")
+	G = Game.G
+	G.ai.timer = 100000.0
+	G.nextShell = 100000.0
+	G.dayCount = 2
+	_next_day()
+	check(G.news.any(func(n): return "Jutland" in n.text), "the scripted tour posts the news of the day")
+
+
+func _test_scripted_tour() -> void:
+	Game.new_game("scripted", "line")
+	Game.vision.real_throttle = false
+	var G := Game.G
+	var C := Game.campaign
+	G.ai.timer = 100000.0
+	G.nextShell = 100000.0
+	G.nextEvent = 100000.0
+	G.nextHQOrder = 100000.0
+	check(G.tour != null and G.tour.chapter == 0, "the tour opens with its first orders")
+	check(G.calendarEvents.any(func(e): return e.type == "relief" and e.day == 31), "relief is on the calendar for 1 July")
+	check(C.goal_met(0, 0) and C.goal_met(0, 1), "holding the front with steady morale meets the first goals")
+	G.dayCount = 6
+	_next_day()
+	check(G.tour.chapter == 1 and G.tour.reviews[0].outcome == "Complete", "the first period is reviewed and the next begins")
+	check(G.calendarEvents.any(func(e): return e.type in ["ammunition", "arrival"] and e.day == 8) and "stores wagon" in G.tour.reviews[0].followUp, "a complete review earns a stores wagon")
+	check(G.companyEvents.operations.any(func(op): return op.kind == "enemy" and op.status == "active"), "the enemy push begins on day 7")
+	check(is_equal_approx(C.regional_pressure(), 1.6), "the enemy push raises regional pressure")
+	C.on_result("repulse")
+	check(G.tour.enemyRepelled == 1, "repulses during the push are counted")
+	G.dayCount = 13
+	_next_day()
+	check(G.companyEvents.operations.any(func(op): return op.kind == "friendly" and op.status == "active"), "the battalion offensive begins on day 14")
+	check(G.calendarEvents.filter(func(e): return e.type == "assaultOrder").size() == 7, "seven daily assault orders are dated")
+	C.on_assault_launched()
+	check(G.tour.offensiveDays == 1, "an assault on day 14 meets that day's order")
+	_next_day()
+	check(G.companyEvents.operations.any(func(op): return op.kind == "friendly" and op.status == "active"), "the offensive continues after a day with an assault")
+	_next_day()
+	check(G.companyEvents.operations.any(func(op): return op.kind == "friendly" and op.status == "failed"), "a missed day fails the offensive")
+
+
+func _test_conversations() -> void:
+	Game.new_game("scripted", "line")
+	var G := Game.G
+	var C := Game.campaign
+	G.ai.timer = 100000.0
+	G.nextShell = 100000.0
+	var s: Dictionary = _raiders(1)[0]
+	var scene = C.add_scene("letter", s)
+	check(C.unread() == 1 and scene.name == Game.combat.label(s), "a soldier brings a matter to the captain")
+	C.resolve_scene(scene, 0)
+	check(scene.status == "answered" and s.role == "tourRest", "a writing detail takes him off duty")
+	check(G.mail[0].text.contains("wrote to his sister"), "his letter goes into the post")
+	s.fat = 30.0
+	run_for(101.0, func(): return s.role != "tourRest")
+	check(s.role == "line" and s.fat < 30.0, "he returns to his section rested")
+	var cook = C.add_scene("cook")
+	check(cook.name == "Pte. George Nash", "staff speak in their own names")
+	C.resolve_scene(cook, 1)
+	check(cook.status == "answered" and C.unread() == 0, "the answer is recorded")
+	G.dayMinute = 600.0
+	G.dayCount = 3
+	G.tour.lastPulse = -100.0
+	for i in 40:
+		G.tour.lastPulse = -100.0
+		C.tour_step()
+		if G.tour.scenes.size() > 2:
+			break
+	check(G.tour.scenes.size() > 2, "conversations come up during the day")
+
+
+func _test_company_events() -> void:
+	var G := _quiet_game()
+	var C := Game.campaign
+	check(C.start_rats(), "rats get into the stores")
+	var rations: float = G.sides[0].rations
+	run_for(10.0)
+	check(G.sides[0].rations < rations, "the rats spoil food")
+	var ammo: int = G.sides[0].ammo
+	C.order_rat_hunt()
+	check(G.sides[0].ammo == ammo - 2, "a rat hunt costs two work munitions")
+	run_for(125.0, func(): return not C.rats_active())
+	check(not C.rats_active(), "the hunt clears the stores")
+	# The scripted rain week and the flooded connection.
+	Game.new_game("scripted", "line")
+	G = Game.G
+	G.ai.timer = 100000.0
+	G.nextShell = 100000.0
+	G.nextHQOrder = 100000.0
+	G.dayCount = 20
+	G.tour.chapter = 3
+	_next_day()
+	check(G.weather == "Heavy rain", "the rain week begins on day 21")
+	G.dayCount = 22
+	_next_day()
+	check(G.links[0].routes.bottom.hp <= 25.0 and G.tour.rainDamageApplied, "the rear connection floods on day 23")
+	G.links[0].routes.bottom.hp = 80.0
+	run_for(0.5)
+	check(G.tour.rainRouteRepaired and C.goal_met(3, 1), "repairing it meets the rain-week goal")
+
+
+func _test_relief_and_closing() -> void:
+	Game.new_game("scripted", "line")
+	var G := Game.G
+	var C := Game.campaign
+	G.ai.timer = 100000.0
+	G.nextShell = 100000.0
+	G.nextHQOrder = 100000.0
+	var s: Dictionary = _raiders(1)[0]
+	s.wounded = true
+	Game.combat.casualty(s, 400, 260, "by shellfire")
+	check(not s.alive and G.serviceRecord.losses.size() == 1, "a death is entered in the service record")
+	G.fallen.append("Pte. A. Test — missing, believed taken prisoner in an enemy raid")
+	G.tour.chapter = 4
+	G.dayCount = 30
+	_next_day()
+	run_for(0.5)
+	check(G.result != "" and G.endTitle == "RELIEVED", "the company is relieved after 30 days")
+	check(G.tour.reviews.any(func(r): return r.index == 4), "the handover is reviewed")
+	var facts = C.closing_facts()
+	check(facts.dead.size() == 1 and facts.missing.size() == 1, "the roll separates the dead from the missing")
+	check(C.closing_article().title == "The line holds. The company is relieved.", "the newspaper reports the relief")
+	check(C.closing_stats().size() >= 5, "the service record covers the tour")
+
+
+func _test_saves() -> void:
+	var C := Game.campaign
+	C.save_path = "user://test-save.tmp"
+	var G := _quiet_game()
+	G.dayCount = 4
+	var first: Dictionary = _raiders(1)[0]
+	first.fat = 42.0
+	var men: int = G.men.size()
+	check(C.save_game().contains("saved"), "the game saves")
+	Game.new_game("classic", "line")
+	check(Game.G.dayCount == 1, "a new battle replaces it")
+	check(C.load_game().begins_with("Resumed"), "the save loads")
+	check(Game.G.dayCount == 4 and Game.G.men.size() == men, "the day and the company come back")
+	var back = Game.by_id(first.id)
+	check(back != null and is_equal_approx(back.fat, 42.0), "each man comes back as he was")
+	run_for(5.0)
+	check(Game.G.result == "", "the loaded battle runs")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(C.save_path))
+	C.save_path = "user://mud-and-wire.save"
+
+
+func _test_settings() -> void:
+	UserSettings.path = "user://test-settings.tmp"
+	UserSettings.ensure_loaded()
+	UserSettings.reset_keys()
+	check(UserSettings.action_for(KEY_J) == "journal" and UserSettings.action_for(KEY_SPACE) == "raidGround", "default keys are bound")
+	UserSettings.set_binding("journal", KEY_C)
+	check(UserSettings.action_for(KEY_C) == "journal" and UserSettings.action_for(KEY_J) == "command", "rebinding a used key swaps the two")
+	check(UserSettings.set_binding("pause", KEY_ESCAPE) != "", "Escape cannot be rebound")
+	UserSettings.reset_keys()
+	UserSettings.colour_mode = "deuteranopia"
+	check(UserSettings.ally_colour() != UserSettings.COLOUR_MODES.off.ally, "colour accessibility changes the flags")
+	UserSettings.colour_mode = "off"
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(UserSettings.path))
+	UserSettings.path = "user://settings.cfg"
 
 
 ## A long run with the enemy active: every duty must leave the roll consistent.

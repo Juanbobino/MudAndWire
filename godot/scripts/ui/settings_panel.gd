@@ -1,0 +1,145 @@
+class_name SettingsPanel
+extends PanelContainer
+## Settings: sound levels, background effects, colour accessibility and key
+## bindings. Ports settingsMarkup() and mwSettingsAction() of settings.js.
+
+signal colours_changed
+
+var _box: VBoxContainer
+var _waiting := ""
+var _message: Label
+var _key_buttons := {}
+
+
+func _ready() -> void:
+	UserSettings.ensure_loaded()
+	custom_minimum_size = Vector2(460, 0)
+	visible = false
+	var outer := VBoxContainer.new()
+	add_child(outer)
+	var head := HBoxContainer.new()
+	outer.add_child(head)
+	var title := UiTheme.heading("Settings")
+	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(title)
+	var close := Button.new()
+	close.text = "×"
+	close.flat = true
+	close.pressed.connect(func(): visible = false)
+	head.add_child(close)
+	var scroll := ScrollContainer.new()
+	scroll.custom_minimum_size = Vector2(0, 560)
+	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	outer.add_child(scroll)
+	_box = VBoxContainer.new()
+	_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_box.add_theme_constant_override("separation", 8)
+	scroll.add_child(_box)
+
+	_box.add_child(UiTheme.heading("Sound", 12))
+	_slider("Ambient sound", "ambientVolume")
+	_slider("Battle sounds", "combatVolume")
+	_slider("Interface sounds", "interfaceVolume")
+	_check("Ambient sound on", "ambientEnabled")
+	_check("Background effects (aircraft overhead)", "backgroundEffects")
+	_check("Mute all sound", "muted")
+
+	_box.add_child(UiTheme.heading("Colour accessibility", 12))
+	var colours := OptionButton.new()
+	for i in UserSettings.COLOUR_ORDER.size():
+		var mode: String = UserSettings.COLOUR_ORDER[i]
+		colours.add_item(UserSettings.COLOUR_MODES[mode].label, i)
+		if mode == UserSettings.colour_mode:
+			colours.select(i)
+	colours.item_selected.connect(func(i):
+		UserSettings.colour_mode = UserSettings.COLOUR_ORDER[i]
+		UserSettings.save()
+		colours_changed.emit())
+	_box.add_child(colours)
+	_box.add_child(_note("Changes the friendly and enemy flag colours. Flags also differ in shape and side, so colour is never the only cue."))
+
+	_box.add_child(UiTheme.heading("Keys", 12))
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 10)
+	_box.add_child(grid)
+	for action in UserSettings.CONTROLS:
+		var label := Label.new()
+		label.text = UserSettings.CONTROLS[action].label
+		label.custom_minimum_size = Vector2(260, 0)
+		grid.add_child(label)
+		var b := Button.new()
+		b.custom_minimum_size = Vector2(150, 0)
+		b.pressed.connect(func():
+			_waiting = action
+			_refresh_keys())
+		grid.add_child(b)
+		_key_buttons[action] = b
+	var reset := Button.new()
+	reset.text = "Restore default keys"
+	reset.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	reset.pressed.connect(func():
+		UserSettings.reset_keys()
+		_message.text = "Default keys restored."
+		_refresh_keys())
+	_box.add_child(reset)
+	_message = UiTheme.muted("", 12)
+	_message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	_message.custom_minimum_size = Vector2(420, 0)
+	_box.add_child(_message)
+	_box.add_child(_note("Shift-click adds soldiers to a selection. Escape closes menus and cannot be rebound."))
+	_refresh_keys()
+
+
+func _note(text: String) -> Label:
+	var label := UiTheme.muted(text, 12)
+	label.custom_minimum_size = Vector2(420, 0)
+	return label
+
+
+func _slider(text: String, key: String) -> void:
+	var row := HBoxContainer.new()
+	_box.add_child(row)
+	var label := Label.new()
+	label.text = text
+	label.custom_minimum_size = Vector2(170, 0)
+	row.add_child(label)
+	var slider := HSlider.new()
+	slider.min_value = 0.0
+	slider.max_value = 1.0
+	slider.step = 0.05
+	slider.value = Sound.settings[key]
+	slider.custom_minimum_size = Vector2(240, 0)
+	slider.value_changed.connect(func(v):
+		Sound.settings[key] = v
+		UserSettings.save())
+	row.add_child(slider)
+
+
+func _check(text: String, key: String) -> void:
+	var box := CheckBox.new()
+	box.text = text
+	box.button_pressed = Sound.settings[key]
+	box.toggled.connect(func(on):
+		Sound.settings[key] = on
+		UserSettings.save())
+	_box.add_child(box)
+
+
+func _refresh_keys() -> void:
+	for action in _key_buttons:
+		_key_buttons[action].text = "Press a key…" if action == _waiting else UserSettings.key_label(action)
+
+
+## Takes the next key press while a binding is being changed.
+func _input(event: InputEvent) -> void:
+	if _waiting == "" or not visible or not event is InputEventKey or not event.pressed or event.echo:
+		return
+	get_viewport().set_input_as_handled()
+	if event.keycode == KEY_ESCAPE:
+		_message.text = "Binding unchanged."
+	else:
+		var note := UserSettings.set_binding(_waiting, event.keycode)
+		_message.text = note if note != "" else "%s bound to %s." % [UserSettings.CONTROLS[_waiting].label, UserSettings.key_label(_waiting)]
+	_waiting = ""
+	_refresh_keys()

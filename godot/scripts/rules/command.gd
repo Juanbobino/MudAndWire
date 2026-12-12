@@ -359,6 +359,8 @@ func stand_to_step() -> void:
 ## Ports campaignMorning(): the weekly plan, the morning report, wear on masks
 ## and kit, and today's deliveries.
 func campaign_morning() -> void:
+	if Game.campaign.dawn_begin():
+		return
 	var s: Dictionary = G.sides[0]
 	if weekday(G.dayCount) == 1:
 		Game.settle_friendly_billets()
@@ -381,6 +383,7 @@ func campaign_morning() -> void:
 	G.dayLosses = 0
 	process_calendar_events(G.dayCount)
 	Game.raids.night_watch_dawn()
+	Game.campaign.dawn_end()
 
 
 ## Deliveries still to come, soonest first.
@@ -424,6 +427,8 @@ func record_result(kind: String, detail := "") -> void:
 		"death":
 			state.results.deaths += 1
 			trust_change(SUPPORT.deathTrust, "Confirmed death: " + detail)
+	if kind != "death":
+		Game.campaign.on_result(kind)
 
 
 static func trust_label(value: float) -> String:

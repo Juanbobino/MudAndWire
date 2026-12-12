@@ -36,6 +36,13 @@ func _ready() -> void:
 	start_screen = StartScreen.new()
 	root.add_child(start_screen)
 	start_screen.begin.connect(_begin)
+	start_screen.load_requested.connect(_load_saved)
+	start_screen.training_requested.connect(_start_training)
+	start_screen.settings_requested.connect(func(): hud.show_settings(true))
+	hud.journal_panel.tutorial_requested.connect(_start_training)
+	hud.tutorial.finished.connect(func():
+		if Game.G.result == "":
+			_show_start())
 	hud.view_requested.connect(_set_view)
 	hud.new_battle_requested.connect(_show_start)
 	hud.aim_requested.connect(func(kind): battlefield.set_aim("" if battlefield.aiming == kind else kind))
@@ -52,7 +59,32 @@ func _begin(view: String, mode: String, difficulty: String) -> void:
 	_set_view(view)
 
 
+func _load_saved() -> void:
+	var data = Game.campaign.read_save()
+	if data == null:
+		start_screen.set_message("There is no saved game, or it was made by an older version.")
+		return
+	start_screen.visible = false
+	hud.visible = true
+	Game.restore(data.game, data.sid, data.namePool)
+	_set_view(start_screen.view)
+	Game.toast("Resumed on Day %d, %s" % [Game.G.dayCount, Game.clock_text()])
+
+
+func _start_training() -> void:
+	start_screen.visible = false
+	hud.visible = true
+	hud.show_journal(false)
+	hud.tutorial.start()
+	_set_view(start_screen.view)
+
+
 func _show_start() -> void:
+	hud.tutorial.active = false
+	hud.tutorial.visible = false
+	hud.show_journal(false)
+	hud.show_command(false)
+	start_screen.refresh()
 	hud.visible = false
 	start_screen.visible = true
 
@@ -62,42 +94,69 @@ func _set_view(view: String) -> void:
 	hud.set_view(view)
 
 
-## Space held keeps a night raid flat on the ground (raidGround). Taken before
-## the interface so a focused button never swallows it.
+## The raid key held keeps a night raid flat on the ground (raidGround). Taken
+## before the interface so a focused button never swallows it.
 func _input(event: InputEvent) -> void:
-	if event is InputEventKey and event.keycode == KEY_SPACE and not Game.G.is_empty() and Game.G.raid != null:
+	if event is InputEventKey and not event.echo and not Game.G.is_empty() and Game.G.raid != null \
+			and UserSettings.action_for(event.keycode) == "raidGround" and not hud.settings_panel.visible:
 		Game.raids.set_grounded(event.pressed)
 		get_viewport().set_input_as_handled()
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
-	if not event.pressed or event.echo or Game.G.is_empty() or not Game.G.started:
+	if not event.pressed or event.echo:
 		return
-	match event.keycode:
-		KEY_P:
+	if event.keycode == KEY_ESCAPE:
+		_escape()
+		return
+	var action := UserSettings.action_for(event.keycode)
+	if action == "settings":
+		hud.show_settings(not hud.settings_panel.visible)
+		return
+	if Game.G.is_empty() or not Game.G.started or not hud.visible or Game.G.result != "":
+		return
+	match action:
+		"pause":
 			Game.toggle_pause()
-		KEY_ESCAPE:
-			if battlefield.aiming != "":
-				battlefield.set_aim("")
-			elif hud.guns_panel.visible:
-				hud.show_guns(false)
-			elif hud.command_panel.visible:
-				hud.show_command(false)
+		"journal":
+			hud.show_journal(not hud.journal_panel.visible)
+		"dispatches":
+			if hud.journal_panel.visible and hud.journal_panel.tab == "dispatches":
+				hud.show_journal(false)
 			else:
-				Game.set_selection([])
-		KEY_G:
+				hud.show_journal(true, "dispatches" if Game.G.tour != null else "orders")
+		"guns":
 			hud.show_guns(not hud.guns_panel.visible)
-		KEY_C:
+		"command":
 			hud.show_command(not hud.command_panel.visible)
-		KEY_F:
+		"flare":
 			Game.artillery.order_very_light()
-		KEY_M:
+		"mute":
 			Sound.settings.muted = not Sound.settings.muted
+			UserSettings.save()
 			Game.toast("Sound off" if Sound.settings.muted else "Sound on")
-		KEY_T:
+		"speed":
 			Game.set_speed((Game.SPEEDS.find(Game.G.timeSpeed) + 1) % Game.SPEEDS.size())
-		KEY_V:
+		"view":
 			_set_view("angled" if battlefield.rig.view == "top" else "top")
+
+
+## Escape closes the topmost menu, then clears the selection.
+func _escape() -> void:
+	if hud.settings_panel.visible:
+		hud.show_settings(false)
+	elif not hud.visible or Game.G.is_empty():
+		return
+	elif battlefield.aiming != "":
+		battlefield.set_aim("")
+	elif hud.journal_panel.visible:
+		hud.show_journal(false)
+	elif hud.guns_panel.visible:
+		hud.show_guns(false)
+	elif hud.command_panel.visible:
+		hud.show_command(false)
+	else:
+		Game.set_selection([])
 
 
 func _parse_capture_args() -> void:
@@ -128,10 +187,30 @@ func _parse_capture_args() -> void:
 			_capture.raid = arg.get_slice("=", 1)
 		elif arg.begins_with("--enemy-raid="):
 			_capture.eraid = arg.get_slice("=", 1)
+		elif arg.begins_with("--journal="):
+			_capture.journal = arg.get_slice("=", 1)
+		elif arg.begins_with("--day="):
+			_capture.day = int(arg.get_slice("=", 1))
+		elif arg.begins_with("--closing="):
+			_capture.closing = arg.get_slice("=", 1)
 	if not _capture.has("path"):
 		return
-	if not "--menu" in OS.get_cmdline_user_args():
-		_begin(_capture.get("view", "top"), "classic", "line")
+	var args := OS.get_cmdline_user_args()
+	if "--training" in args:
+		start_screen.view = _capture.get("view", "top")
+		_start_training()
+	elif not "--menu" in args:
+		_begin(_capture.get("view", "top"), "scripted" if "--scripted" in args else "classic", "line")
+	if _capture.has("day"):
+		_stage_campaign(_capture.day)
+	if "--settings" in args:
+		hud.show_settings(true)
+	if _capture.has("journal"):
+		hud.show_journal(true, _capture.journal)
+	if "--scene" in args and Game.G.tour != null:
+		hud.journal_panel.open_scene(Game.campaign.add_scene("letter", Game.in_t(Game.G.F, 0)[0]).id)
+	if _capture.has("closing"):
+		_stage_closing()
 	if _capture.has("select"):
 		Game.select_trench(_capture.select)
 	if _capture.has("move"):
@@ -186,6 +265,41 @@ func _parse_capture_args() -> void:
 	image.save_png(_capture.path)
 	print("Saved capture to ", _capture.path)
 	get_tree().quit()
+
+
+## For captures: a company some days into the campaign, with a battalion order,
+## post and reports on file.
+func _stage_campaign(day: int) -> void:
+	var G := Game.G
+	G.ai.timer = 100000.0
+	G.nextShell = 100000.0
+	for d in range(G.dayCount, day):
+		G.dayMinute = 1439.9
+		Game.tick(0.2)
+	G.dayMinute = 600.0
+	G.ui.briefing = false
+	G.ui.openScene = ""
+	Game.campaign.receive_order("patrol")
+	Game.campaign.start_rats()
+
+
+## For captures: the end of a scripted tour with dead and missing on the roll.
+func _stage_closing() -> void:
+	var G := Game.G
+	for s in Game.in_t(G.F, 0).slice(0, 3):
+		Game.combat.casualty(s, 400, 260, "by shellfire")
+		if s.alive:
+			Game.combat.casualty(s, 400, 260, "by shellfire")
+	G.fallen.append("Pte. Albert Rowe — missing, believed taken prisoner in an enemy raid")
+	if G.tour != null:
+		G.tour.chapter = 4
+		G.dayCount = 30
+		G.dayMinute = 1439.9
+		Game.tick(0.2)
+		Game.tick(0.2)
+	else:
+		Game.finish("The company held the line.", true)
+	hud.closing_report.show_page(_capture.closing)
 
 
 ## For captures: a night raid going out from the front line and/or an enemy

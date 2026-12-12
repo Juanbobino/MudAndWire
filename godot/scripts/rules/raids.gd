@@ -247,6 +247,7 @@ func complete_raid(r: Dictionary) -> void:
 			r.alert = 100.0
 	G.sides[0].morale = clampf(G.sides[0].morale + 3, 0, 100)
 	record.companyReward = 3
+	Game.campaign.on_raid_task()
 	Game.msg("Raid task completed: %s. %s The party must still return." % [RAIDS[r.obj], " ".join(record.effects)])
 
 
@@ -285,6 +286,8 @@ func finish_raid(r: Dictionary, reason := "returned") -> void:
 			if r.scoutWarning != null:
 				intelligence(r.scoutWarning)
 			notes("Night-raid scout", record.reports)
+			if G.tour != null:
+				G.tour.reconReturns.append(G.dayCount)
 			record.effects.append("Survivors delivered the observations; recent scouting improves artillery aim for 900 seconds.")
 	var overflow: Array = []
 	for s in survivors:
@@ -314,6 +317,7 @@ func finish_raid(r: Dictionary, reason := "returned") -> void:
 	record.effects.append("Company morale +3 on task completion; returning raiders gain +4 personal morale." if r.done \
 		else "No task effect or success reward. Casualty morale penalties still apply.")
 	G.raid = null
+	Game.campaign.patrol_report(r.done)
 	Game.msg("Raid debrief — %s: %s. %d/%d fit return; %d wounded; %d killed or missing. %s" % [
 		record.status, RAIDS[r.obj], record.returned, record.strength, record.wounded, record.killed, " ".join(record.effects)])
 	Game.toast("Raid debrief: " + record.status)
@@ -421,7 +425,7 @@ func raid_step(dt: float) -> void:
 func enemy_raid_check(step: float) -> void:
 	var A: Dictionary = G.ai
 	var ft: int = G.F + 1
-	A.raidCool -= step
+	A.raidCool -= step * Game.campaign.regional_pressure()
 	if G.eraid != null or A.raidCool > 0 or not Game.is_night() or A.phase != "wait" or G.assault.any(func(a): return a != null) \
 			or G.attackPending or G.raid != null or G.F < 0 or ft > 5:
 		return
@@ -710,7 +714,11 @@ func intelligence(report: Dictionary) -> Dictionary:
 func enemy_situation() -> Dictionary:
 	var assembly: bool = G.ai.phase == "warned"
 	var near: bool = assembly or G.ai.timer <= 300
-	return {"assembly": assembly, "nearAttack": near, "signs": near}
+	var op = null
+	for x in G.get("companyEvents", {}).get("operations", []):
+		if x.kind == "enemy" and (x.status == "active" or (x.status == "expected" and x.day >= G.dayCount and x.day <= G.dayCount + 3)):
+			op = x
+	return {"assembly": assembly, "nearAttack": near, "signs": near or op != null, "op": op}
 
 
 ## Ports reportCaptainPreparations().
@@ -726,7 +734,8 @@ func report_preparations(source: String, reliability := "Probable", key = null, 
 		level = "Probable" if reliability == "Confirmed" else reliability
 	return intelligence({
 		"source": source, "reliability": level,
-		"text": "Assembly and movement have been observed beyond the enemy parapet. An assault may be preparing." if situation.signs \
+		"text": "Observed concentrations and transport suggest a larger enemy operation near this sector. Its strength and plans remain uncertain." if situation.op != null \
+			else "Assembly and movement have been observed beyond the enemy parapet. An assault may be preparing." if situation.signs \
 			else "Heavier shelling may be registration fire. No assembly has been seen; an attack is possible but unconfirmed.",
 		"timing": "during the next watch" if near else "within 1–3 days",
 		"minDays": 0 if near else 1, "maxDays": 1 if near else 3, "key": key,
@@ -752,7 +761,10 @@ func forecasts() -> Array:
 	k.lastForecastDay = G.dayCount
 	k.forecasts = []
 	for offset in [1, 2]:
+		var day: int = G.dayCount + offset
 		var wet_signal := Game.rng.randf() < (0.68 if Game.is_rain() else 0.34)
+		if G.get("tour") != null:
+			wet_signal = day >= 21 and day <= 27
 		var rain := (not wet_signal) if Game.rng.randf() < (0.22 if offset == 1 else 0.42) else wet_signal
 		k.forecasts.append({"day": G.dayCount + offset,
 			"text": ("Likely " if offset == 1 else "Possible ") + ("rain" if rain else "dry intervals"),
@@ -965,6 +977,8 @@ func resolve_recon(roll := -1.0) -> void:
 		reports.append("Attack preparations: %s %s · %s." % [intel.text, intel.reliability, intel.timing] if intel != null \
 			else "No clear assembly observed. An attack remains possible.")
 	notes("Night reconnaissance · " + m.soldierName, reports)
+	if G.tour != null:
+		G.tour.reconReturns.append(G.dayCount)
 	G.intel = G.seconds + INTEL_TIME
 	if scout != null and scout.alive:
 		scout.role = "line"

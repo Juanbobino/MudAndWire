@@ -18,9 +18,6 @@ var command_panel: CommandPanel
 var command_button: Button
 var guns_detail: Label
 var gun_buttons: Array[Button] = []
-var end_panel: PanelContainer
-var end_title: Label
-var end_text: Label
 var feed: Label
 var toast_label: Label
 var selection_panel: PanelContainer
@@ -28,6 +25,11 @@ var selection_title: Label
 var selection_detail: Label
 var move_buttons: HFlowContainer
 var raid_panel: PanelContainer
+var journal_button: Button
+var journal_panel: JournalPanel
+var settings_panel: SettingsPanel
+var closing_report: ClosingReport
+var tutorial: TutorialGuide
 var raid_label: Label
 var raid_down: Button
 var raid_abort: Button
@@ -67,6 +69,11 @@ func _ready() -> void:
 		b.pressed.connect(func(): Game.set_speed(i))
 		controls.add_child(b)
 		speed_buttons.append(b)
+	journal_button = Button.new()
+	journal_button.text = "Journal"
+	journal_button.tooltip_text = "Orders, dispatches, reports, the field book and saved games (J; O for dispatches)"
+	journal_button.pressed.connect(func(): show_journal(not journal_panel.visible))
+	controls.add_child(journal_button)
 	command_button = Button.new()
 	command_button.text = "Officers' tent"
 	command_button.tooltip_text = "Stores, trench works, the company and battalion (C)"
@@ -145,6 +152,20 @@ func _ready() -> void:
 	command_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 12)
 	command_panel.position.y += 132
 
+	journal_panel = JournalPanel.new()
+	journal_panel.visible = false
+	add_child(journal_panel)
+	journal_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	journal_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 12)
+	journal_panel.position.y += 132
+	journal_panel.settings_requested.connect(func(): show_settings(true))
+
+	tutorial = TutorialGuide.new()
+	add_child(tutorial)
+	tutorial.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	tutorial.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP, Control.PRESET_MODE_MINSIZE, 12)
+	tutorial.position.y += 52
+
 	var feed_panel := PanelContainer.new()
 	feed_panel.custom_minimum_size = Vector2(360, 0)
 	add_child(feed_panel)
@@ -213,31 +234,30 @@ func _ready() -> void:
 	add_child(toast_label)
 	toast_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP, Control.PRESET_MODE_MINSIZE, 64)
 
-	end_panel = PanelContainer.new()
-	end_panel.custom_minimum_size = Vector2(460, 0)
-	end_panel.visible = false
-	add_child(end_panel)
-	end_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	end_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
-	end_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_MINSIZE)
-	var end_box := VBoxContainer.new()
-	end_box.add_theme_constant_override("separation", 10)
-	end_panel.add_child(end_box)
-	end_title = UiTheme.heading("")
-	end_box.add_child(end_title)
-	end_text = Label.new()
-	end_text.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	end_box.add_child(end_text)
-	var again := Button.new()
-	again.text = "New battle"
-	again.pressed.connect(func(): new_battle_requested.emit())
-	end_box.add_child(again)
+
+	closing_report = ClosingReport.new()
+	add_child(closing_report)
+	closing_report.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	closing_report.grow_vertical = Control.GROW_DIRECTION_BOTH
+	closing_report.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_MINSIZE)
+	closing_report.new_battle_requested.connect(func():
+		closing_report.visible = false
+		new_battle_requested.emit())
+
+	settings_panel = SettingsPanel.new()
+	add_child(settings_panel)
+	settings_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	settings_panel.grow_vertical = Control.GROW_DIRECTION_BOTH
+	settings_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER, Control.PRESET_MODE_MINSIZE)
 
 	Game.toast_requested.connect(_toast)
 	Game.game_over.connect(_game_over)
 	Game.selection_changed.connect(_refresh_selection)
 	Game.game_started.connect(_refresh_selection)
-	Game.game_started.connect(func(): end_panel.visible = false)
+	Game.game_started.connect(func():
+		closing_report.visible = false
+		if not Game.G.result.is_empty():
+			_game_over(Game.G.result, Game.G.won))
 
 
 func set_view(view: String) -> void:
@@ -265,14 +285,26 @@ func _process(delta: float) -> void:
 		lines.append("%02d:%02d · %s" % [minute / 60, minute % 60, entry.text])
 	feed.text = "\n".join(lines)
 	combat_status.text = _combat_text()
-	recall_button.visible = Game.combat.can_recall()
-	flare_button.visible = Game.is_night() and G.F >= 0 and G.F < 5
+	recall_button.visible = Game.combat.can_recall() and G.result == ""
+	flare_button.visible = Game.is_night() and G.F >= 0 and G.F < 5 and G.result == ""
 	var flare_blocker: String = Game.artillery.flare_blocker()
 	flare_button.disabled = flare_blocker != ""
 	flare_button.tooltip_text = flare_blocker if flare_blocker != "" else "The forward sentry lights up no man's land (F). Costs one work munition; 45 s to reload."
 	if guns_panel.visible:
 		_refresh_guns()
 	_refresh_raid()
+	_auto_open()
+	var notice := ""
+	if G.tour != null:
+		var unread := Game.campaign.unread()
+		notice = " · new orders" if G.tour.briefingUnread else (" · %d unread" % unread if unread else "")
+	elif G.hqOrder != null:
+		notice = " · order waiting"
+	if G.tour != null and G.hqOrder != null and notice == "":
+		notice = " · order waiting"
+	journal_button.text = "Journal" + (notice if G.result == "" else "")
+	if tutorial.active:
+		tutorial.observe(self)
 	_toast_time = maxf(0.0, _toast_time - delta)
 	toast_label.modulate.a = clampf(_toast_time, 0.0, 1.0)
 	if not G.selection.is_empty():
@@ -314,7 +346,36 @@ func show_command(open := true, page := "") -> void:
 	if not open:
 		command_panel.visible = false
 		return
+	journal_panel.visible = false
 	command_panel.open(page if page != "" else command_panel.tab)
+
+
+## Opens the company journal (J), or a page of it (O opens the dispatches).
+func show_journal(open := true, page := "") -> void:
+	if not open or Game.G.is_empty():
+		journal_panel.visible = false
+		return
+	command_panel.visible = false
+	journal_panel.open(page if page != "" else journal_panel.tab)
+
+
+func show_settings(open := true) -> void:
+	settings_panel.visible = open
+
+
+## Opens the Monday orders or a new company conversation once the line is quiet.
+func _auto_open() -> void:
+	var G := Game.G
+	if G.result != "" or G.attackPending or G.assault[0] != null or G.assault[1] != null or G.raid != null or tutorial.active:
+		return
+	if G.ui.get("openScene", "") != "":
+		var id: String = G.ui.openScene
+		G.ui.openScene = ""
+		command_panel.visible = false
+		journal_panel.open_scene(id)
+	elif G.ui.get("briefing", false):
+		G.ui.briefing = false
+		show_journal(true, "orders")
 
 
 ## Opens the field-gun orders (clicking the guns, or G).
@@ -343,11 +404,13 @@ func set_aiming(kind: String) -> void:
 
 
 func _game_over(text: String, won: bool) -> void:
-	end_title.text = "VICTORY" if won else "DEFEAT"
-	var G := Game.G
-	end_text.text = "%s\n\nDay %d · %d of your men killed · %d still with the company." % [
-		text, G.dayCount, G.campaignLosses, G.men.filter(func(s): return s.alive and s.side == 0).size()]
-	end_panel.visible = true
+	journal_panel.visible = false
+	command_panel.visible = false
+	guns_panel.visible = false
+	closing_report.open(tutorial.active)
+	if tutorial.active:
+		tutorial.active = false
+		tutorial.visible = false
 
 
 func _refresh_selection() -> void:
@@ -504,6 +567,8 @@ func _role_note(s: Dictionary) -> String:
 			return " · out with a stretcher"
 		"raid":
 			return " · on a night raid"
+		"tourRest":
+			return " · on a short detail off duty"
 	if Game.G.reconPlan != null and Game.G.reconPlan.soldierId == s.id:
 		return " · detailed for tonight's recon patrol"
 	return ""

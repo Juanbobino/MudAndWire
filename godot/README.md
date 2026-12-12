@@ -12,7 +12,7 @@ godot --path godot
 
 Or open `godot/project.godot` in the Godot editor and press **Run**.
 
-### Controls so far
+### Controls
 
 | Action | Input |
 | --- | --- |
@@ -29,12 +29,17 @@ Or open `godot/project.godot` in the Godot editor and press **Run**.
 | Night raid: scout their line, cut their wire, bomb the machine gun | At night, select 2–4 fit riflemen in the front line, then **Raid: …** in the selection panel |
 | Keep the raiders flat under a flare | Hold `Space`, or hold **Hold to stay down** in the raid bar; **Abort raid** brings them home |
 | Night reconnaissance patrol | Select one fit soldier, then **Send on recon**, or the **Intelligence** page of the officers' tent |
+| Company journal: battalion and weekly orders, dispatches and conversations, reports and post, the field book, save and load | **Journal**, or `J` |
+| Campaign dispatches (scripted campaign) | `O` |
+| Settings: sound, background effects, colour accessibility, key bindings | **Settings** on the start screen or the journal's Game page, or `F10` |
 | Sound on / off | `M` |
-| Clear selection | `Esc` |
+| Close the open menu, then clear the selection | `Esc` |
 | Pause / resume | `P` |
 | Game speed | `T`, or the ×1–×8 buttons |
 | Switch 2D / 2.5D | `V`, or the View button |
 | Zoom / pan | Mouse wheel / middle-drag |
+
+Every key above except `Esc` can be rebound in Settings. Settings are kept in `user://settings.cfg` and the one saved game in `user://mud-and-wire.save` (Godot's user data folder). **Field training** on the start screen is a guided practice battle; the battlefield clock is held while the journal is open.
 
 ## Tests
 
@@ -42,7 +47,7 @@ Or open `godot/project.godot` in the Godot editor and press **Run**.
 godot --headless --path godot res://tests/test_runner.tscn
 ```
 
-The checks compare the ported rules with the original JavaScript: trench geometry, the starting company, billets, movement routes (to the same lengths and connection choice), arrival and trench capacity, soldier sight, fighting weight, crossing time, guns and wire, casualties, trench capture, full friendly and enemy assaults played through to the end, artillery scatter and shell classification, the field gun, trench, route, smoke and gas hits, craters, the battery wagon, weather, Very lights, the sound synthesis, the campaign calendar, rations and hunger, deliveries and replacements, trench works and route repairs, rest in the dugouts, hospital runs, rotations, battalion talks, deployment postures, stretcher parties, night raids (grounding, every task, discovery, abort and daybreak), enemy raids and the night watch, reconnaissance patrols, intelligence reports and the artillery bonus they give, and a 40-minute soak with the enemy active. The command exits with code 1 if any check fails.
+The checks compare the ported rules with the original JavaScript: trench geometry, the starting company, billets, movement routes (to the same lengths and connection choice), arrival and trench capacity, soldier sight, fighting weight, crossing time, guns and wire, casualties, trench capture, full friendly and enemy assaults played through to the end, artillery scatter and shell classification, the field gun, trench, route, smoke and gas hits, craters, the battery wagon, weather, Very lights, the sound synthesis, the campaign calendar, rations and hunger, deliveries and replacements, trench works and route repairs, rest in the dugouts, hospital runs, rotations, battalion talks, deployment postures, stretcher parties, night raids (grounding, every task, discovery, abort and daybreak), enemy raids and the night watch, reconnaissance patrols, intelligence reports and the artillery bonus they give, weekly orders and their rewards, battalion dispatches, the post and news, the scripted tour (reviews, the enemy push, the daily assault orders of the offensive, rats, the rain week and the flooded route, relief on 1 July), company conversations, the closing report, save and load, key bindings and colour modes, and a 40-minute soak with the enemy active. The command exits with code 1 if any check fails.
 
 For visual checks, the game can start a battle, save a screenshot and quit:
 
@@ -50,7 +55,7 @@ For visual checks, the game can start a battle, save a screenshot and quit:
 godot --path godot -- --capture=/tmp/shot.png --view=angled --select=1 --move=2
 ```
 
-`--attack` orders the front line over the top at noon, `--enemy-attack=SECONDS` sets the enemy's assault timer, and `--when-firing` waits for bullets in the air before saving. `--hour=H` sets the time of day, `--rain` starts heavy rain, `--flare` fires a Very light, `--guns` opens the field-gun panel, `--shell=he|smoke|gas` fires the field gun at the enemy front line, `--when-shelling` waits for a shell in the air, `--at-burst` for it to land and `--burst-delay=SECONDS` a little longer. `--duties` stages a working party, a sleeper, wounded on their way to the aid post, a route repair and a stores party, and `--command=stores|works|company|intel|battalion` opens that page of the officers' tent. `--raid=scout|wire|mg` sends three front-line men on a night raid (`--grounded` holds them flat), and `--enemy-raid=wire|bomb|snatch` sends an enemy raid that our sentries spot.
+`--attack` orders the front line over the top at noon, `--enemy-attack=SECONDS` sets the enemy's assault timer, and `--when-firing` waits for bullets in the air before saving. `--hour=H` sets the time of day, `--rain` starts heavy rain, `--flare` fires a Very light, `--guns` opens the field-gun panel, `--shell=he|smoke|gas` fires the field gun at the enemy front line, `--when-shelling` waits for a shell in the air, `--at-burst` for it to land and `--burst-delay=SECONDS` a little longer. `--duties` stages a working party, a sleeper, wounded on their way to the aid post, a route repair and a stores party, and `--command=stores|works|company|intel|battalion` opens that page of the officers' tent. `--raid=scout|wire|mg` sends three front-line men on a night raid (`--grounded` holds them flat), and `--enemy-raid=wire|bomb|snatch` sends an enemy raid that our sentries spot. `--scripted` starts the scripted campaign, `--day=N` runs the campaign on to day N with a battalion order and rats in the stores, `--journal=orders|dispatches|reports|roll|game` opens the journal, `--scene` opens a soldier's conversation, `--closing=article|memorial|record` ends the command and shows that page of the closing report, `--settings` opens the settings and `--training` starts field training.
 
 ## How it is organised
 
@@ -62,6 +67,7 @@ godot --path godot -- --capture=/tmp/shot.png --view=angled --select=1 --move=2
 | `scripts/rules/combat.gd` | Rifles, machine guns, wire, grenades, casualties, assaults, trench fights, captures and the enemy's attack timer |
 | `scripts/rules/duties.gd` | Working parties and trench works, route repairs, rest in the dugouts, rotations, hospital runs, stretcher parties, each man's fatigue and morale |
 | `scripts/rules/raids.gd` | Night raids and the raid book, enemy raids and the night watch, the captain's intelligence reports and weather outlook, reconnaissance patrols |
+| `scripts/rules/campaign.gd` | Weekly orders, battalion dispatches, the post and news, company events (regional operations, rats, the rain week), the 30-day scripted tour with its reviews and conversations, the service record and closing report, saved games |
 | `scripts/rules/command.gd` | Rations and hunger, the campaign calendar and morning report, deliveries and replacements, support talks with battalion, deployment postures, surplus men, stand-to and dawn mist |
 | `scripts/rules/artillery.gd` | Shells and their scatter, impacts on trenches, routes, wire and guns, craters, smoke and gas, the field gun and battery wagon, enemy bombardment and gas, Very lights, weather |
 | `scripts/autoload/sound.gd` | Battle sound: the original recordings plus the original's synthesised noises and tones, ambient beds, panning |
@@ -74,7 +80,7 @@ godot --path godot -- --capture=/tmp/shot.png --view=angled --select=1 --move=2
 | `scripts/battlefield/rear_area.gd` | Officers' tent, field guns and crews, aid post, rifle-ammunition crates |
 | `scripts/battlefield/atmosphere_overlay.gd` | Rain and overcast light, distant shellbursts, shells overhead, the spotter plane; schedules the ambient sounds |
 | `scripts/battlefield/battlefield.gd` | Scene assembly, lighting by time of day, hiding unseen enemies, selection and orders |
-| `scripts/ui/` | Start screen, battle interface, the officers' tent (`command_panel.gd`), shared theme |
+| `scripts/ui/` | Start screen, battle interface, the officers' tent (`command_panel.gd`), the company journal (`journal_panel.gd`), closing report, field training, settings and their storage (`user_settings.gd`), shared theme |
 | `assets/audio/` | The original recordings, converted from AAC to WAV (mono, 22 kHz) because Godot does not read AAC |
 | `tests/` | Headless rule checks |
 
@@ -91,18 +97,20 @@ The original is about 20,000 lines across 54 modules in `src/`. The port proceed
 | 3. Battlefield art and sound | Wire, crates, rear camp, hospital, field gun, lanterns, weather, flares, shells and gas, audio (`terrain-art`, `trench-and-map-rendering`, `ordnance-effects`, `artillery-and-gas`, `atmosphere-and-audio`, `night-watch`) | **Done** |
 | 4. Command | Trench works, supplies and calendar, deployment, rest and dugouts, rotations, hospital runs, support requests (`orders`, `supplies-and-calendar`, `deployment`, `rest-and-dugouts`, `rotations-and-surplus`, `routes-and-hospital`, `support-negotiations`) | **Done** |
 | 5. Intelligence and raids | Raids, patrols, reconnaissance, reports (`friendly-raids`, `patrol-integration`, `captain-intelligence`, `recon-reports`, `planned-recon`, enemy raids in `enemy-actions` and `night-watch`) | **Done** |
-| 6. Campaign | Scripted campaign, saves, company events, journal, field book, service records, closing report, tutorial, settings and accessibility (`scripted-campaign-and-saves`, `company-events`, `company-journal`, `field-book`, `journal-guides`, `service-record-and-closing`, `tutorial`, `settings`) | Next |
+| 6. Campaign | Scripted campaign, saves, company events, journal, field book, service records, closing report, tutorial, settings and accessibility (`scripted-campaign-and-saves`, `company-events`, `company-journal`, `field-book`, `journal-guides`, `service-record-and-closing`, `tutorial`, `settings`) | **Done** |
 
 ### Known gaps
 
 - A planned reconnaissance patrol leaves from where the scout stands; the original first relieves a front-line scout with a fresh man from the support line so the billet stays manned.
-- The thrown grenade of a raid is shown by its burst only, not its flight. Battalion's ordered patrols come with the battalion orders in phase 6, and intelligence about wider enemy operations comes with company events in phase 6.
+- The thrown grenade of a raid is shown by its burst only, not its flight.
 - Broken communication trenches are not drawn yet, and neither are the communication trenches behind the reserve line, although parties and wounded walk along them.
 - A hospital party whose route collapses waits where it stands until the route is repaired; the original walks back to the last junction and tries the other route.
 - Orders given to sleeping men are not queued until they wake: select them and use **Back to duty** first. Working parties wake sleepers when they are short of men.
-- Deployment offers the three postures; the original's custom shares per trench are not ported. Surplus men join the line as billets open or go to the depot for stores; committing them to a full assault belongs to the scripted campaign (phase 6).
-- Weekly objectives, Monday briefings and the ration ledger belong to the campaign and journal in phase 6.
-- Soldiers do not yet have idle animations, and the company radio song belongs to company remarks in phase 6.
+- Deployment offers the three postures; the original's custom shares per trench are not ported. Surplus men join the line as billets open or go to the depot for stores.
+- The journal's ration ledger, guide pages and the original's company remarks and radio song are not ported. Soldiers do not yet have idle animations.
+- Field training has twelve lessons written for this port's controls; the original's longer lesson list (routes, relief, calendar, supplies, machine gun, gas, patrols, routine) is folded into them.
+- Colour accessibility changes the flag colours; the original also recolours its interface accents.
+- A saved game made by a later version of the port may not load in an earlier one; the save records its version and refuses an unknown one.
 - The central sap counts as built once the captured enemy front line is 75% consolidated; the original measures the sap's own digging.
 - The original's fonts (Special Elite, Old Standard TT, Cutive Mono) are not bundled; the interface uses Godot's default font.
 - Web export is not set up yet. GDScript keeps browser export available.

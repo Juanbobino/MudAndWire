@@ -98,7 +98,7 @@ func _init(t: int) -> void:
 ## Sets allegiance and wind: the cloth streams downwind along the map's x axis.
 func configure(friendly: bool, wind: int) -> void:
 	own = friendly
-	_material.set_shader_parameter("cloth", Config.ALLY_CLOTH if friendly else Config.ENEMY_CLOTH)
+	_material.set_shader_parameter("cloth", UserSettings.ally_colour() if friendly else UserSettings.enemy_colour())
 	var side := 1.0 if wind >= 0 else -1.0
 	_cloth.position = Vector3(side * CLOTH_SIZE.x * 0.5, POLE_HEIGHT - CLOTH_SIZE.y * 0.5 - 0.05, 0.0)
 	_cloth.scale.x = side
