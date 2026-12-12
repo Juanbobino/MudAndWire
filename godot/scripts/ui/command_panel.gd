@@ -577,7 +577,11 @@ func _build_works() -> void:
 func _key_company() -> String:
 	var G := Game.G
 	var D := Game.duties
-	var parts: Array = [G.F, G.deploymentStrategy, G.deploymentAuto, Game.command.surplus_men().size()]
+	var C := Game.command
+	var parts: Array = [G.F, G.deploymentStrategy, G.deploymentAuto, C.surplus_men().size(), C.deployment_targets(),
+		C.deployment_shares().map(func(x): return roundi(x)), C.deployment_advice()]
+	for t in G.F + 1:
+		parts.append(_deployment_line_text(t))
 	for t in range(G.F):
 		var plan := D.rotation_plan(t + 1, t)
 		parts.append("%d:%s" % [plan.pairs.size(), plan.reason])
@@ -588,24 +592,28 @@ func _build_company() -> void:
 	var C := Game.command
 	var D := Game.duties
 	var G := Game.G
-	_heading("Posture")
-	var row := _row()
+	var total := C.deployment_population()
+	_body.add_child(_big_para("Selecting a formation automatically issues the moves needed to approach its percentages of the %d soldiers currently in friendly trenches. Sleeping riflemen wake before joining the formation. Only available fit soldiers move; they travel one communication trench at a time. No formation is universally correct." % total))
+	_heading("Formation")
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 10)
+	grid.add_theme_constant_override("v_separation", 10)
+	_body.add_child(grid)
 	for key in Command.POSTURE_ORDER:
-		_choice(Command.POSTURES[key].title, key == G.deploymentStrategy, func(): C.set_posture(key), Command.POSTURES[key].trade, row)
-	_live_label(func():
-		var targets := C.deployment_targets()
-		var lines: Array = []
-		for t in range(Game.G.F, -1, -1):
-			var men := Game.in_t(t, 0)
-			lines.append("%s · %d/%d men (aim %d) · %d resting · %d at work · %d exhausted" % [
-				_line_name(t), men.size(), Config.CAP, targets[t],
-				men.filter(func(s): return Duties.rest_role(s)).size(),
-				men.filter(func(s): return s.role == "work").size(),
-				men.filter(func(s): return s.role == "line" and s.fat >= 70).size()])
-		var note: String = Game.G.deploymentMessage
-		if Game.G.deploymentAuto:
-			note = "Moving fit men toward the %s posture." % Command.POSTURES[Game.G.deploymentStrategy].title.to_lower()
-		return "\n".join(lines) + ("\n" + note if note != "" else ""))
+		_posture_card(key, grid)
+	_heading("Trenches")
+	var targets := C.deployment_targets()
+	var shares := C.deployment_shares()
+	for t in range(G.F, -1, -1):
+		_deployment_line(t, shares[t], targets[t])
+	var over: int = total - (G.F + 1) * Config.CAP
+	if over > 0:
+		_body.add_child(_big_para("Company strength exceeds total trench capacity by %d." % over))
+	var advice := _section()
+	advice.add_child(UiTheme.text_label("Automatic deployment" if G.deploymentAuto else "Deployment status", 16, TITLE, UiTheme.bold()))
+	advice.add_child(_big_para(C.deployment_advice(), true))
+	_body.add_child(_para("Shares are percentages of deployed company strength. Wounded, exhausted and assigned soldiers count toward the total but are not moved."))
 	if G.F >= 1:
 		_heading("Rotation")
 		for t in range(G.F):
@@ -642,6 +650,103 @@ func _build_company() -> void:
 
 
 # ---------- intelligence ----------
+
+func _big_para(text: String, bright := false) -> Label:
+	var label := UiTheme.text_label(text, 16, SOFT if bright else DIM)
+	label.add_theme_constant_override("line_spacing", 4)
+	return label
+
+
+## A formation as a card: its name and what it trades away.
+func _posture_card(key: String, parent: Control) -> void:
+	var G := Game.G
+	var on: bool = key == G.deploymentStrategy
+	var card := Button.new()
+	card.custom_minimum_size = Vector2(300, 92)
+	card.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	UiTheme.style(card, "order_on" if on else "order")
+	card.pressed.connect(func():
+		Game.command.set_posture(key)
+		_key = ""
+		_refresh())
+	var box := VBoxContainer.new()
+	box.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT, Control.PRESET_MODE_MINSIZE, 12)
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_theme_constant_override("separation", 4)
+	card.add_child(box)
+	var title := UiTheme.text_label(("✓ " if on else "") + Command.POSTURES[key].title, 17, TITLE, UiTheme.bold())
+	title.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(title)
+	var trade := UiTheme.text_label(Command.POSTURES[key].trade, 14, SOFT)
+	trade.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.add_child(trade)
+	parent.add_child(card)
+
+
+func _deployment_line_text(t: int) -> String:
+	var C := Game.command
+	var men := Game.in_t(t, 0)
+	var total := C.deployment_population()
+	var present := men.size()
+	var route: String = "front line" if t == Game.G.F else "route to the %s %s" % [Game.tn(t + 1), Game.link_state(t)]
+	return "Present %d (%d%%) · %d fit available · %d wounded · %d exhausted · %d assigned · %d resting · %d/%d capacity · %s" % [
+		present, roundi(present * 100.0 / total) if total > 0 else 0, C.deployment_ready(t).size(),
+		men.filter(func(s): return s.wounded).size(),
+		men.filter(func(s): return s.role == "line" and not s.wounded and s.fat >= 70).size(),
+		men.filter(func(s): return s.role in ["mg", "work"]).size(),
+		men.filter(func(s): return Duties.rest_role(s)).size(),
+		present, Config.CAP, route]
+
+
+## One trench: who is there, and its share and target in men.
+func _deployment_line(t: int, share: float, target: int) -> void:
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", UiTheme.box(SECTION, SECTION_BORDER, 6, 14, 10))
+	_body.add_child(p)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 14)
+	p.add_child(row)
+	var left := VBoxContainer.new()
+	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	row.add_child(left)
+	left.add_child(UiTheme.text_label(Game.tn(t).capitalize(), 17, TITLE, UiTheme.bold()))
+	left.add_child(UiTheme.text_label(_deployment_line_text(t), 14, SOFT))
+	var right := HBoxContainer.new()
+	right.alignment = BoxContainer.ALIGNMENT_END
+	right.add_theme_constant_override("separation", 8)
+	row.add_child(right)
+	var custom: bool = Game.G.deploymentStrategy == "custom"
+	if custom:
+		var less := Button.new()
+		less.text = "−"
+		less.tooltip_text = "Reduce the %s share by five points" % Game.tn(t)
+		less.custom_minimum_size = Vector2(38, 38)
+		less.pressed.connect(func():
+			Game.command.adjust_custom_share(t, -5.0)
+			_key = ""
+			_refresh())
+		right.add_child(less)
+	var figure := VBoxContainer.new()
+	figure.custom_minimum_size = Vector2(96, 0)
+	figure.alignment = BoxContainer.ALIGNMENT_CENTER
+	var pct := UiTheme.text_label("%d%%" % roundi(share), 22, GOLDEN, UiTheme.heading_font(), false)
+	pct.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	figure.add_child(pct)
+	var aim := UiTheme.text_label("target %d %s" % [target, "man" if target == 1 else "men"], 13, DIM, null, false)
+	aim.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	figure.add_child(aim)
+	right.add_child(figure)
+	if custom:
+		var more := Button.new()
+		more.text = "+"
+		more.tooltip_text = "Increase the %s share by five points" % Game.tn(t)
+		more.custom_minimum_size = Vector2(38, 38)
+		more.pressed.connect(func():
+			Game.command.adjust_custom_share(t, 5.0)
+			_key = ""
+			_refresh())
+		right.add_child(more)
+
 
 func _key_intel() -> String:
 	var G := Game.G

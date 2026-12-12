@@ -42,6 +42,57 @@ void fragment() {
 }
 "
 
+## The fire step (a firing ledge along the enemy-facing wall): its centre lies
+## STEP_OFFSET units from the trench line, STEP_WIDTH wide, STEP_HEIGHT high.
+const STEP_OFFSET := 12.5
+const STEP_WIDTH := 8.0
+const STEP_HEIGHT := -8.0
+## Stretches of each trench left open: the connections meet the lines here.
+const OPENINGS := [[48.0, 102.0], [438.0, 492.0]]
+## The rows of the ammunition crates (rifleCratePositions).
+const CRATE_ROWS := [140.0, 420.0]
+
+
+## The enemy side of trench t: +1 (east) for our lines, -1 for the enemy's.
+static func facing(t: int) -> float:
+	return 1.0 if t < 3 else -1.0
+
+
+static func is_open(y: float) -> bool:
+	for o in OPENINGS:
+		if y > o[0] and y < o[1]:
+			return true
+	return false
+
+
+## A point across trench t at row y: offset along the normal to its line,
+## toward the enemy for a positive offset. Returns the point and line angle.
+static func across(t: int, y: float, offset: float) -> Dictionary:
+	var x := Game.trench_x_at(t, y)
+	var slope := (Game.trench_x_at(t, y + 1.0) - Game.trench_x_at(t, y - 1.0)) / 2.0
+	var normal := Vector2(1.0, -slope).normalized() * facing(t)
+	return {"p": Vector2(x, y) + normal * offset, "angle": atan(slope)}
+
+
+## The fire steps as polylines, broken where connections join the trench.
+static func fire_step_lines() -> Array:
+	var lines := []
+	for t in Config.XS.size():
+		var line := []
+		var y := 0.0
+		while y <= 520.0:
+			if is_open(y):
+				if line.size() > 1:
+					lines.append(line)
+				line = []
+			else:
+				line.append(across(t, y, STEP_OFFSET).p)
+			y += 5.0
+		if line.size() > 1:
+			lines.append(line)
+	return lines
+
+
 ## The relief grid: heights in map units (negative is down), nx by ny.
 static var heights := PackedFloat32Array()
 static var nx := 0
@@ -83,6 +134,19 @@ static func relief_document(sap: bool) -> String:
 	var strokes := PackedStringArray()
 	for course in [[48, "rgb(0,65,0)"], [38, "rgb(0,160,0)"], [30, "rgb(40,0,0)"], [24, "rgb(180,0,0)"], [18, "rgb(255,0,0)"]]:
 		strokes.append("<path d=\"%s\" stroke=\"%s\" stroke-width=\"%d\"/>" % [path, course[1], course[0]])
+	# The fire step: a ledge cut along the enemy-facing wall, half way up.
+	for line in fire_step_lines():
+		strokes.append("<path d=\"%s\" stroke=\"rgb(%d,0,0)\" stroke-width=\"%s\" stroke-linecap=\"butt\"/>" % [
+			MapArt.path_d(line), roundi(-STEP_HEIGHT / 15.0 * 255.0), MapArt.n(STEP_WIDTH)])
+	# Connections keep a level floor where they meet a trench.
+	var joins := PackedStringArray()
+	for i in range(Config.XS.size(), lines.size()):
+		joins.append(MapArt.path_d(lines[i]))
+	strokes.append("<path d=\"%s\" stroke=\"rgb(255,0,0)\" stroke-width=\"18\"/>" % "".join(joins))
+	# The ammunition alcoves dug into the rear wall of the support lines.
+	for t in [0, 1]:
+		for y in CRATE_ROWS:
+			strokes.append("<path transform=\"translate(%s %s)\" d=\"M-4 -12H-27L-33 -6V8L-27 14H-4Z\" fill=\"rgb(150,0,0)\" stroke=\"none\"/>" % [MapArt.f2(Game.trench_x_at(t, y)), MapArt.n(y)])
 	# Both rear connections gradually climb to the surface duckwalk.
 	var circles := PackedStringArray()
 	for ramp in RAMPS:

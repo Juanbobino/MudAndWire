@@ -78,6 +78,31 @@ static func frame(key: String) -> Dictionary:
 	return _frames[key]
 
 
+## An enemy rifleman firing from his fire step, as the player sees him over
+## the parapet: only his helmet, shoulders and rifle. The frame's anchor is
+## the bottom of the cut, which stands on the parapet's top.
+const PEEK_HEIGHT := 13.0
+
+
+static func peek_frame(team: String) -> Dictionary:
+	var key := team + "-peek"
+	if _frames.has(key):
+		return _frames[key]
+	var vb: Array = Config.FRAME_VIEWBOX[team + "-ready"]
+	var m: Array = Config.FRAME_METRICS[team + "-ready"]
+	var sheet := _sheet_image(Config.SOLDIER_SHEETS[team])
+	var region := Rect2i(roundi(vb[0] / Config.SHEET_SCALE), roundi(vb[1] / Config.SHEET_SCALE), roundi(vb[2] / Config.SHEET_SCALE), roundi(vb[3] / Config.SHEET_SCALE))
+	var map_per_pixel: float = m[3] / region.size.y
+	region.size.y = roundi(PEEK_HEIGHT / map_per_pixel)
+	var image := sheet.get_region(region)
+	_frames[key] = {
+		"texture": ImageTexture.create_from_image(image),
+		"pixel_size": S * map_per_pixel,
+		"offset": Vector2((m[0] + m[2] * 0.5) / map_per_pixel, region.size.y * 0.5),
+	}
+	return _frames[key]
+
+
 static func _sheet_image(path: String) -> Image:
 	if not _sheet_images.has(path):
 		var image: Image = load(path).get_image()
@@ -279,16 +304,35 @@ func _init(id: int) -> void:
 	ring.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(ring)
 	sprite = Sprite3D.new()
-	sprite.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-	# The original draws its figures over the ground picture, so trench walls
-	# never cut them; they are sorted back to front among themselves.
-	sprite.no_depth_test = true
-	sprite.render_priority = 1
+	sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_OPAQUE_PREPASS
+	set_upright(true)
 	sprite.shaded = false
 	sprite.double_sided = true
 	sprite.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(sprite)
+
+
+## In the angled view a soldier stands upright in the ground, square to the
+## camera and stretched by 1 / cos 52° so he shows at his full height: he
+## stands on the trench floor and the trench walls hide what they would hide.
+## The top-down view keeps a flat figure drawn over the ground.
+func set_upright(on: bool) -> void:
+	if on == (sprite.billboard == BaseMaterial3D.BILLBOARD_DISABLED) and sprite.has_meta("set"):
+		return
+	sprite.set_meta("set", true)
+	if on:
+		sprite.billboard = BaseMaterial3D.BILLBOARD_DISABLED
+		sprite.rotation = Vector3(0.0, CameraRig.YAW, 0.0)
+		sprite.scale = Vector3(1.0, 1.0 / cos(CameraRig.ELEVATION), 1.0)
+		sprite.no_depth_test = false
+		sprite.render_priority = 0
+	else:
+		sprite.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+		sprite.rotation = Vector3.ZERO
+		sprite.scale = Vector3.ONE
+		sprite.no_depth_test = true
+		sprite.render_priority = 1
 
 
 ## A small round texture for the smoke puffs and the cigarette's glow.
@@ -364,7 +408,9 @@ func refresh(s: Dictionary, pose: Dictionary, delta: float, light: Color) -> voi
 	var key := colour + "-stand"
 	# Duties pick a pose: prone sleepers, a man on a stretcher, a digger bent to work.
 	var pose_frame: String = pose.get("frame", "")
-	if s.role == "mg":
+	if pose.get("peek", false):
+		key = colour + "-peek"
+	elif s.role == "mg":
 		key = colour + "-gunner"
 	elif pose_frame in ["prone", "stretcher"]:
 		key = colour + "-" + pose_frame
@@ -388,6 +434,8 @@ func refresh(s: Dictionary, pose: Dictionary, delta: float, light: Color) -> voi
 		if key.begins_with("walker/"):
 			var part := key.split("/")
 			f = walker_frame(part[1], part[2], int(part[3]), int(part[4]))
+		elif key.ends_with("-peek"):
+			f = peek_frame(colour)
 		else:
 			f = frame(key)
 		var glow: Color = SELECT_COLOURS.get(UserSettings.colour_mode, SELECT_COLOURS.off) if _selected else Color(0, 0, 0, 0)

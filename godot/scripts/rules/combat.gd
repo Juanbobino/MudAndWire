@@ -16,6 +16,9 @@ const OPEN_ROLES: Array[String] = ["assault", "raid", "rescue"]
 ## MW_COMBAT from emplacements-and-wire.js.
 const WIRE_SECTIONS := 20
 const GUN_POSITIONS: Array[float] = [264.0, 370.0, 159.0]
+## The scaling ladders on each trench's fire step, clear of the guns: an
+## assault party climbs out two at a time at the nearest one.
+const LADDER_ROWS: Array[float] = [128.0, 217.0, 410.0]
 const GUN_CAPACITY := 120
 const GUN_REBUILD_DAYS := 3
 const ENEMY_GUN_COUNTS := {"reserve": 1, "line": 1, "front": 2, "verdun": 3}
@@ -583,6 +586,48 @@ func assault_edge_x(t: int, start: Dictionary, direction: float) -> float:
 	return maxf(start.x, edge) if direction > 0 else minf(start.x, edge)
 
 
+## Seconds between pairs leaving a ladder, and for one man to climb it.
+const LADDER_GAP := 1.6
+const LADDER_CLIMB := 1.4
+
+
+## The ladder plan for a party going over the top from trench t: each man
+## takes the nearest ladder; at each ladder the men pair off and queue along
+## the fire step, nearest first, and the pairs climb out one after another.
+func ladder_plan(t: int, ids: Array, starts: Dictionary) -> Dictionary:
+	var queues := {}
+	for id in ids:
+		var start: Dictionary = starts.get(id, {"y": 258.0})
+		var best: float = LADDER_ROWS[0]
+		for y in LADDER_ROWS:
+			if absf(y - start.y) < absf(best - start.y):
+				best = y
+		if not queues.has(best):
+			queues[best] = []
+		queues[best].append(id)
+	var plan := {}
+	for ladder in queues:
+		var queue: Array = queues[ladder]
+		queue.sort_custom(func(a, b): return absf(starts.get(a, {"y": 258.0}).y - ladder) < absf(starts.get(b, {"y": 258.0}).y - ladder))
+		for k in queue.size():
+			var row := k / 2
+			var col := -1.0 if k % 2 == 0 else 1.0
+			# The queue runs back along the step on the side the men came from.
+			var behind := 1.0 if starts.get(queue[k], {"y": ladder}).y >= ladder else -1.0
+			plan[queue[k]] = {"ladder": ladder, "col": col, "row": row, "behind": behind,
+				"delay": row * LADDER_GAP}
+	return plan
+
+
+## Where a man waits his turn on the fire step: pairs side by side at the
+## foot of the ladder, each later pair a pace further back along the trench.
+func ladder_queue_point(t: int, entry: Dictionary, rows_gone := 0) -> Vector2:
+	var row := maxi(0, int(entry.row) - rows_gone)
+	var y: float = entry.ladder + entry.col * 4.5 + row * 13.0 * entry.behind
+	var x := Game.trench_x_at(t, y) + TrenchTerrain.facing(t) * TrenchTerrain.STEP_OFFSET
+	return Vector2(x, y)
+
+
 func assault_soldier_position(a: Dictionary, s: Dictionary) -> Dictionary:
 	var lane = a.lanes.get(s.id)
 	if lane == null:
@@ -594,7 +639,26 @@ func assault_soldier_position(a: Dictionary, s: Dictionary) -> Dictionary:
 		var step := sin(step_phase / 1.8 * PI) if step_phase < 1.8 else 0.0
 		var y: float = lane.y + sin(phase) * 2.0 + step * 4.0
 		return {"x": Game.trench_x_at(a.to, y) - direction * 7.0 + step * direction * 3.0, "y": y, "walk": step_phase < 1.8}
-	return {"x": lane.x + (lane.targetX - lane.x) * a.pos, "y": lane.y}
+	if not lane.has("ladder"):
+		return {"x": lane.x + (lane.targetX - lane.x) * a.pos, "y": lane.y}
+	# Over the top by the ladders: wait on the fire step, climb, then spread
+	# out into the lane and catch up with the line by the far wire.
+	var travel: float = a.pos * maxf(1.0, a.get("crossTime", 40.0))
+	var climb_start: float = lane.delay
+	var climb_end: float = climb_start + LADDER_CLIMB
+	var top := Vector2(Game.trench_x_at(a.from, lane.ladder) + float(lane.facing) * 21.0, lane.ladder + lane.col * 2.0)
+	if travel < climb_start:
+		var q := ladder_queue_point(a.from, lane, int(travel / LADDER_GAP))
+		return {"x": q.x, "y": q.y, "walk": false, "ladder": true}
+	if travel < climb_end:
+		var foot := ladder_queue_point(a.from, lane, 999)
+		var f := (travel - climb_start) / LADDER_CLIMB
+		var p := foot.lerp(top, f)
+		return {"x": p.x, "y": p.y, "walk": true, "ladder": true}
+	var start_frac := climb_end / maxf(1.0, a.get("crossTime", 40.0))
+	var q := clampf((a.pos - start_frac) / maxf(0.01, 1.0 - start_frac), 0.0, 1.0)
+	var spread := smoothstep(0.0, 0.2, q)
+	return {"x": top.x + (lane.targetX - top.x) * q, "y": lerpf(top.y, lane.y, spread)}
 
 
 func begin_retreat_walk(s: Variant, to: int, start: Dictionary, target: Dictionary, via_trench := true) -> void:
@@ -644,15 +708,26 @@ func launch(side: int, ids: Array, stage: Variant = null) -> void:
 	var direction := 1.0 if side == 0 else -1.0
 	var slot := {}
 	var lanes := {}
+	var starts := {}
+	for id in ids:
+		var s0 = Game.by_id(id)
+		if stage != null and stage.has("origins"):
+			starts[id] = stage.origins.get(id, Game.pos_of(s0))
+		else:
+			starts[id] = stage.starts.get(id, Game.pos_of(s0)) if stage != null else Game.pos_of(s0)
+	var plan: Dictionary = stage.plan if stage != null and stage.has("plan") else ladder_plan(from, ids, starts)
 	for i in ids.size():
 		var s: Dictionary = Game.by_id(ids[i])
-		var start: Dictionary = stage.starts.get(s.id, Game.pos_of(s)) if stage != null else Game.pos_of(s)
+		var start: Dictionary = starts[s.id]
 		slot[s.id] = i
 		lanes[s.id] = {
 			"x": assault_edge_x(from, start, direction) if stage != null else start.x,
 			"y": start.y,
 			"targetX": Game.trench_x_at(to, start.y) - direction * 12.0,
 		}
+		if plan.has(s.id):
+			lanes[s.id].merge(plan[s.id])
+			lanes[s.id].facing = TrenchTerrain.facing(from)
 		Game.clear_billet_movement(s)
 		s.role = "assault"
 		s.job = null
@@ -662,7 +737,7 @@ func launch(side: int, ids: Array, stage: Variant = null) -> void:
 		"engageTime": 0.0, "resolveClock": 0.0, "clash": 0.0,
 		"contactAttackers": 0, "contactDefenders": 0, "n": ids.size(), "n0": ids.size(),
 		"mgLoss": 0, "cond0": G.trenches[to].cond, "wire0": 0.0, "wirePen": 0.0,
-		"approachGrenades": 0, "repulseCounted": false,
+		"approachGrenades": 0, "repulseCounted": false, "crossTime": cross_time(from, to),
 	}
 	Game.vision.invalidate()
 	Game.assault_launched.emit(side)
@@ -1043,7 +1118,17 @@ func order_attack() -> bool:
 		starts[s.id] = Game.pos_of(s)
 		Game.clear_billet_movement(s)
 	Game.set_selection([])
-	G.attackStage = {"ids": ids.duplicate(), "starts": starts, "from": G.F, "age": 0.0, "dur": 1.8}
+	# The party forms at the ladders: each man walks along the trench to his
+	# place in the queue on the fire step.
+	var plan := ladder_plan(G.F, ids, starts)
+	var targets := {}
+	var durations := {}
+	for id in ids:
+		var q := ladder_queue_point(G.F, plan[id])
+		targets[id] = {"x": q.x, "y": q.y}
+		durations[id] = maxf(1.8, Vector2(starts[id].x, starts[id].y).distance_to(q) / 30.0)
+	G.attackStage = {"ids": ids.duplicate(), "starts": starts, "origins": starts.duplicate(true), "from": G.F, "age": 0.0,
+		"dur": 1.8, "plan": plan, "targets": targets, "durations": durations}
 	G.attackPending = true
 	G.timeSpeed = 1
 	Game.sound_event.emit("whistle", Config.XS[G.F], 0)

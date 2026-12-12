@@ -33,6 +33,7 @@ var selection_box: ColorRect
 var effects: CombatEffects
 var ordnance: OrdnanceEffects
 var rear: RearArea
+var props: TrenchProps
 var machine_guns: MachineGuns
 var atmosphere: AtmosphereOverlay
 ## The field gun's shell while the player picks a target, or "".
@@ -89,6 +90,8 @@ func _ready() -> void:
 	rear = RearArea.new()
 	rear.ground = _ground
 	add_child(rear)
+	props = TrenchProps.new()
+	add_child(props)
 	machine_guns = MachineGuns.new()
 	machine_guns.ground = _ground
 	add_child(machine_guns)
@@ -243,10 +246,9 @@ func _process(delta: float) -> void:
 		if not view.visible:
 			continue
 		var pose: Dictionary = duty if not duty.is_empty() else Game.pos_of(s)
-		var feet := Vector2(pose.x, pose.y + Config.FEET_OFFSET)
-		# Lifted by the ground at the soldier's own point, as the original does.
-		var h := 0.6 if rig.view == "top" else _ground(Vector2(pose.x, pose.y))
-		view.position = TrenchTerrain.world(feet.x, feet.y, h)
+		view.set_upright(rig.view != "top")
+		pose = _presented(s, pose)
+		_place(view, Vector2(pose.x, pose.y), pose.get("lift", 0.0))
 		# The ring circles the body: in the top-down view the figure extends up the screen.
 		view.ring.position.z = -Config.FEET_OFFSET * S if rig.view == "top" else 0.0
 		view.refresh(s, pose, delta * (Game.G.timeSpeed if Game.G.running else 0), light)
@@ -259,10 +261,55 @@ func _process(delta: float) -> void:
 		flags[t].configure(Game.owner(t) == 0, Game.G.wind)
 	rear.refresh(rig.view == "top")
 	machine_guns.refresh(light)
+	props.refresh()
 	_update_rings()
 	_update_daylight()
 	_update_ground(delta)
 	_update_ground_tint()
+
+
+## Stands a figure at a map point. In the angled view his feet are on the
+## ground at that point, so a man walking a trench walks on its floor. The
+## top-down view draws the figure upright on the map with its feet 17 units
+## below the point, as the original does.
+func _place(view: SoldierView, p: Vector2, lift := 0.0) -> void:
+	if rig.view == "top":
+		view.position = TrenchTerrain.world(p.x, p.y + Config.FEET_OFFSET, 0.6)
+	else:
+		view.position = TrenchTerrain.world(p.x, p.y, _ground(p) + lift)
+
+
+## Where a soldier is shown, which can differ from where the rules keep him:
+## - a rifleman standing to, firing, or awaiting an assault on his trench
+##   steps up onto the fire step;
+## - an enemy rifleman seen only because he fired, from cover in his trench,
+##   shows just his head and rifle over the parapet, and only while firing.
+func _presented(s: Dictionary, pose: Dictionary) -> Dictionary:
+	if rig.view == "top" or s.role != "line" or s.wounded or pose.get("walk", false) or s.t < 0 or s.t >= Config.XS.size():
+		return pose
+	if absf(pose.x - Game.trench_x_at(s.t, pose.y)) > 6.0:
+		return pose
+	var G := Game.G
+	var threat = G.assault[1 - s.side]
+	var defending: bool = threat != null and threat.to == s.t and not threat.engaged
+	var fired: bool = SoldierVision.recent_shot(s)
+	if s.side == 1 and Game.vision.shelter(s, pose).protected:
+		if not fired and not defending:
+			return pose
+		var lip: Vector2 = TrenchTerrain.across(s.t, pose.y, 19.0).p
+		var shown := pose.duplicate()
+		shown.x = lip.x
+		shown.y = lip.y
+		shown.peek = true
+		shown.lift = 1.5 * TrenchTerrain.LIFT
+		return shown
+	if s.side == 0 and (G.standTo or fired or defending):
+		var step: Vector2 = TrenchTerrain.across(s.t, pose.y, TrenchTerrain.STEP_OFFSET).p
+		var shown := pose.duplicate()
+		shown.x = step.x
+		shown.y = step.y
+		return shown
+	return pose
 
 
 ## The supply and replacement parties walking up the rear route.
@@ -276,8 +323,8 @@ func _update_porters(delta: float, light: Color) -> void:
 			view = SoldierView.new(0)
 			porters[p.key] = view
 			_soldier_layer.add_child(view)
-		var feet := Vector2(p.x, p.y + Config.FEET_OFFSET)
-		view.position = TrenchTerrain.world(feet.x, feet.y, 0.6 if rig.view == "top" else _ground(Vector2(p.x, p.y)))
+		view.set_upright(rig.view != "top")
+		_place(view, Vector2(p.x, p.y))
 		view.ring.position.z = -Config.FEET_OFFSET * S if rig.view == "top" else 0.0
 		view.refresh(figure, {"walk": p.walk, "flip": false}, delta * (Game.G.timeSpeed if Game.G.running else 0), light)
 	for key in porters.keys():
@@ -403,8 +450,9 @@ func _unhandled_input(event: InputEvent) -> void:
 
 ## Screen position of a soldier's body (half his height above the feet).
 func _soldier_screen(view: SoldierView) -> Vector2:
-	var up := rig.camera.global_transform.basis.y if rig.view == "top" else Vector3.UP
-	return rig.camera.unproject_position(view.global_position + up * 17.0 * S)
+	if rig.view == "top":
+		return rig.camera.unproject_position(view.global_position + rig.camera.global_transform.basis.y * 17.0 * S)
+	return rig.camera.unproject_position(view.global_position + Vector3.UP * 17.0 * S / cos(CameraRig.ELEVATION))
 
 
 func _pick_radius() -> float:
@@ -443,6 +491,15 @@ func _click(at: Vector2, additive: bool) -> void:
 		if at.distance_to(rig.map_to_screen(place[0], 0.6 if rig.view == "top" else 0.5)) < 60.0 / rig.zoom:
 			command_clicked.emit(place[1])
 			return
+	for t in [0, 1]:
+		if Game.owner(t) != 0 or t >= Game.G.F:
+			continue
+		for c in Game.rifle_crate_positions(t):
+			var p := Vector2(c.x + 2.5, c.y)
+			var h := TrenchTerrain.relief_at(p) * TrenchTerrain.LIFT + 5.0 * S
+			if at.distance_to(rig.camera.unproject_position(TrenchTerrain.world(p.x, p.y, h))) < 26.0 / rig.zoom:
+				command_clicked.emit("stock:%d" % t)
+				return
 	for t in Game.G.trenches.size():
 		if Game.G.trenches[t].dugout and t <= Game.G.F:
 			var c := RearArea.dugout_centre(t)

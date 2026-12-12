@@ -727,6 +727,13 @@ func pos_of(s: Dictionary) -> Dictionary:
 	var stage = G.attackStage if G.attackPending else null
 	if stage != null and s.id in stage.ids and s.alive and not s.wounded and s.role in ["line", "assaultAssembly"]:
 		var from: Dictionary = stage.starts.get(s.id, {"x": trench_x_at(stage.from, 258.0), "y": 258.0})
+		if stage.has("targets") and stage.targets.has(s.id):
+			# Along the trench to his place in the ladder queue.
+			var to: Dictionary = stage.targets[s.id]
+			var q := clampf(stage.age / float(stage.durations[s.id]), 0.0, 1.0)
+			var moving := q < 1.0 and Vector2(from.x, from.y).distance_to(Vector2(to.x, to.y)) > 0.5
+			return {"x": from.x + (to.x - from.x) * q, "y": from.y + (to.y - from.y) * q, "walk": moving,
+				"flip": moving and (to.x < from.x) == (s.side == 0) and absf(to.x - from.x) > absf(to.y - from.y)}
 		var x := combat.assault_edge_x(stage.from, from, dir)
 		var p := clampf(stage.age / stage.dur, 0.0, 1.0)
 		return {"x": from.x + (x - from.x) * p, "y": from.y, "walk": p < 1.0 and absf(x - from.x) > 0.1, "flip": false}
@@ -756,6 +763,8 @@ func pos_of(s: Dictionary) -> Dictionary:
 			var cover_phase: float = fmod(a.elapsed + s.id * 2.31 + s.side * 1.1, 11.0)
 			var cover: bool = not a.engaged and not a.returning and cover_phase > 7.5 and cover_phase < 9.2
 			var position := combat.assault_soldier_position(a, s)
+			if position.has("ladder"):
+				return {"x": position.x, "y": position.y, "walk": position.walk, "cover": false, "flip": a.returning, "ladder": true}
 			return {"x": position.x, "y": position.y, "walk": position.get("walk", false) if a.engaged else not cover,
 				"cover": cover, "flip": a.returning}
 	if s.role == "move":
@@ -839,7 +848,10 @@ func tick(dt: float) -> void:
 		G.dayCount += 1
 		command.campaign_morning()
 	if G.attackStage != null:
-		G.attackStage.age = minf(G.attackStage.dur, G.attackStage.age + dt)
+		var longest: float = G.attackStage.dur
+		for d in G.attackStage.get("durations", {}).values():
+			longest = maxf(longest, d)
+		G.attackStage.age = minf(longest, G.attackStage.age + dt)
 	var due: Array = G.pending.filter(func(p): return p.at <= G.seconds)
 	G.pending = G.pending.filter(func(p): return p.at > G.seconds)
 	for p in due:

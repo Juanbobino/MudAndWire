@@ -27,6 +27,10 @@ Sound="*res://scripts/autoload/sound.gd"
 
 window/size/viewport_width=1280
 window/size/viewport_height=800
+window/size/mode=2
+window/size/window_width_override=2560
+window/size/window_height_override=1600
+window/stretch/mode="canvas_items"
 window/stretch/aspect="expand"
 
 [rendering]

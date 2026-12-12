@@ -229,7 +229,11 @@ func refresh(top_view: bool) -> void:
 			var crate := _crates[n]
 			crate.visible = show
 			if show:
-				crate.position = TrenchTerrain.world(c.x, c.y, TrenchTerrain.relief_at(Vector2(c.x, c.y)) * TrenchTerrain.LIFT)
+				# In its alcove in the rear wall, on the trench floor, square to the line.
+				var slope := (Game.trench_x_at(t, c.y + 1.0) - Game.trench_x_at(t, c.y - 1.0)) / 2.0
+				crate.position = TrenchTerrain.world(c.x + 2.5, c.y, TrenchTerrain.relief_at(Vector2(c.x + 2.5, c.y)) * TrenchTerrain.LIFT)
+				crate.rotation.y = -atan(slope)
+				crate.scale = Vector3.ONE * 1.25
 			n += 1
 	if _dugout_relief != TrenchTerrain.with_sap:
 		_dugout_relief = TrenchTerrain.with_sap

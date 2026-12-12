@@ -352,6 +352,12 @@ func _refresh_object() -> void:
 			_detail.text = "%d wounded · %d assigned to hospital · %d incoming stretcher parties" % [wounded.size(), in_care, carried]
 			key = str(["hospital", tab, wounded.map(func(s): return [s.id, s.role]), roundi(side.gasMasks)])
 		_:
+			if object.begins_with("stock:"):
+				var t := int(object.get_slice(":", 1))
+				var st := _stock(t)
+				_title.text = "Ammunition · " + Game.tn(t)
+				_detail.text = "%d rounds · %d hand grenades in this stock" % [st.stored + st.carried + st.belts, st.grenades]
+				key = str(["stock", t, st])
 			if object.begins_with("dugout:"):
 				var t := int(object.get_slice(":", 1))
 				_title.text = "%s · shared dugout" % Game.tn(t)
@@ -371,6 +377,29 @@ func _refresh_object() -> void:
 		_:
 			if object.begins_with("dugout:"):
 				_dugout(int(object.get_slice(":", 1)))
+			elif object.begins_with("stock:"):
+				_stock_panel(int(object.get_slice(":", 1)))
+
+
+func _stock(t: int) -> Dictionary:
+	var T: Dictionary = Game.G.trenches[t]
+	var men := Game.in_t(t, 0)
+	var carried := 0
+	var carried_grenades := 0
+	for s in men:
+		carried += int(s.rounds)
+		carried_grenades += int(s.get("grenades", 0))
+	return {"stored": int(T.get("rifleStock", 0)), "carried": carried, "belts": int(T.get("mgAmmo", 0)),
+		"grenades": int(T.get("grenadeStock", 0)), "carried_grenades": carried_grenades}
+
+
+## A trench's ammunition stock, from its crates (the original's "stock" panel).
+func _stock_panel(t: int) -> void:
+	var st := _stock(t)
+	_para("%d stored rifle rounds · %d carried rifle rounds · %d machine-gun rounds" % [st.stored, st.carried, st.belts], true)
+	_para("%d stored hand grenades · %d carried grenades" % [st.grenades, st.carried_grenades], true)
+	_para("Both crates share this stock. Riflemen at a safe stock receive one rifle round every two seconds and one grenade every nine seconds, up to two grenades. Men must be ordered back; no one moves for stores automatically.", false, true)
+	_button("Company Journal", func(): journal_requested.emit(""), false, _row())
 
 
 func _dugout_sleepers(t: int) -> Array:

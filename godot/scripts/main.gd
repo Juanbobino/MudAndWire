@@ -258,8 +258,19 @@ func _parse_capture_args() -> void:
 	if _capture.has("move"):
 		Game.order_move(_capture.move)
 	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--zoom="):
+			# --zoom=Z,X,Y: zoom the camera in on map point (X, Y).
+			var part := arg.get_slice("=", 1).split(",")
+			battlefield.rig.zoom = float(part[0])
+			if part.size() >= 3:
+				battlefield.rig.focus = TrenchTerrain.world(float(part[1]), float(part[2]))
+			battlefield.rig._apply()
 		if arg.begins_with("--walk-strip="):
 			_save_walk_strip(arg.get_slice("=", 1))
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--upgrades="):
+			for T in Game.G.trenches:
+				T.upgrade = int(arg.get_slice("=", 1))
 	if "--dugouts" in OS.get_cmdline_user_args():
 		for t in [0, 1, 2]:
 			Game.G.trenches[t].dugout = true
@@ -317,14 +328,17 @@ func _parse_capture_args() -> void:
 				waited += get_process_delta_time()
 			await get_tree().create_timer(_capture.get("burst", 0.12)).timeout
 	var series := 0
+	var gap := 0.25
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--series="):
 			series = int(arg.get_slice("=", 1))
+		if arg.begins_with("--series-gap="):
+			gap = float(arg.get_slice("=", 1))
 	# A run of frames a quarter second apart, NAME_0.png, NAME_1.png, …
 	for i in series:
 		await RenderingServer.frame_post_draw
 		get_viewport().get_texture().get_image().save_png(_capture.path.get_basename() + "_%d.png" % i)
-		await get_tree().create_timer(0.25).timeout
+		await get_tree().create_timer(gap).timeout
 	await RenderingServer.frame_post_draw
 	var image := get_viewport().get_texture().get_image()
 	image.save_png(_capture.path)

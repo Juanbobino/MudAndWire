@@ -22,8 +22,10 @@ const POSTURES := {
 		"trade": "40% front · 35% support · 25% reserves. A practical spread across the company."},
 	"reserves": {"title": "Hold reserves", "percent": [25.0, 30.0, 45.0],
 		"trade": "25% front · 30% support · 45% reserves. More depth behind a thinner front."},
+	"custom": {"title": "Custom", "percent": [],
+		"trade": "Set each trench’s share of company strength; the shares are normalized to 100%."},
 }
-const POSTURE_ORDER: Array[String] = ["protect", "balanced", "reserves"]
+const POSTURE_ORDER: Array[String] = ["protect", "balanced", "reserves", "custom"]
 ## The standard stores wagon.
 const STORES := {"ammo": 6, "rifleRounds": 120, "mgReserve": 120, "grenades": 12, "maskFilters": 25}
 const MONTHS: Array[String] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
@@ -45,6 +47,7 @@ func init_state() -> void:
 	G.lowFoodWarned = false
 	G.deploymentAuto = false
 	G.deploymentStrategy = "balanced"
+	G.deploymentTargets = {}
 	G.deploymentMessage = ""
 	G.deliverySerial = 0
 	G.sides[0].cool.supply = 0.0
@@ -678,8 +681,19 @@ func deployment_shares() -> Array:
 	var n: int = G.F + 1
 	if n <= 1:
 		return [100.0]
-	var base: Array = POSTURES[G.deploymentStrategy].percent
 	var raw: Array
+	if G.deploymentStrategy == "custom":
+		var custom: Dictionary = G.get("deploymentTargets", {})
+		for t in n:
+			raw.append(maxf(0.0, float(custom.get(str(t), 0.0))))
+		var total := 0.0
+		for x in raw:
+			total += x
+		if total <= 0.0:
+			raw.fill(100.0 / n)
+			total = 100.0
+		return raw.map(func(x): return x * 100.0 / total)
+	var base: Array = POSTURES[G.get("deploymentStrategy", "balanced")].percent
 	if n <= 3:
 		raw = base.slice(0, n)
 	else:
@@ -764,10 +778,63 @@ func deployment_proposal() -> Dictionary:
 	return {"blocked": blocked} if blocked != "" else {}
 
 
+## Ports initializeCustomShares(): Custom starts from where the men are now.
+func init_custom_shares() -> void:
+	var n: int = G.F + 1
+	var total := deployment_population()
+	G.deploymentTargets = {}
+	if total <= 0:
+		for t in n:
+			G.deploymentTargets[str(t)] = 100.0 / n
+		return
+	var used := 0.0
+	for t in n:
+		var p := roundf(Game.in_t(t, 0).size() * 10000.0 / total) / 100.0
+		G.deploymentTargets[str(t)] = p
+		used += p
+	G.deploymentTargets[str(n - 1)] = float(G.deploymentTargets.get(str(n - 1), 0.0)) + 100.0 - used
+
+
+## Ports the deploymentTarget action: nudges one trench's custom share.
+func adjust_custom_share(t: int, delta: float) -> void:
+	if G.deploymentStrategy != "custom":
+		return
+	var shares := deployment_shares()
+	for i in shares.size():
+		G.deploymentTargets[str(i)] = shares[i]
+	G.deploymentTargets[str(t)] = clampf(float(G.deploymentTargets[str(t)]) + delta, 0.0, 100.0)
+	G.deploymentAuto = true
+	G.deploymentMessage = ""
+
+
+## Ports deploymentRecommendation(): what the formation is doing, or why not.
+func deployment_advice() -> String:
+	if G.deploymentAuto and not G.running:
+		return "Formation selected. Resume the battle to begin automatic movement."
+	if G.deploymentAuto and G.moves.any(func(m): return m.side == 0):
+		return "Automatic redistribution is underway. Parties travel one communication trench at a time."
+	if G.deploymentMessage != "" and not G.deploymentAuto:
+		return G.deploymentMessage
+	var p := deployment_proposal()
+	if p.has("ids") and not p.ids.is_empty():
+		if not G.deploymentAuto:
+			return "%s is below its share. Select a formation to move fit soldiers there." % Game.tn(p.destination).capitalize()
+		if p.get("urgent", false):
+			return "Enemy pressure at the %s; rested available soldiers are being sent forward." % Game.tn(G.F)
+		return "The %s is below its %d%% share. Fit soldiers are moving there automatically." % [Game.tn(p.destination), roundi(deployment_shares()[p.destination])]
+	if p.has("blocked"):
+		return p.blocked
+	if G.deploymentAuto:
+		return G.deploymentMessage if G.deploymentMessage != "" else "The selected formation is in place."
+	return "Select a formation to automatically move available fit soldiers toward its percentages."
+
+
 ## Picks a posture and starts moving men toward it.
 func set_posture(key: String) -> void:
 	if not POSTURES.has(key):
 		return
+	if key == "custom" and G.deploymentStrategy != "custom":
+		init_custom_shares()
 	G.deploymentStrategy = key
 	G.deploymentAuto = true
 	G.deploymentMessage = ""
