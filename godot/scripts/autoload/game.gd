@@ -9,6 +9,11 @@ signal message_logged(text: String)
 signal toast_requested(text: String)
 signal game_started
 signal selection_changed
+## The front line moved: a trench changed hands.
+signal front_changed
+signal assault_launched(side: int)
+signal grenade_burst(x: float, y: float)
+signal game_over(text: String, won: bool)
 
 ## Original speed multipliers: the simulation runs this many ticks per frame.
 const SPEEDS: Array[int] = [1, 2, 4, 8]
@@ -18,6 +23,9 @@ const MAX_FRAME_STEP := 0.06
 var G: Dictionary = {}
 var rng := RandomNumberGenerator.new()
 var trench_points: Array[PackedVector2Array] = []
+## Soldier sight (soldier-vision.js) and combat rules (simulation.js, assaults.js and others).
+var vision := SoldierVision.new()
+var combat := Combat.new()
 
 var _sid := 0
 var _name_pool: Array = []
@@ -81,6 +89,9 @@ func mk(side: int, t: int, role := "line", xp := 0) -> Dictionary:
 		"fat": 0.0, "wounded": false, "shaken": 0.0, "alive": true, "heal": 0.0,
 		"job": null, "idle": null, "idleNext": G.get("seconds", 0.0) + rnd(4, 24),
 		"fixedSpot": null, "moveTarget": null,
+		"mgGun": 0, "injury": null, "rescuedBy": null, "bleed": 0.0, "severe": false,
+		"grenades": 0, "grenadeReady": 0.0, "grenadeIssue": 0.0, "grenadeThrowUntil": -1.0,
+		"visionFiredAt": -100.0, "visionExposureUntil": -1.0, "firedAt": -100.0,
 	}
 	if side == 0:
 		if _name_pool.is_empty():
@@ -166,6 +177,8 @@ func new_game(mode := "classic", difficulty := "line") -> void:
 			mk(1, pair[0])
 		mk(1, pair[0], "mg")
 	settle_friendly_billets()
+	combat.init_state()
+	vision.reset()
 	G.started = true
 	G.running = true
 	game_started.emit()
@@ -234,6 +247,66 @@ func _calm() -> bool:
 	return not (G.assault[0] or G.assault[1] or G.raid or G.attackPending or not G.rescues.is_empty())
 
 
+## Ports nightStrength(): 0 in full day, up to .68 at night.
+func night_strength() -> float:
+	var h: float = G.dayMinute / 60.0
+	var light := clampf((h - 5.0) / 2.0, 0.0, 1.0) * clampf((19.0 - h) / 2.0, 0.0, 1.0)
+	return 0.68 * (1.0 - light)
+
+
+func is_night() -> bool:
+	return night_strength() > 0.4
+
+
+func flare_light_at(x: float, y: float) -> bool:
+	var flare = G.flare
+	if flare == null or not flare.get("lit", false):
+		return false
+	return pow((x - flare.x) / 170.0, 2) + pow((y - flare.y) / 122.0, 2) <= 1.0
+
+
+## Ports centralSapBuilt(): the sap across no man's land once the enemy front line is ours.
+## The original measures the sap's digging; until sap digging is ported it follows consolidation.
+func central_sap_built() -> bool:
+	return G.trenches[3].captured and G.F >= 3 and G.trenches[3].consol >= 75
+
+
+func gun_crew(t: int, index := 0) -> Array:
+	return combat.gun_crew(t, index)
+
+
+## Ports later(): runs an order after a delay (dispatchPending).
+func later(delay: float, kind: String, data := {}) -> void:
+	G.pending.append({"at": G.seconds + delay, "kind": kind, "data": data})
+
+
+func _dispatch_pending(p: Dictionary) -> void:
+	match p.kind:
+		"assault":
+			combat.dispatch_assault(p.data)
+
+
+## Ports finish(): the game ends.
+func finish(text: String, won: bool) -> void:
+	if G.result != "":
+		return
+	G.running = false
+	G.result = text
+	G.won = won
+	msg(text)
+	game_over.emit(text, won)
+
+
+## Drops the dead from the company roll.
+func purge_dead() -> void:
+	if not G.men.any(func(s): return not s.alive):
+		return
+	for s in G.men:
+		if not s.alive:
+			_by_id.erase(s.id)
+	G.men = G.men.filter(func(s): return s.alive)
+
+
 # ---------- trench geometry (movement-and-work.js, terrain-art.js) ----------
 
 ## Ports trenchXAt(): x of trench t's centre-line at depth y.
@@ -293,8 +366,17 @@ func valid_trench_billet(spot: Variant, t: int) -> bool:
 	return on_row and absf(spot.x - trench_x_at(t, spot.y)) < 0.01 and billet_clear_of_crates(spot, t)
 
 
+## Ports machineGunCrewSpot() as emplacements-and-wire.js overrides it: the
+## operator stands at the billet nearest the gun and the loader beside him.
 func machine_gun_crew_spot(s: Dictionary) -> Dictionary:
-	return trench_billet(s.t, 258.0 + 35.0 * maxi(0, crew_all(s.t).find(s)))
+	var index: int = s.get("mgGun", 0)
+	var gun_y: float = Combat.GUN_POSITIONS[index] if index < Combat.GUN_POSITIONS.size() else Combat.GUN_POSITIONS[0]
+	var operator_y: float = Config.BILLET_ROWS[0]
+	for y in Config.BILLET_ROWS:
+		if absf(y - (gun_y - 6.0)) < absf(operator_y - (gun_y - 6.0)):
+			operator_y = y
+	var slot := maxi(0, gun_crew(s.t, index).find(s))
+	return trench_billet(s.t, operator_y + 35.0 * mini(slot, 1))
 
 
 ## Ports reservedWaitingSpots(): places already claimed in trench t.
@@ -575,8 +657,36 @@ func move_pos(m: Dictionary, j: int) -> Vector2:
 	return pts[pts.size() - 1]
 
 
-## Ports posOf() for the roles ported so far. Returns x, y, walk and flip.
+## Ports posOf() for the roles ported so far. Returns x, y, walk and flip
+## (and cover, for an attacker dropping flat in the open).
 func pos_of(s: Dictionary) -> Dictionary:
+	var dir := 1.0 if s.side == 0 else -1.0
+	var stage = G.attackStage if G.attackPending else null
+	if stage != null and s.id in stage.ids and s.alive and not s.wounded and s.role in ["line", "assaultAssembly"]:
+		var from: Dictionary = stage.starts.get(s.id, {"x": trench_x_at(stage.from, 258.0), "y": 258.0})
+		var x := combat.assault_edge_x(stage.from, from, dir)
+		var p := clampf(stage.age / stage.dur, 0.0, 1.0)
+		return {"x": from.x + (x - from.x) * p, "y": from.y, "walk": p < 1.0 and absf(x - from.x) > 0.1, "flip": false}
+	if s.wounded and s.injury != null and s.rescuedBy == null:
+		return {"x": s.injury.x, "y": s.injury.y, "walk": false, "flip": false}
+	if s.rescuedBy != null:
+		var carrier = by_id(s.rescuedBy)
+		if carrier != null:
+			var c := pos_of(carrier)
+			return {"x": c.x - 9.0, "y": c.y + 8.0, "walk": true, "flip": c.flip}
+	if s.role == "retreat":
+		for r in G.retreats:
+			if r.id == s.id:
+				var q := Combat.route_point(r.path, r.age / r.duration)
+				return {"x": q.x, "y": q.y, "walk": true, "flip": true}
+	if s.role == "assault":
+		var a = G.assault[s.side]
+		if a != null:
+			var cover_phase: float = fmod(a.elapsed + s.id * 2.31 + s.side * 1.1, 11.0)
+			var cover: bool = not a.engaged and not a.returning and cover_phase > 7.5 and cover_phase < 9.2
+			var position := combat.assault_soldier_position(a, s)
+			return {"x": position.x, "y": position.y, "walk": position.get("walk", false) if a.engaged else not cover,
+				"cover": cover, "flip": a.returning}
 	if s.role == "move":
 		for m in G.moves:
 			var j: int = m.ids.find(s.id)
@@ -588,7 +698,14 @@ func pos_of(s: Dictionary) -> Dictionary:
 		return {"x": spot.x, "y": spot.y, "walk": false, "flip": false}
 	var base = ensure_waiting_spot(s)
 	if base == null:
-		base = trench_billet(s.t, 258.0)
+		base = trench_billet(clampi(s.t, 0, 5), 258.0)
+	if s.role == "line":
+		var fight = G.assault[1 - s.side]
+		if fight != null and fight.engaged and fight.to == s.t and not s.wounded:
+			var phase: float = fmod(fight.engageTime + s.id * 0.83, 5.8)
+			var step := sin(phase / 1.8 * PI) if phase < 1.8 else 0.0
+			return {"x": base.x + (-5.0 if s.side == 0 else 5.0) + step * (2.0 if s.side == 0 else -2.0),
+				"y": base.y + step * 5.0, "walk": phase < 1.8, "flip": false}
 	return {"x": base.x, "y": base.y, "walk": false, "flip": false}
 
 
@@ -650,10 +767,30 @@ func tick(dt: float) -> void:
 		G.dayLosses = 0
 		G.dayArrivals = 0
 		msg("Dawn of day %d." % G.dayCount)
+	if G.attackStage != null:
+		G.attackStage.age = minf(G.attackStage.dur, G.attackStage.age + dt)
+	var due: Array = G.pending.filter(func(p): return p.at <= G.seconds)
+	G.pending = G.pending.filter(func(p): return p.at > G.seconds)
+	for p in due:
+		_dispatch_pending(p)
+	combat.advance_retreat_walks(dt)
+	combat.assault_step(dt)
+	combat.bullet_step(dt)
+	for c in G.smoke:
+		c.age += dt
+		c.x += c.wind * 12.0 * dt
+	G.smoke = G.smoke.filter(func(c): return c.age < 45)
 	_advance_moves(dt)
 	if G.simAcc >= 0.2:
+		var step: float = G.simAcc
 		G.simAcc = 0.0
 		settle_friendly_billets()
+		combat.sim_step(step)
+		if G.result == "":
+			combat.gun_step(step)
+	if G.result == "":
+		combat.grenade_step(dt)
+	vision.update()
 
 
 func _advance_moves(dt: float) -> void:

@@ -17,6 +17,7 @@ var environment: WorldEnvironment
 var soldiers: Dictionary = {}
 var flags: Array[TrenchFlag] = []
 var selection_box: ColorRect
+var effects: CombatEffects
 
 var _fire_trenches: Array[PackedVector2Array] = []
 var _dug_links: Array = []
@@ -48,6 +49,9 @@ func _ready() -> void:
 	add_child(terrain)
 	_soldier_layer = Node3D.new()
 	add_child(_soldier_layer)
+	effects = CombatEffects.new()
+	effects.ground = _ground
+	add_child(effects)
 	for t in Config.XS.size():
 		var flag := TrenchFlag.new(t)
 		flags.append(flag)
@@ -81,6 +85,7 @@ func rebuild() -> void:
 	for child in _soldier_layer.get_children():
 		child.queue_free()
 	soldiers.clear()
+	effects.reset()
 	rig.reset_focus()
 	_apply_view()
 
@@ -97,6 +102,7 @@ func _apply_view() -> void:
 	for t in flags.size():
 		var base := Vector2(Game.trench_x_at(t, 60.0) - 9.0, 60.0)
 		var top := rig.view == "top"
+		effects.top_view = top
 		flags[t].position = TrenchTerrain.world(base.x, base.y, 0.6 if top else _ground(base))
 		flags[t].rotation.x = -PI / 2.0 if top else 0.0
 		flags[t].visible = true
@@ -121,6 +127,10 @@ func _process(delta: float) -> void:
 			soldiers[s.id] = view
 			_soldier_layer.add_child(view)
 			view.set_selected(s.id in Game.G.selection)
+		# Enemy soldiers show only while one of our men can see them (soldier-vision.js).
+		view.visible = s.side == 0 or Game.vision.target_detected(0, s)
+		if not view.visible:
+			continue
 		var pose := Game.pos_of(s)
 		var feet := Vector2(pose.x, pose.y + Config.FEET_OFFSET)
 		# Top-down: figures sit above the ground so trench walls never cut them.
@@ -201,7 +211,7 @@ func _click(at: Vector2, additive: bool) -> void:
 	var best := _pick_radius()
 	for id in soldiers:
 		var s = Game.by_id(id)
-		if s == null or s.side != 0:
+		if s == null or s.side != 0 or not soldiers[id].visible:
 			continue
 		var d := _soldier_screen(soldiers[id]).distance_to(at)
 		if d < best:

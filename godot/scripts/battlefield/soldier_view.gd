@@ -121,6 +121,8 @@ func refresh(s: Dictionary, pose: Dictionary, delta: float, light: Color) -> voi
 		sprite.flip_h = flip
 		sprite.offset = Vector2(-f.offset.x if flip else f.offset.x, f.offset.y)
 	sprite.modulate = light
+	# An attacker dropping flat in the open for cover sinks low into the grass.
+	sprite.position.y = -0.45 if pose.get("cover", false) else 0.0
 
 
 func set_selected(selected: bool) -> void:

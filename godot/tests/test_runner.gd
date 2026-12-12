@@ -15,6 +15,11 @@ func _ready() -> void:
 	_test_routes()
 	_test_moves()
 	_test_terrain()
+	_test_combat_rules()
+	_test_sight()
+	_test_trench_capture()
+	_test_enemy_assault()
+	_test_friendly_assault()
 	print("%d checks, %d failed" % [_checks, _failures])
 	get_tree().quit(1 if _failures else 0)
 
@@ -120,3 +125,128 @@ func _test_terrain() -> void:
 	near(floor, -TrenchTerrain.DEPTH, "trench floor is recessed")
 	var field := TrenchTerrain.height_at(Vector2(500, 258), Game.trench_points, [0, 1, 2, 3])
 	near(field, 0.0, "no man's land is ground level")
+
+
+## Runs the simulation for up to `seconds`, stopping early when `until` returns true.
+func run_for(seconds: float, until: Callable = Callable()) -> float:
+	var t := 0.0
+	while t < seconds:
+		Game.tick(0.05)
+		t += 0.05
+		if Game.G.result != "":
+			break
+		if until.is_valid() and until.call():
+			break
+	return t
+
+
+func _test_combat_rules() -> void:
+	Game.new_game("classic", "line")
+	var G := Game.G
+	var s: Dictionary = G.men.filter(func(x): return x.side == 0 and x.role == "line" and x.xp == 0)[0]
+	near(Game.combat.weight(s), 0.8375, "green rifleman weight (morale 75, full pouch)")
+	var e: Dictionary = G.men.filter(func(x): return x.side == 1 and x.role == "line")[0]
+	near(Game.combat.weight(e), 1.0, "enemy rifleman weight")
+	var cross := maxf(28.0, absf(Config.XS[3] - Config.XS[2]) / 16.0) * 1.5
+	near(Game.combat.cross_time(2, 3), cross, "crossing time to the wired enemy front line")
+	var gun := Game.combat.gun_position(2, 0)
+	near(gun.x, Game.trench_x_at(2, 258) + 14, "front-line gun position x")
+	check(Game.combat.guns(3).size() == 1 and Game.combat.guns(5).size() == 1, "Line difficulty: one gun in each enemy line")
+	check(Game.combat.gun_active(2) and Game.combat.gun_active(3), "front-line guns are crewed and loaded")
+	var cut := Game.combat.cut_wire(3, 100, 22)
+	near(cut, 22, "a grenade cuts 22 points of one wire section")
+	near(G.trenches[3].wire, 100 - 22.0 / 20.0, "average wire follows its sections")
+	s.wounded = true
+	var morale: float = G.sides[0].morale
+	var dead: int = G.dead.size()
+	Game.combat.casualty(s, 300, 200, "by rifle fire")
+	check(not s.alive and G.dead.size() == dead + 1, "a wounded soldier hit again is killed")
+	near(G.sides[0].morale, morale - 2.0, "a death costs 2 company morale on Line difficulty")
+
+
+func _test_sight() -> void:
+	Game.new_game("classic", "line")
+	Game.vision.real_throttle = false
+	var G := Game.G
+	G.dayMinute = 720.0
+	Game.vision.update(true)
+	Game.tick(0.5)
+	var enemy_line: Array = G.men.filter(func(x): return x.side == 1 and x.t == 3 and x.role == "line")
+	check(not enemy_line.any(func(x): return Game.vision.target_detected(0, x)), "enemy riflemen in their trench stay concealed")
+	var observer: Dictionary = G.men.filter(func(x): return x.side == 0 and x.t == 2 and x.role == "line")[0]
+	var target: Dictionary = enemy_line[0]
+	target.visionFiredAt = G.seconds
+	Game.vision.invalidate()
+	Game.tick(0.3)
+	Game.tick(0.3)
+	check(Game.vision.target_detected(0, target), "an enemy rifleman who fires is seen")
+	G.dayMinute = 0.0
+	target.visionFiredAt = -100.0
+	Game.vision.invalidate()
+	Game.tick(0.3)
+	check(Game.vision.sight_range(observer) < 130.0, "night cuts sight to about a third")
+	check(Game.vision.smoke_depth({"x": 0, "y": 0}, {"x": 100, "y": 0}) == 0.0, "no smoke on a clear line")
+	G.smoke.append({"x": 50.0, "y": 0.0, "age": 0.0, "wind": 0})
+	check(Game.vision.smoke_depth({"x": 0, "y": 0}, {"x": 100, "y": 0}) > 1.5, "a smoke cloud blocks sight")
+
+
+func _test_trench_capture() -> void:
+	Game.new_game("classic", "line")
+	Game.vision.real_throttle = false
+	var G := Game.G
+	var ids: Array = G.men.filter(func(x): return x.side == 0 and x.t == 2 and x.role == "line").map(func(x): return x.id)
+	for x in G.men.filter(func(x): return x.side == 1 and x.t == 3):
+		x.alive = false
+	Game.purge_dead()
+	Game.combat.launch(0, ids)
+	check(G.assault[0] != null and G.assault[0].ids.size() == ids.size(), "an assault launches with every selected man")
+	var a: Dictionary = G.assault[0]
+	a.pos = 1.0
+	Game.combat.begin_trench_fight(0, a)
+	run_for(5.0, func(): return G.F == 3)
+	check(G.F == 3, "an empty enemy trench is taken after the wave reaches it")
+	check(G.trenches[3].captured and G.trenches[3].consol < 5.0, "the captured trench must be consolidated")
+	check(G.trenches[3].mgDestroyed, "the enemy gun is wrecked in the capture")
+	check(G.assault[0] == null and G.sides[0].cool.attack > 0, "the assault ends and the company rests")
+	check(G.men.filter(func(x): return x.side == 0 and x.t == 3 and x.role == "line").size() == ids.size(), "the attackers hold the captured line")
+
+
+func _test_enemy_assault() -> void:
+	Game.new_game("classic", "line")
+	Game.vision.real_throttle = false
+	var G := Game.G
+	G.dayMinute = 720.0
+	G.ai.timer = 6.5
+	run_for(2.0, func(): return G.ai.phase == "warned")
+	check(G.ai.phase == "warned", "the enemy warns before attacking")
+	var ready: int = Game.in_t(3, 1).filter(func(x): return x.role == "line" and not x.wounded).size()
+	run_for(40.0, func(): return G.assault[1] != null)
+	check(G.assault[1] != null, "the enemy launches its assault after the warning")
+	if G.assault[1] == null:
+		return
+	var level: Dictionary = Config.DIFFICULTY_LEVELS.line
+	check(G.assault[1].n == maxi(level.enemyMin, ceili(ready * level.enemyShare)), "enemy wave size follows difficulty")
+	var fired := [false]
+	run_for(240.0, func():
+		if not G.bullets.is_empty():
+			fired[0] = true
+		return G.assault[1] == null)
+	check(fired[0], "bullets fly during the enemy assault")
+	check(G.assault[1] == null, "the enemy assault is resolved within four minutes")
+	check(G.F == 2 or G.F == 1, "the front line holds or falls back one trench")
+
+
+func _test_friendly_assault() -> void:
+	Game.new_game("classic", "line")
+	Game.vision.real_throttle = false
+	var G := Game.G
+	G.dayMinute = 720.0
+	G.ai.timer = 100000.0
+	Game.set_selection(Game.in_t(2, 0).filter(func(x): return x.role == "line").map(func(x): return x.id))
+	check(Game.combat.attack_blocker() == "", "front-line riflemen can be ordered over the top")
+	check(Game.combat.order_attack() and G.attackPending, "the whistle forms the assault at the parapet")
+	run_for(20.0, func(): return G.assault[0] != null)
+	check(G.assault[0] != null, "the wave goes over once the runners return")
+	run_for(300.0, func(): return G.assault[0] == null)
+	check(G.assault[0] == null, "the friendly assault is resolved within five minutes")
+	check(G.F == 3 or G.F == 2, "the assault takes the trench or falls back")

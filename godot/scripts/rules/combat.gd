@@ -1,0 +1,1489 @@
+class_name Combat
+extends RefCounted
+## Combat rules, ported from the original modules:
+##   simulation.js           bullets, rifle fire, simStep (guns, supply flow, consolidation, end)
+##   assaults.js             launch, crossing, trench fight, capture, withdrawal, retreat walks
+##   casualties-and-rotation.js  casualty, wound, leaveParty
+##   emplacements-and-wire.js    guns (first and extra), wire sections, mwCombatStep
+##   grenades.js             automatic grenades during assaults
+##   enemy-actions.js        the enemy's assault timer and garrison moves
+##   orders.js               the friendly assault and recall orders
+## Rules match the original; systems not yet ported (artillery, gas, raids,
+## rescue parties, hospital runs) are noted where the original calls them.
+
+const OPEN_ROLES: Array[String] = ["assault", "raid", "rescue"]
+
+## MW_COMBAT from emplacements-and-wire.js.
+const WIRE_SECTIONS := 20
+const GUN_POSITIONS: Array[float] = [264.0, 370.0, 159.0]
+const GUN_CAPACITY := 120
+const GUN_REBUILD_DAYS := 3
+const ENEMY_GUN_COUNTS := {"reserve": 1, "line": 1, "front": 2, "verdun": 3}
+
+## MW_GRENADE from grenades.js.
+const GRENADE_CARRY := 2
+const GRENADE_RANGE := 76.0
+const GRENADE_FLIGHT := 0.72
+const GRENADE_FUSE := 1.55
+const GRENADE_BLAST := 27.0
+const GRENADE_ISSUE := 9.0
+const GRENADE_TRANSFER := 18.0
+
+const RIFLE_SPEED := 780.0
+const MG_SPEED := 1300.0
+
+var G: Dictionary:
+	get:
+		return Game.G
+
+
+# ---------- state ----------
+
+## Combat fields added to a fresh game (initial-state.js, mwCombatState, mwGrenadeState).
+func init_state() -> void:
+	G.rifleClock = [1.4, 2.1]
+	G.ai = {"timer": Game.rnd(600, 900), "phase": "wait", "reinf": Game.rnd(600, 900), "shuffle": 45.0}
+	G.snipe = 6.0
+	G.flow = 0.0
+	G.flowN = 0
+	G.regen = 0.0
+	G.iso = 0.0
+	G.isoWarned = false
+	G.mud = 0.0
+	G.mail = []
+	G.hit = null
+	G.grenadeShots = []
+	G.grenadeBursts = []
+	G.grenadeNextAt = [0.0, 0.0]
+	G.grenadeTransfer = 0.0
+	G.mwGunSupplyClock = 0.0
+	G.sides[0].cool = {"attack": 0.0}
+	for t in 6:
+		var T: Dictionary = G.trenches[t]
+		T.extraGuns = []
+		T.mgCondition = 100.0
+		T.mgDestroyed = false
+		T.mgObserved = false
+		T.mgRebuildDay = 0
+		T.mgCover = 0.0
+		T.grenadeStock = 18 if t == 0 or t == 5 else (8 if t == 1 or t == 4 else 0)
+		T.wireSections = []
+		T.wireSections.resize(WIRE_SECTIONS)
+		T.wireSections.fill(T.wire)
+		T.wireAggregate = T.wire
+	for t in range(G.F + 1, 6):
+		var want: int = ENEMY_GUN_COUNTS.get(G.difficulty, 1)
+		while guns(t).size() < want:
+			var g := fresh_gun()
+			g.mgAmmo = 60
+			G.trenches[t].extraGuns.append(g)
+	for s in G.men:
+		s.grenades = 1 if s.role == "line" and ((s.side == 0 and s.t == G.F) or (s.side == 1 and s.t == G.F + 1)) else 0
+
+
+static func fresh_gun() -> Dictionary:
+	return {"mgAmmo": 0, "mgCapacity": GUN_CAPACITY, "mgCondition": 100.0, "mgClock": 0.0,
+		"mgJam": 0.0, "mgDestroyed": false, "mgObserved": false, "mgRebuildDay": 0, "mgCover": 0.0}
+
+
+# ---------- small rules (supplies-and-calendar.js, configuration.js) ----------
+
+func moral_loss(amount: float, side := 0) -> float:
+	return amount * (Config.DIFFICULTY_LEVELS[G.difficulty].moraleLoss if side == 0 else 1.0)
+
+
+## Ports weight(): a soldier's fighting value.
+func weight(s: Dictionary) -> float:
+	if s.wounded:
+		return 0.0
+	var ammunition := 1.0 if s.role == "mg" or s.rounds > 0 else 0.45
+	var morale_factor := 0.35 + 0.65 * Game.soldier_morale(s) / 100.0
+	if s.side == 1:
+		morale_factor /= 0.8375
+	var w: float = [1.0, 1.15, 1.3][s.xp] * ammunition * morale_factor
+	w *= 1.0 if s.fat < 35 else (0.85 if s.fat < 70 else 0.6)
+	if s.shaken > 0:
+		w *= 0.75
+	if s.role == "work":
+		w *= 0.5
+	return w
+
+
+func sum_w(men: Array) -> float:
+	var total := 0.0
+	for s in men:
+		total += weight(s)
+	return total
+
+
+func fog_hit() -> float:
+	return 1.0 - 0.55 * G.fog
+
+
+func in_smoke(x: float, y: float) -> bool:
+	for c in G.smoke:
+		if pow((x - c.x) / 72.0, 2) + pow((y - c.y) / 115.0, 2) < 1.0:
+			return true
+	return false
+
+
+## Ports smoked(): does smoke lie across this line?
+func smoked(x1: float, y1: float, x2: float, y2: float) -> bool:
+	if G.smoke.is_empty():
+		return false
+	for i in 9:
+		var p := i / 8.0
+		if in_smoke(x1 + (x2 - x1) * p, y1 + (y2 - y1) * p):
+			return true
+	return false
+
+
+func label(s: Dictionary) -> String:
+	return "%s %s" % [Config.RANK[s.xp], s.get("name", "enemy soldier")]
+
+
+func wire_x(t: int) -> float:
+	var off := 75.0 if (Game.owner(t) == 0 and t == 2) or (Game.owner(t) == 1 and t == 3) else 50.0
+	return Config.XS[t] + (1.0 if Game.owner(t) == 0 else -1.0) * off
+
+
+func assault_in_trench(s: Variant) -> bool:
+	return s != null and s.role == "assault" and G.assault[s.side] != null and G.assault[s.side].engaged
+
+
+## Ports routePoint(): the point a fraction p along a polyline.
+static func route_point(points: Array, p: float) -> Vector2:
+	if points.is_empty():
+		return Vector2.ZERO
+	var total := 0.0
+	for i in range(1, points.size()):
+		total += points[i].distance_to(points[i - 1])
+	var left := total * clampf(p, 0.0, 1.0)
+	for i in range(1, points.size()):
+		var a: Vector2 = points[i - 1]
+		var b: Vector2 = points[i]
+		var d := a.distance_to(b)
+		if left <= d or i == points.size() - 1:
+			return a.lerp(b, minf(1.0, left / d) if d > 0.0 else 1.0)
+		left -= d
+	return points[points.size() - 1]
+
+
+# ---------- machine guns (emplacements-and-wire.js) ----------
+
+func gun_state(t: int, index := 0) -> Variant:
+	var T: Dictionary = G.trenches[t]
+	if index == 0:
+		return T
+	return T.extraGuns[index - 1] if index - 1 < T.extraGuns.size() else null
+
+
+func guns(t: int) -> Array:
+	var T: Dictionary = G.trenches[t]
+	var out: Array = [T] + T.extraGuns
+	for i in out.size():
+		out[i].t = t
+		out[i].index = i
+	return out
+
+
+func gun_crew(t: int, index := 0) -> Array:
+	var side := Game.owner(t)
+	return G.men.filter(func(s): return s.alive and not s.wounded and s.t == t and s.role == "mg" and s.side == side and int(s.get("mgGun", 0)) == index)
+
+
+func gun_active(t: int, index := 0) -> bool:
+	var g = gun_state(t, index)
+	return g != null and not g.mgDestroyed and not gun_crew(t, index).is_empty() \
+		and G.trenches[t].supp <= 0 and g.mgAmmo >= 5 and G.seconds >= g.mgJam
+
+
+func gunner_readiness(t: int, index := 0) -> float:
+	var crew := gun_crew(t, index)
+	if crew.is_empty():
+		return 0.25
+	var total := 0.0
+	for s in crew:
+		total += (1.0 - 0.006 * maxf(0.0, s.fat - 25.0)) * maxf(0.4, Game.soldier_morale(s) / 80.0)
+	return maxf(0.28, total / crew.size())
+
+
+func gun_position(t: int, index := 0) -> Dictionary:
+	var direction := 1.0 if Game.owner(t) == 0 else -1.0
+	var y: float = GUN_POSITIONS[index] if index < GUN_POSITIONS.size() else GUN_POSITIONS[0]
+	return {"x": Game.trench_x_at(t, y - 6.0) + direction * 14.0, "y": y, "direction": direction}
+
+
+func gun_muzzle(t: int, index := 0) -> Vector2:
+	var gun := gun_position(t, index)
+	return Vector2(gun.x + gun.direction * 26.0, gun.y - 6.0)
+
+
+func destroy_gun(t: int, index := 0, observed := true, cause := "shellfire") -> bool:
+	var gun = gun_state(t, index)
+	if gun == null or gun.mgDestroyed:
+		return false
+	gun.mgDestroyed = true
+	gun.mgCondition = 0.0
+	var p := gun_position(t, index)
+	gun.mgObserved = Game.owner(t) == 0 or (observed and Game.vision.point_seen(0, p.x, p.y))
+	gun.mgAmmo = 0
+	gun.mgRebuildDay = G.dayCount + GUN_REBUILD_DAYS
+	for s in gun_crew(t, index):
+		s.role = "line"
+		s.mgGun = 0
+		s.job = null
+	if gun.mgObserved:
+		Game.msg("%s machine gun %d in %s destroyed by %s." % ["Your" if Game.owner(t) == 0 else "Enemy", index + 1, Game.tn(t), cause])
+	return true
+
+
+## Ports openMachineGunTarget(): only men in the open can be hit by a gun.
+func open_gun_target(s: Dictionary) -> bool:
+	return s.role == "assault" and not assault_in_trench(s)
+
+
+func _gun_bullet(side: int, muzzle: Vector2, target: Vector2, id: int, hit: bool) -> void:
+	var d := target - muzzle
+	var u := d / maxf(d.length(), 1.0)
+	G.bullets.append({
+		"x": muzzle.x, "y": muzzle.y, "originX": muzzle.x, "originY": muzzle.y,
+		"machineGun": true, "rifle": false, "side": side, "tx": target.x, "ty": target.y,
+		"ux": u.x, "uy": u.y, "vx": u.x * MG_SPEED, "vy": u.y * MG_SPEED,
+		"id": id, "visionValidated": true, "hit": hit,
+	})
+
+
+func _gun_hit_chance(t: int, index: int, muzzle: Vector2, target: Dictionary) -> float:
+	return 0.8 * gunner_readiness(t, index) * (0.6 if Game.is_night() else 1.0) * (0.85 if Game.is_rain() else 1.0) \
+		* (0.25 if smoked(muzzle.x, muzzle.y, target.x, target.y) else 1.0) * fog_hit()
+
+
+func extra_gun_burst(t: int, gun: Dictionary, target: Dictionary) -> void:
+	if not Game.vision.gun_can_see(t, gun.index, target):
+		return
+	var side := Game.owner(t)
+	var crew := gun_crew(t, gun.index)
+	var m := gun_muzzle(t, gun.index)
+	var p := Game.pos_of(target)
+	var dx: float = p.x - m.x
+	if Vector2(dx, p.y - m.y).length() < 1.0 or gun_position(t, gun.index).direction * dx < 0:
+		return
+	var veteran := 1.15 if crew.any(func(s): return s.xp == 2) else 1.0
+	var garrison := Game.in_t(t, side).size()
+	gun.mgAmmo -= 5
+	Game.vision.gun_fired(t, gun.index)
+	gun.mgClock = maxf(4.0, 18.0 / sqrt(maxi(1, garrison) * crew.size())) / veteran / gunner_readiness(t, gun.index)
+	_gun_bullet(side, m, Vector2(p.x, p.y), target.id, Game.rng.randf() < _gun_hit_chance(t, gun.index, m, p))
+
+
+func extra_gun_cover(t: int, gun: Dictionary) -> void:
+	var side := Game.owner(t)
+	var a = G.assault[side]
+	if a == null or a.from != t or a.returning or a.engaged or gun.mgCover > 0 or not gun_active(t, gun.index):
+		return
+	var y := Game.rnd(120, 400)
+	gun.mgCover = 12.0
+	gun.mgAmmo -= 5
+	Game.vision.gun_fired(t, gun.index)
+	G.trenches[a.to].supp = maxf(G.trenches[a.to].supp, 1.0)
+	_gun_bullet(side, gun_muzzle(t, gun.index), Vector2(Config.XS[a.to], y), 0, false)
+
+
+## Ports mwCombatStep(): ammunition for extra guns, enemy crews, standing watch.
+func gun_step(dt: float) -> void:
+	G.mwGunSupplyClock += dt
+	var flow: bool = G.mwGunSupplyClock >= 18.0
+	if flow:
+		G.mwGunSupplyClock = fmod(G.mwGunSupplyClock, 18.0)
+	for t in 6:
+		var T: Dictionary = G.trenches[t]
+		var all := guns(t)
+		if flow and all.size() > 1:
+			var extra := all.slice(1)
+			var cursor: int = int(T.get("mgFeedCursor", 0)) % extra.size()
+			for i in extra.size():
+				var gun: Dictionary = extra[(cursor + i) % extra.size()]
+				if not gun.mgDestroyed and gun.mgAmmo <= gun.mgCapacity - 5 and T.mgAmmo >= 10:
+					T.mgAmmo -= 5
+					gun.mgAmmo += 5
+			T.mgFeedCursor = (cursor + 1) % extra.size()
+		for gun in all:
+			if gun.index > 0:
+				gun.mgClock = maxf(0.0, gun.mgClock - dt)
+				gun.mgCover = maxf(0.0, gun.mgCover - dt)
+			if gun.mgDestroyed:
+				if Game.owner(t) == 1 and G.dayCount >= gun.mgRebuildDay and T.consol >= 100:
+					gun.mgDestroyed = false
+					gun.mgCondition = 100.0
+					gun.mgObserved = false
+					gun.mgAmmo = 0
+				continue
+			if Game.owner(t) == 1 and gun_crew(t, gun.index).is_empty():
+				for c in Game.in_t(t, 1):
+					if c.role == "line" and not c.wounded:
+						c.role = "mg"
+						c.mgGun = gun.index
+						break
+			if not gun_active(t, gun.index):
+				continue
+			var incoming = G.assault[1 - Game.owner(t)]
+			if gun.index == 0 and incoming != null and incoming.to == t:
+				continue
+			if gun.index > 0:
+				extra_gun_cover(t, gun)
+			if gun.mgClock > 0 or not gun_active(t, gun.index):
+				continue
+			var targets: Array = G.men.filter(func(s): return s.alive and s.side != Game.owner(t) and open_gun_target(s) \
+				and absf(Game.pos_of(s).x - Config.XS[t]) < 550 and Game.vision.gun_can_see(t, gun.index, s))
+			if not targets.is_empty():
+				extra_gun_burst(t, gun, Game.pick(targets))
+
+
+# ---------- wire (emplacements-and-wire.js) ----------
+
+func wire_section(y: float) -> int:
+	return clampi(floori(clampf(y, 0.0, 519.0) / 520.0 * WIRE_SECTIONS), 0, WIRE_SECTIONS - 1)
+
+
+func cut_wire(t: int, y: float, amount: float) -> float:
+	var T: Dictionary = G.trenches[t]
+	var idx := wire_section(y)
+	var old: float = T.wireSections[idx]
+	T.wireSections[idx] = maxf(0.0, old - amount)
+	_sync_wire(T)
+	return old - T.wireSections[idx]
+
+
+func _sync_wire(T: Dictionary) -> void:
+	var total := 0.0
+	for v in T.wireSections:
+		total += v
+	T.wire = total / T.wireSections.size()
+	T.wireAggregate = T.wire
+
+
+## Ports mwSyncWire(): spreads a change made to the average wire across the sections.
+func sync_wire(t: int) -> void:
+	var T: Dictionary = G.trenches[t]
+	if absf(T.wire - T.wireAggregate) > 0.001:
+		var diff: float = T.wire - T.wireAggregate
+		for i in T.wireSections.size():
+			T.wireSections[i] = clampf(T.wireSections[i] + diff, 0.0, 100.0)
+	_sync_wire(T)
+
+
+# ---------- rifles and bullets (simulation.js) ----------
+
+func visible_combat_target(shooter_side: int, target: Variant) -> bool:
+	if target == null or not target.alive or target.side == shooter_side or target.role in ["recon", "reserve", "assaultAssembly"]:
+		return false
+	return Game.vision.target_detected(shooter_side, target)
+
+
+## Ports fireRifleRound() with the sight check of soldier-vision.js.
+func fire_rifle_round(shooter: Dictionary, target: Dictionary) -> void:
+	if not Game.vision.can_target(shooter, target) or shooter.rounds <= 0:
+		return
+	shooter.rounds -= 1
+	if shooter.side == 0 and shooter.rounds == 0:
+		Game.msg("%s has no rifle rounds left. Order him back to a rear stock to rearm." % label(shooter))
+	var from := Game.pos_of(shooter)
+	var to := Game.pos_of(target)
+	var d := Vector2(to.x - from.x, to.y - from.y)
+	var length := maxf(d.length(), 1.0) if d.length() > 0.0 else 1.0
+	var u := d / length
+	var accuracy := clampf(0.32 * (1.0 - length / 720.0) * (0.72 if Game.is_rain() else 1.0) * (0.68 if Game.is_night() else 1.0), 0.08, 0.34)
+	var morale := 0.35 + 0.65 * Game.soldier_morale(shooter) / 100.0 if shooter.side == 0 else 1.0
+	var smoke := 0.3 if smoked(from.x, from.y, to.x, to.y) else 1.0
+	G.bullets.append({
+		"x": from.x + u.x * 7.0, "y": from.y + u.y * 4.0, "originX": from.x, "originY": from.y,
+		"tx": to.x, "ty": to.y, "vx": u.x * RIFLE_SPEED, "vy": u.y * RIFLE_SPEED, "ux": u.x, "uy": u.y,
+		"side": shooter.side, "id": target.id, "rifle": true, "machineGun": false,
+		"visionValidated": true, "shooter": shooter.id,
+		"hit": Game.rng.randf() < accuracy * morale * smoke * fog_hit(),
+	})
+	shooter.visionFiredAt = G.seconds
+	shooter.firedAt = G.seconds
+	Game.vision.invalidate()
+
+
+## Ports rifleCombatStep(): during an assault each side fires one aimed round every 2-3 s.
+func rifle_combat_step(step: float) -> void:
+	for side in 2:
+		G.rifleClock[side] = maxf(0.0, G.rifleClock[side] - step)
+		if G.rifleClock[side] > 0:
+			continue
+		var targets := []
+		for a in G.assault:
+			if a == null:
+				continue
+			for id in a.ids:
+				var x = Game.by_id(id)
+				if x != null and x.alive and visible_combat_target(side, x):
+					targets.append(x)
+		for x in G.men:
+			if x.alive and x.side != side and x.role == "line" and visible_combat_target(side, x):
+				targets.append(x)
+		var shooters := []
+		var own = G.assault[side]
+		if own != null:
+			for id in own.ids:
+				var x = Game.by_id(id)
+				if x != null and x.alive and not x.wounded:
+					shooters.append(x)
+		for a in G.assault:
+			if a != null:
+				for x in Game.in_t(a.to, side):
+					if x.role == "line" and not x.wounded:
+						shooters.append(x)
+		if shooters.is_empty() or targets.is_empty():
+			G.rifleClock[side] = 0.45
+			continue
+		var armed := shooters.filter(func(x): return x.rounds > 0)
+		if armed.is_empty():
+			G.rifleClock[side] = 1.0
+			continue
+		var shooter: Dictionary = Game.pick(armed)
+		var from := Game.pos_of(shooter)
+		var visible := targets.filter(func(x):
+			var p := Game.pos_of(x)
+			return Vector2(p.x - from.x, p.y - from.y).length() < 520.0)
+		if visible.is_empty():
+			G.rifleClock[side] = 0.7
+		else:
+			fire_rifle_round(shooter, Game.pick(visible))
+			G.rifleClock[side] = Game.rnd(2.2, 3.2)
+
+
+## Moves bullets and resolves hits on arrival (from tick()).
+func bullet_step(dt: float) -> void:
+	for b in G.bullets:
+		var travel := dt * (0.5 if b.machineGun and G.timeSpeed == 8 else 1.0)
+		var speed_squared: float = b.vx * b.vx + b.vy * b.vy
+		var time_to_target: float = ((b.tx - b.x) * b.vx + (b.ty - b.y) * b.vy) / speed_squared
+		if time_to_target > travel:
+			b.x += b.vx * travel
+			b.y += b.vy * travel
+			continue
+		b.x = b.tx
+		b.y = b.ty
+		b.done = true
+		G.impacts.append({"x": b.tx, "y": b.ty, "age": 0.0, "kind": "rifle" if b.rifle else "mg"})
+		if not b.hit or not b.id:
+			continue
+		var target = Game.by_id(b.id)
+		if target == null or not target.alive:
+			continue
+		var p := Game.pos_of(target)
+		if b.rifle and Vector2(p.x - b.tx, p.y - b.ty).length() >= 14.0:
+			continue
+		if not b.rifle and not open_gun_target(target):
+			continue
+		if not b.rifle and target.role == "assault" and G.assault[target.side] != null:
+			G.assault[target.side].mgLoss += 1
+		casualty(target, b.tx, b.ty, "by rifle fire" if b.rifle else "by machine-gun fire in the open")
+	G.bullets = G.bullets.filter(func(b): return not b.get("done", false))
+	for p in G.impacts:
+		p.age += dt
+	G.impacts = G.impacts.filter(func(p): return p.age < 0.38)
+
+
+# ---------- casualties (casualties-and-rotation.js) ----------
+
+func leave_party(s: Dictionary) -> void:
+	var a = G.assault[s.side]
+	if a != null:
+		a.ids.erase(s.id)
+
+
+func wound(s: Dictionary, x: float, y: float, cause: String, gas := false) -> void:
+	var contact: bool = s.side == 0 and assault_in_trench(s)
+	var open: bool = s.side == 0 and s.role in OPEN_ROLES and not contact and s.get("rescuedBy") == null
+	s.wounded = true
+	s.heal = 0.0
+	s.job = null
+	s.severe = not gas and Game.rng.randf() < (0.5 if open else 0.3)
+	leave_party(s)
+	G.selection.erase(s.id)
+	if open and s.severe:
+		s.role = "down"
+		s.bleed = 0.0
+		s.injury = {
+			"x": clampf(x, Config.XS[maxi(0, G.F)] + 26, Config.XS[mini(5, G.F + 1)] - 26),
+			"y": clampf(y, 90, 440),
+		}
+		Game.msg("%s is badly wounded and lying out in no man's land. Only a stretcher party can bring him in." % label(s))
+	else:
+		if s.role != "move":
+			s.role = "down" if contact else "line"
+		s.injury = {"x": x, "y": y} if contact else null
+		if contact:
+			s.bleed = 0.0
+		if s.side == 0:
+			Game.msg("%s is overcome by gas." % label(s) if gas else "%s is %s wounded %s." % [label(s), "badly" if s.severe else "lightly", cause])
+	if s.side == 0:
+		G.sides[0].morale = clampf(G.sides[0].morale - moral_loss(1), 0, 100)
+
+
+## Ports casualty(): a friendly soldier hit for the first time is wounded 42% of the time.
+func casualty(s: Variant, x: float, y: float, cause: String) -> void:
+	if s == null or not s.alive:
+		return
+	var side: int = s.side
+	var witnessed := Game.vision.witnessed(s)
+	if witnessed:
+		G.hit = {"x": x, "y": y, "at": G.seconds}
+	if side == 0 and not s.wounded and Game.rng.randf() < 0.42:
+		wound(s, x, y, cause)
+		return
+	s.alive = false
+	leave_party(s)
+	G.selection.erase(s.id)
+	G.dead.append({"x": x, "y": y, "side": side, "witnessed": witnessed, "id": s.id, "at": G.seconds})
+	if G.dead.size() > 40:
+		G.dead.pop_front()
+	if side == 0:
+		G.dayLosses += 1
+		G.campaignLosses += 1
+	G.sides[side].morale = clampf(G.sides[side].morale - moral_loss(4 if side == 0 and s.xp == 2 else 2, side), 0, 100)
+	if side == 0:
+		G.mail.push_front({"day": G.dayCount, "text": "You write to the family of %s." % label(s)})
+		G.fallen.append("%s — %s" % [label(s), cause])
+		Game.msg("%s%s is killed %s." % [label(s), ", a %s soldier," % Config.XPN[s.xp] if s.xp else "", cause])
+
+
+# ---------- assaults (assaults.js) ----------
+
+func cross_time(a: int, b: int) -> float:
+	return maxf(28.0, absf(Config.XS[b] - Config.XS[a]) / 16.0) / (0.65 if Game.is_rain() else 1.0) \
+		* (1.0 + 0.5 * G.trenches[b].wire / 100.0) * (1.0 + 0.4 * G.mud / 100.0)
+
+
+func assault_x(a: Dictionary, p: float) -> float:
+	var distance: float = Config.XS[a.to] - Config.XS[a.from]
+	var edge := signf(distance) * 24.0
+	return Config.XS[a.from] + edge + (distance - 2.0 * edge) * p
+
+
+func assault_edge_x(t: int, start: Dictionary, direction: float) -> float:
+	var edge := Game.trench_x_at(t, start.y) + direction * 12.0
+	return maxf(start.x, edge) if direction > 0 else minf(start.x, edge)
+
+
+func assault_soldier_position(a: Dictionary, s: Dictionary) -> Dictionary:
+	var lane = a.lanes.get(s.id)
+	if lane == null:
+		return {"x": assault_x(a, a.pos), "y": 85.0 + int(a.slot.get(s.id, 0)) % 10 * 40.0}
+	if a.engaged:
+		var phase: float = a.engageTime * 1.2 + s.id * 0.7
+		var step_phase: float = fmod(a.engageTime + s.id * 0.83, 5.8)
+		var direction := 1.0 if a.side == 0 else -1.0
+		var step := sin(step_phase / 1.8 * PI) if step_phase < 1.8 else 0.0
+		var y: float = lane.y + sin(phase) * 2.0 + step * 4.0
+		return {"x": Game.trench_x_at(a.to, y) - direction * 7.0 + step * direction * 3.0, "y": y, "walk": step_phase < 1.8}
+	return {"x": lane.x + (lane.targetX - lane.x) * a.pos, "y": lane.y}
+
+
+func begin_retreat_walk(s: Variant, to: int, start: Dictionary, target: Dictionary, via_trench := true) -> void:
+	if s == null or not s.alive or to < 0 or to >= Config.XS.size():
+		return
+	var a := Vector2(start.x, start.y)
+	var b := Vector2(target.x, target.y)
+	var route := Game.make_move_route(a, b, s.t, to) if via_trench and absi(s.t - to) == 1 \
+		else {"pts": [a, b], "total": a.distance_to(b)}
+	Game.clear_billet_movement(s)
+	s.fixedSpot = null
+	s.role = "retreat"
+	s.job = null
+	var spot := target.duplicate()
+	spot.t = to
+	s.moveTarget = spot
+	G.retreats.append({
+		"id": s.id, "to": to, "target": spot.duplicate(), "path": route.pts, "age": 0.0,
+		"duration": maxf(12.0 if via_trench else 3.0, route.total / (32.0 if via_trench else 9.0)) * (1.3 if Game.is_rain() else 1.0),
+	})
+
+
+func advance_retreat_walks(dt: float) -> void:
+	if G.retreats.is_empty():
+		return
+	for r in G.retreats:
+		var s = Game.by_id(r.id)
+		if s == null or not s.alive:
+			r.done = true
+			continue
+		r.age += dt
+		if r.age < r.duration:
+			continue
+		s.t = r.to
+		s.role = "line"
+		s.fixedSpot = r.target.duplicate()
+		s.moveTarget = null
+		s.idleNext = G.seconds + Game.rnd(12, 30)
+		r.done = true
+	G.retreats = G.retreats.filter(func(r): return not r.get("done", false))
+
+
+func launch(side: int, ids: Array, stage: Variant = null) -> void:
+	G.timeSpeed = 1
+	var from: int = G.F if side == 0 else G.F + 1
+	var to: int = G.F + 1 if side == 0 else G.F
+	var direction := 1.0 if side == 0 else -1.0
+	var slot := {}
+	var lanes := {}
+	for i in ids.size():
+		var s: Dictionary = Game.by_id(ids[i])
+		var start: Dictionary = stage.starts.get(s.id, Game.pos_of(s)) if stage != null else Game.pos_of(s)
+		slot[s.id] = i
+		lanes[s.id] = {
+			"x": assault_edge_x(from, start, direction) if stage != null else start.x,
+			"y": start.y,
+			"targetX": Game.trench_x_at(to, start.y) - direction * 12.0,
+		}
+		Game.clear_billet_movement(s)
+		s.role = "assault"
+		s.job = null
+	G.assault[side] = {
+		"ids": ids.duplicate(), "slot": slot, "lanes": lanes, "side": side, "from": from, "to": to,
+		"pos": 0.0, "oldPos": 0.0, "elapsed": 0.0, "returning": false, "engaged": false,
+		"engageTime": 0.0, "resolveClock": 0.0, "clash": 0.0,
+		"contactAttackers": 0, "contactDefenders": 0, "n": ids.size(), "n0": ids.size(),
+		"mgLoss": 0, "cond0": G.trenches[to].cond, "wire0": 0.0, "wirePen": 0.0,
+		"approachGrenades": 0, "repulseCounted": false,
+	}
+	Game.vision.invalidate()
+	Game.assault_launched.emit(side)
+
+
+func end_assault(side: int, cool: float) -> void:
+	G.assault[side] = null
+	if side == 0:
+		G.sides[0].cool.attack = maxf(600.0, cool)
+	else:
+		G.ai.timer = Game.rnd(1200, 1800)
+		G.ai.phase = "wait"
+
+
+func send_home(side: int, a: Dictionary, lost: int) -> void:
+	for id in a.ids:
+		var s = Game.by_id(id)
+		if s == null or not s.alive:
+			continue
+		var start := assault_soldier_position(a, s)
+		var preferred: float = s.fixedSpot.y if s.fixedSpot is Dictionary else start.y
+		var target = Game.choose_waiting_spot(a.from, preferred, [s.id])
+		if target == null:
+			target = Game.trench_billet(a.from, preferred)
+		s.t = a.from
+		begin_retreat_walk(s, a.from, start, target, false)
+		s.rescuedBy = null
+		if s.wounded:
+			s.injury = null
+		if side == 0:
+			s.fat = clampf(s.fat + 10, 0, 100)
+			if lost >= a.n / 2.0:
+				s.shaken = 30.0
+
+
+func assault_why(a: Dictionary) -> String:
+	var w := []
+	w.append("%d of %d reached the trench" % [a.contactAttackers, a.n0] if a.contactAttackers else "none of the %d reached the trench" % a.n0)
+	if a.mgLoss:
+		w.append("%d were hit by the machine gun in the open" % a.mgLoss)
+	if a.wire0 > 50:
+		w.append("the wire was uncut")
+	if a.contactDefenders:
+		w.append("defenders resisted inside the trench; their full strength was unconfirmed")
+	if a.cond0 > 60:
+		w.append("the parapet was largely intact")
+	return "Why: " + "; ".join(w) + "."
+
+
+func begin_trench_fight(side: int, a: Dictionary) -> void:
+	if a.engaged:
+		return
+	a.engaged = true
+	Game.vision.invalidate()
+	a.engageTime = 0.0
+	a.resolveClock = 0.0
+	a.clash = 0.0
+	a.contactAttackers = a.ids.filter(func(id): return Game.by_id(id) != null and Game.by_id(id).alive).size()
+	a.contactDefenders = Game.in_t(a.to, 1 - side).filter(func(s): return not s.wounded).size()
+	a.wire0 = G.trenches[a.to].wire
+	a.wirePen = 0.3 * a.wire0 / 100.0
+	if a.wire0 > 50 and a.contactDefenders:
+		Game.msg("The wave is hung up in uncut wire at the parapet and gets into the trench piecemeal." if side == 0 else "The enemy wave is caught in your wire as it reaches the parapet.")
+	if not a.contactDefenders:
+		Game.msg("The wave reaches the %s and checks the position." % Game.tn(a.to))
+		return
+	if side == 0:
+		Game.msg("Your men reach the %s. Enemy defenders rise from cover: the trench is now contested." % Game.tn(a.to))
+		Game.toast("Trench contested — close fighting underway")
+	else:
+		Game.msg("Enemy troops get into your %s. Both sides are fighting inside the trench." % Game.tn(a.to))
+		Game.toast("Your trench is contested")
+
+
+func withdraw_from_trench(side: int, a: Dictionary, reason: String) -> void:
+	if a.returning:
+		return
+	for id in a.ids:
+		var s = Game.by_id(id)
+		var lane = a.lanes.get(id)
+		if s != null and lane != null:
+			var p := assault_soldier_position(a, s)
+			lane.targetX = p.x
+			lane.y = p.y
+	a.engaged = false
+	a.returning = true
+	var lost: int = a.n - a.ids.size()
+	if side == 0:
+		Game.msg("The assault is forced out of the %s after %s. The survivors withdraw under fire. %s" % [Game.tn(a.to), reason, assault_why(a)])
+		Game.toast("Assault withdrawing after losses")
+	else:
+		Game.msg("The enemy breaks off the fight in your %s after %s. Their survivors retreat." % [Game.tn(a.to), reason])
+		a.repulseCounted = true
+		G.sides[0].morale = clampf(G.sides[0].morale + 6, 0, 100)
+	G.sides[1 - side].morale = clampf(G.sides[1 - side].morale + 3, 0, 100)
+	if side == 0 and lost >= a.n / 2.0:
+		for id in a.ids:
+			var s = Game.by_id(id)
+			if s != null and s.alive:
+				s.shaken = 30.0
+
+
+func _fit_attackers(a: Dictionary) -> Array:
+	return a.ids.map(Game.by_id).filter(func(s): return s != null and s.alive and not s.wounded)
+
+
+func _attack_power(side: int, a: Dictionary, att: Array) -> float:
+	return maxf(0.1, sum_w(att) * (0.65 + G.sides[side].morale / 200.0) * (1.0 - a.wirePen))
+
+
+func _defence_power(def: int, T: Dictionary, defs: Array) -> float:
+	return maxf(0.1, sum_w(defs) * (0.65 + G.sides[def].morale / 200.0) * (0.7 + 0.3 * T.cond / 100.0) \
+		* (0.6 + 0.4 * T.consol / 100.0) * (1.2 if def == 0 and G.standTo else 1.0))
+
+
+func trench_fight_step(side: int, a: Dictionary, step: float) -> void:
+	if not a.engaged or a.returning:
+		return
+	var def := 1 - side
+	var T: Dictionary = G.trenches[a.to]
+	var att := _fit_attackers(a)
+	var defs := Game.in_t(a.to, def).filter(func(s): return not s.wounded)
+	if att.is_empty():
+		withdraw_from_trench(side, a, "the attackers could no longer continue")
+		return
+	a.engageTime += step
+	if defs.is_empty():
+		a.resolveClock += step
+		if a.resolveClock >= 2.2 and G.assault[side] == a:
+			Game.msg("The last fit defenders are down or fleeing. Your men secure the %s." % Game.tn(a.to) if side == 0 else "Your defenders are overcome in the %s; the enemy takes the position." % Game.tn(a.to))
+			capture(side, a, att)
+		return
+	a.resolveClock = 0.0
+	var att_power := _attack_power(side, a, att)
+	var def_power := _defence_power(def, T, defs)
+	a.clash += step
+	if a.clash >= 4.2:
+		a.clash = 0.0
+		var hit_att := def_power / (att_power + def_power)
+		var victim: Dictionary = Game.pick(att) if Game.rng.randf() < hit_att else Game.pick(defs)
+		var p := Game.pos_of(victim)
+		casualty(victim, p.x, p.y, "in the trench fighting")
+		T.cond = maxf(0.0, T.cond - Game.rnd(0.8, 2.2))
+		att = _fit_attackers(a)
+		defs = Game.in_t(a.to, def).filter(func(s): return not s.wounded)
+		if att.is_empty():
+			withdraw_from_trench(side, a, "the attackers could no longer continue")
+			return
+		if defs.is_empty():
+			a.resolveClock = 0.0
+			return
+		att_power = _attack_power(side, a, att)
+		def_power = _defence_power(def, T, defs)
+	if a.engageTime >= 14 and defs.size() <= maxi(1, floori(a.contactDefenders * 0.35)) and att_power > def_power * 1.45:
+		Game.msg("The remaining defenders break and retreat from the %s under the pressure of your assault." % Game.tn(a.to) if side == 0 else "Your line gives way after sustained close fighting; the defenders fall back.")
+		capture(side, a, att)
+		return
+	if a.engageTime >= 16 and att.size() <= maxi(1, floori(a.contactAttackers * 0.35)) and def_power > att_power * 1.12:
+		withdraw_from_trench(side, a, "sustained casualties")
+		return
+	if a.engageTime >= 70:
+		if att_power > def_power * 1.2:
+			Game.msg("After a prolonged fight, the enemy defenders abandon the %s." % Game.tn(a.to) if side == 0 else "After a prolonged fight, your exhausted defenders are driven from the %s." % Game.tn(a.to))
+			capture(side, a, att)
+		else:
+			withdraw_from_trench(side, a, "an exhausting, unsuccessful close fight")
+
+
+func capture(side: int, a: Dictionary, att: Array) -> void:
+	var def := 1 - side
+	var t: int = a.to
+	var T: Dictionary = G.trenches[t]
+	for gun in guns(t):
+		destroy_gun(t, gun.index, true, "the capture of the emplacement")
+	var losers: Array = G.men.filter(func(s): return s.alive and s.side == def and s.t == t and not (s.role in Config.OFF_MAP))
+	if side == 0:
+		var next := t + 1
+		for s in losers:
+			if next > 5:
+				s.alive = false
+				continue
+			var start := Game.pos_of(s)
+			var target = Game.choose_waiting_spot(next, s.fixedSpot.y if s.fixedSpot is Dictionary else start.y, [s.id])
+			if target == null:
+				target = Game.trench_billet(next, Config.BILLET_ROWS[(s.id + 3) % Config.BILLET_ROWS.size()])
+			begin_retreat_walk(s, next, start, target)
+	else:
+		var back := t - 1
+		var cut := back >= 0 and Game.link_state(back) == "cut"
+		var left := 0
+		for s in losers:
+			G.selection.erase(s.id)
+			if back < 0:
+				s.alive = false
+				continue
+			if s.wounded and cut:
+				s.alive = false
+				left += 1
+				G.fallen.append("%s — wounded, left behind when the %s fell" % [label(s), Config.TN[t]])
+				continue
+			var start := Game.pos_of(s)
+			if cut and Game.rng.randf() < 0.3:
+				casualty(s, Config.XS[t] - 60, Game.rnd(140, 380), "retreating over open ground")
+			if not s.alive or s.role == "down":
+				continue
+			var target = Game.choose_waiting_spot(back, s.fixedSpot.y if s.fixedSpot is Dictionary else start.y, [s.id])
+			if target == null:
+				target = Game.trench_billet(back, Config.BILLET_ROWS[(s.id + 3) % Config.BILLET_ROWS.size()])
+			begin_retreat_walk(s, back, start, target, not cut)
+		if left:
+			Game.msg("%d wounded could not be carried back: the route was cut." % left)
+	if side == 0:
+		T.captured = true
+	G.F += 1 if side == 0 else -1
+	for s in G.men:
+		if s.alive and s.role == "down":
+			s.rescuedBy = null
+			if side == 0:
+				s.role = "line"
+				s.t = t
+				s.injury = null
+			else:
+				s.alive = false
+				G.dayLosses += 1
+				G.campaignLosses += 1
+				G.fallen.append("%s — wounded, left between the lines when the %s fell" % [label(s), Config.TN[t]])
+	for s in att:
+		s.t = t
+		s.role = "line"
+		if side == 0:
+			s.fat = clampf(s.fat + 10, 0, 100)
+			if s.xp < 2:
+				s.xp += 1
+	for id in a.ids:
+		var s = Game.by_id(id)
+		if s != null and s.alive and s.role == "assault":
+			s.t = t
+			s.role = "line"
+			s.rescuedBy = null
+	T.consol = 0.0
+	T.supp = 0.0
+	T.stranded = false
+	T.wire = 0.0
+	T.wireSections.fill(0.0)
+	T.wireAggregate = 0.0
+	T.op = false
+	T.rifleStock = floori(T.rifleStock * 0.25)
+	G.sides[side].morale = clampf(G.sides[side].morale + 10, 0, 100)
+	G.sides[def].morale = clampf(G.sides[def].morale - moral_loss(12, def), 0, 100)
+	G.selection = []
+	end_assault(side, 600)
+	G.sides[0].cool.attack = 600.0
+	Game.settle_friendly_billets()
+	Game.vision.invalidate(true)
+	G.ai.timer = Game.rnd(600, 900)
+	if side == 0:
+		G.ai.phase = "wait"
+	Game.front_changed.emit()
+	if side == 0:
+		if G.F >= 5:
+			Game.finish("Victory. Your survivors hold the final enemy trench.", true)
+			return
+		var name: String = Config.TN[t]
+		Game.msg("%s captured by %d men. It is not secure: dig in, bring ammunition and men forward, crew the gun. A counterattack will come." % [name.left(1).to_upper() + name.substr(1), att.size()])
+		Game.toast("Trench captured — consolidate before the counterattack")
+	else:
+		if G.F < 0:
+			Game.finish("The enemy has overrun your supply line. The sector is lost.", false)
+			return
+		Game.msg("The enemy takes your %s. Your men fall back one line." % Config.TN[t])
+		Game.toast("Trench lost")
+
+
+## Ports rescueWoundedOnRecall(): a returning wave carries in wounded it passes.
+func rescue_wounded_on_recall(side: int, a: Dictionary, old_pos: float, new_pos: float) -> void:
+	if side != 0 or not a.returning:
+		return
+	var x0 := assault_x(a, old_pos)
+	var x1 := assault_x(a, new_pos)
+	var lo := minf(x0, x1) - 18.0
+	var hi := maxf(x0, x1) + 18.0
+	for w in G.men:
+		if not w.alive or not w.wounded or w.get("injury") == null or w.get("rescuedBy") != null or w.side != side:
+			continue
+		if w.injury.x < lo or w.injury.x > hi:
+			continue
+		var near := false
+		for id in a.ids:
+			var s = Game.by_id(id)
+			if s != null and absf(w.injury.y - assault_soldier_position(a, s).y) < 46.0:
+				near = true
+				break
+		if not near:
+			continue
+		var carrier = null
+		for id in a.ids:
+			var s = Game.by_id(id)
+			if s != null and s.alive and not s.wounded and not a.ids.any(func(other): return Game.by_id(other) != null and Game.by_id(other).get("rescuedBy") == s.id):
+				carrier = s
+				break
+		if carrier == null:
+			continue
+		w.rescuedBy = carrier.id
+		w.injury = null
+		w.role = "assault"
+		w.t = a.from
+		a.slot[w.id] = a.ids.size() % 10
+		a.ids.append(w.id)
+		a.n += 1
+		Game.msg("%s stops to carry wounded %s back to the trench." % [label(carrier), label(w)])
+
+
+## The per-tick assault update from tick().
+func assault_step(dt: float) -> void:
+	for side in 2:
+		var a = G.assault[side]
+		if a == null:
+			continue
+		if a.ids.is_empty():
+			if side == 0:
+				Game.msg(("No fit attackers remain in the contested trench." if a.engaged else "No fit attackers remain in the open.") + " " + assault_why(a))
+			else:
+				Game.msg("The last enemy attacker is brought down inside your trench. The position is secure again." if a.engaged else "The enemy attack is cut down before it reaches your wire.")
+				if not a.repulseCounted:
+					G.sides[0].morale = clampf(G.sides[0].morale + 6, 0, 100)
+			end_assault(side, 10)
+			continue
+		a.oldPos = a.pos
+		a.elapsed += dt
+		if not a.engaged:
+			a.pos = clampf(a.pos + (-1.0 if a.returning else 1.0) * dt / cross_time(a.from, a.to), 0.0, 1.0)
+		rescue_wounded_on_recall(side, a, a.oldPos, a.pos)
+		if a.returning and a.pos <= 0:
+			send_home(side, a, a.n - a.ids.size())
+			Game.msg("The survivors of the assault are back in their trench." if side == 0 else "The enemy survivors disappear back into their own line.")
+			end_assault(side, 6)
+		elif not a.returning and a.pos >= 1:
+			a.pos = 1.0
+			begin_trench_fight(side, a)
+
+
+# ---------- friendly orders (orders.js, scripted-campaign-and-saves.js) ----------
+
+## Why an assault cannot be ordered now, or "" when it can.
+func attack_blocker() -> String:
+	var men := Game.selected_men()
+	var fit := men.filter(func(s): return not s.wounded and s.role == "line" and Game.soldier_morale(s) >= 20)
+	if G.F + 1 > 5:
+		return "There is no enemy trench left to attack."
+	if men.is_empty() or fit.is_empty():
+		return "Select fit riflemen in the front line."
+	if men.any(func(s): return s.t != G.F or s.role != "line"):
+		return "Only riflemen in the front line can go over the top."
+	if G.attackPending or G.assault[0] != null or G.assault[1] != null:
+		return "An assault is already under way."
+	if G.sides[0].cool.attack > 0:
+		return "The company needs %d more seconds before another assault." % ceili(G.sides[0].cool.attack)
+	if G.trenches[G.F].consol < 100:
+		return "Consolidate the %s before attacking from it." % Game.tn(G.F)
+	return ""
+
+
+## Ports order('attack'): the whistle, a short wait at the parapet, then the wave goes over.
+func order_attack() -> bool:
+	var blocker := attack_blocker()
+	if blocker != "":
+		Game.toast(blocker)
+		return false
+	var fit := Game.selected_men().filter(func(s): return not s.wounded and s.role == "line" and Game.soldier_morale(s) >= 20)
+	var ids: Array = fit.map(func(s): return s.id)
+	var starts := {}
+	for s in fit:
+		starts[s.id] = Game.pos_of(s)
+		Game.clear_billet_movement(s)
+	Game.set_selection([])
+	G.attackStage = {"ids": ids.duplicate(), "starts": starts, "from": G.F, "age": 0.0, "dur": 1.8}
+	G.attackPending = true
+	G.timeSpeed = 1
+	Game.msg("Whistle sounded. The assault party forms along the forward parapet; the attack will go over when the runners return.")
+	Game.toast("Attack forming at the parapet")
+	Game.later(Game.rnd(8, 14) + (4.0 if G.F > 0 and isolated(G.F) else 0.0) * 2.0, "assault", {"ids": ids, "from": G.F, "to": G.F + 1})
+	return true
+
+
+## Ports the "assault" case of dispatchPending().
+func dispatch_assault(data: Dictionary) -> void:
+	G.attackPending = false
+	var ready: Array = data.ids.filter(func(id):
+		var s = Game.by_id(id)
+		return s != null and s.alive and not s.wounded and Game.soldier_morale(s) >= 20 and s.role in ["line", "assaultAssembly"] and s.t == data.from)
+	if G.F != data.from or G.assault[0] != null or G.assault[1] != null or ready.is_empty():
+		G.attackStage = null
+		Game.msg("The assault order arrives late; no assigned soldier remains ready. The attack is stood down.")
+		return
+	var stage = G.attackStage
+	G.attackStage = null
+	launch(0, ready, stage)
+
+
+func can_recall() -> bool:
+	var a = G.assault[0]
+	return a != null and not a.returning and a.pos < 0.84
+
+
+func order_recall() -> void:
+	if not can_recall():
+		return
+	G.assault[0].returning = true
+	Game.msg("Recall sounded. The wave turns back toward its own trench.")
+
+
+func isolated(t: int) -> bool:
+	for link in t:
+		if Game.link_state(link) == "cut":
+			return true
+	return false
+
+
+# ---------- grenades (grenades.js) ----------
+
+func grenade_fit(s: Variant) -> bool:
+	return s != null and s.alive and not s.wounded and s.role in ["assault", "line"] and s.grenades > 0 \
+		and G.seconds >= s.grenadeReady and Game.soldier_morale(s) >= 20
+
+
+func grenade_throw(s: Dictionary, x: float, y: float) -> bool:
+	var p := Game.pos_of(s)
+	if Vector2(x - p.x, y - p.y).length() > GRENADE_RANGE or not s.alive or s.wounded or s.grenades <= 0 or G.seconds < s.grenadeReady:
+		return false
+	s.grenades -= 1
+	s.grenadeReady = G.seconds + 5.0
+	s.grenadeThrowUntil = G.seconds + 0.32
+	var spread: float = 4.0 + s.fat / 25.0
+	G.grenadeShots.append({
+		"side": s.side, "throwerId": s.id, "ox": p.x, "oy": p.y,
+		"tx": x + Game.rnd(-spread, spread), "ty": clampf(y + Game.rnd(-spread, spread), 0, 520), "at": G.seconds,
+	})
+	return true
+
+
+func grenade_safe_target(side: int, x: float, y: float) -> bool:
+	for s in G.men:
+		if s.alive and not s.wounded and s.side == side and not (s.role in Config.OFF_MAP):
+			var p := Game.pos_of(s)
+			if Vector2(p.x - x, p.y - y).length() < 31.0:
+				return false
+	return true
+
+
+func grenade_auto_step() -> void:
+	if not G.assault.any(func(a): return a != null and not a.returning):
+		return
+	for side in 2:
+		if not G.grenadeNextAt[side]:
+			G.grenadeNextAt[side] = G.seconds + Game.rnd(1.5, 3)
+		if G.seconds < G.grenadeNextAt[side]:
+			continue
+		var choices := []
+		var attack = G.assault[side]
+		var defence = G.assault[1 - side]
+		# An assault party can bomb a suspected trench before its hidden defenders rise.
+		if attack != null and not attack.returning and not attack.engaged and attack.approachGrenades < 2:
+			for id in attack.ids:
+				var s = Game.by_id(id)
+				if not grenade_fit(s):
+					continue
+				var p := Game.pos_of(s)
+				var target := {"x": Game.trench_x_at(attack.to, p.y), "y": p.y}
+				var distance := Vector2(target.x - p.x, target.y - p.y).length()
+				if distance >= 50 and distance <= GRENADE_RANGE and grenade_safe_target(side, target.x, target.y):
+					choices.append({"s": s, "target": target, "attack": attack})
+		# Sentries throw at a visible approaching wave, not into their own trench melee.
+		if defence != null and not defence.returning:
+			for s in Game.in_t(defence.to, side):
+				if not grenade_fit(s) or s.role != "line":
+					continue
+				var p := Game.pos_of(s)
+				for id in defence.ids:
+					var target = Game.by_id(id)
+					if target == null or not target.alive or target.wounded or not Game.vision.can_see(s, target):
+						continue
+					var q := Game.pos_of(target)
+					var distance := Vector2(q.x - p.x, q.y - p.y).length()
+					if distance < 33 or distance > GRENADE_RANGE or smoked(p.x, p.y, q.x, q.y) or not grenade_safe_target(side, q.x, q.y):
+						continue
+					choices.append({"s": s, "target": q})
+					break
+		if not choices.is_empty():
+			var choice: Dictionary = Game.pick(choices)
+			if grenade_throw(choice.s, choice.target.x, choice.target.y):
+				if choice.has("attack"):
+					choice.attack.approachGrenades += 1
+				G.grenadeNextAt[side] = G.seconds + Game.rnd(8, 12)
+				continue
+		G.grenadeNextAt[side] = G.seconds + 1.5
+
+
+func grenade_blast(shot: Dictionary) -> void:
+	var x: float = shot.tx
+	var y: float = shot.ty
+	G.grenadeBursts.append({"x": x, "y": y, "at": G.seconds})
+	Game.grenade_burst.emit(x, y)
+	var inside := -1
+	for t in 6:
+		if absf(x - Game.trench_x_at(t, y)) < 23.0:
+			inside = t
+			break
+	for s in G.men.filter(func(s): return s.alive and not s.wounded and not (s.role in Config.OFF_MAP) and s.role != "hospital"):
+		var p := Game.pos_of(s)
+		var distance := Vector2(p.x - x, p.y - y).length()
+		if distance > GRENADE_BLAST:
+			continue
+		var shelter_line := -1
+		for t in 6:
+			if absf(p.x - Game.trench_x_at(t, p.y)) < 23.0:
+				shelter_line = t
+				break
+		var trench_cover := shelter_line >= 0 and inside != shelter_line
+		var chance := (0.58 - 0.38 * distance / GRENADE_BLAST) * (0.28 if trench_cover else 1.0)
+		s.shaken = maxf(s.shaken, 8.0 if distance < 12 else 4.0)
+		s.morale = clampf(Game.soldier_morale(s) - (2 if distance < 12 else 1), 0, 100)
+		if Game.rng.randf() < chance:
+			casualty(s, p.x, p.y, "in a grenade blast")
+	if inside >= 0:
+		var T: Dictionary = G.trenches[inside]
+		T.cond = maxf(0.0, T.cond - 2.5 * (1.0 - 0.12 * T.upgrade))
+		T.supp = maxf(T.supp, 1.5)
+	for t in 6:
+		if absf(x - wire_x(t)) < 17 and G.trenches[t].wire > 0:
+			var cut := cut_wire(t, y, 22)
+			if cut > 0 and Game.owner(t) == 0:
+				Game.msg("Grenade fragments tear the %s wire near the burst." % Game.tn(t))
+		for gun in guns(t):
+			var gp := gun_position(t, gun.index)
+			var d := Vector2(x - gp.x, y - gp.y).length()
+			if d > 19 or gun.mgDestroyed:
+				continue
+			gun.mgCondition = maxf(0.0, gun.mgCondition - (55.0 if d < 9 else 25.0))
+			gun.mgJam = maxf(gun.mgJam, G.seconds + 10.0)
+			if gun.mgCondition <= 0:
+				destroy_gun(t, gun.index, Game.owner(t) == 0 or (G.assault[0] != null and G.assault[0].engaged and G.assault[0].to == t), "a hand grenade")
+			elif Game.owner(t) == 0:
+				Game.msg("Grenade fragments jam gun %d in %s for a few seconds." % [gun.index + 1, Game.tn(t)])
+	if shot.side == 0:
+		Game.msg("The grenade bursts inside a friendly trench. Check your men and the parapet." if inside >= 0 and Game.owner(inside) == 0 else "The grenade bursts. Enemy losses, if any, remain unconfirmed.")
+	elif x < 650:
+		Game.msg("An enemy grenade bursts near your line.")
+
+
+func grenade_step(dt: float) -> void:
+	for shot in G.grenadeShots:
+		if not shot.get("exploded", false) and G.seconds - shot.at >= GRENADE_FUSE:
+			shot.exploded = true
+			grenade_blast(shot)
+	G.grenadeShots = G.grenadeShots.filter(func(shot): return not shot.get("exploded", false))
+	G.grenadeBursts = G.grenadeBursts.filter(func(b): return G.seconds - b.at < 1.85)
+	G.grenadeTransfer += dt
+	if G.grenadeTransfer >= GRENADE_TRANSFER:
+		G.grenadeTransfer -= GRENADE_TRANSFER
+		for entry in [[0, 1, 0], [5, 4, 4]]:
+			var side := 0 if entry[0] == 0 else 1
+			if Game.stock_line(entry[0], side) and Game.stock_line(entry[1], side) and Game.link_state(entry[2]) != "cut":
+				var n := mini(G.trenches[entry[0]].grenadeStock, 1 if Game.link_state(entry[2]) == "damaged" else 2)
+				G.trenches[entry[0]].grenadeStock -= n
+				G.trenches[entry[1]].grenadeStock += n
+	for s in G.men:
+		if not s.alive or s.wounded or s.role != "line" or not Game.stock_line(s.t, s.side) or s.grenades >= GRENADE_CARRY:
+			s.grenadeIssue = 0.0
+			continue
+		var T: Dictionary = G.trenches[s.t]
+		if T.grenadeStock <= 0:
+			s.grenadeIssue = 0.0
+			continue
+		s.grenadeIssue += dt
+		while s.grenadeIssue >= GRENADE_ISSUE and s.grenades < GRENADE_CARRY and T.grenadeStock > 0:
+			s.grenadeIssue -= GRENADE_ISSUE
+			s.grenades += 1
+			T.grenadeStock -= 1
+	grenade_auto_step()
+
+
+# ---------- enemy (enemy-actions.js) ----------
+
+func ai(step: float) -> void:
+	var A: Dictionary = G.ai
+	var level: Dictionary = Config.DIFFICULTY_LEVELS[G.difficulty]
+	var ft: int = G.F + 1
+	if G.F < 0 or ft > 5:
+		return
+	A.shuffle -= step
+	if A.shuffle <= 0:
+		A.shuffle = 45.0
+		for t in range(ft, 6):
+			var here := Game.in_t(t, 1)
+			if gun_crew(t, 0).is_empty() and here.size() > 1:
+				for c in here:
+					if c.role == "line":
+						c.role = "mg"
+						c.mgGun = 0
+						break
+		for t in range(ft, 5):
+			var here := Game.in_t(t, 1).filter(func(s): return s.role == "line").size()
+			var want: int = level.enemyFrontTarget if t == ft else 3
+			var back := Game.in_t(t + 1, 1).filter(func(s): return s.role == "line")
+			if here < want and back.size() > (0 if t + 1 == 5 else 1) and Game.link_state(t) != "cut" \
+					and not G.moves.any(func(m): return m.side == 1 and m.to == t):
+				Game.start_move(back.slice(0, mini(2, want - here)).map(func(s): return s.id), t + 1, t, 1)
+	A.reinf -= step
+	if A.reinf <= 0:
+		A.reinf = Game.rnd(600, 900)
+		var e: Dictionary = G.sides[1]
+		if e.reserve > 0 and G.men.filter(func(s): return s.alive and s.side == 1).size() < 18:
+			var n := mini(3, e.reserve)
+			e.reserve -= n
+			for i in n:
+				Game.mk(1, 5)
+	if G.assault[1] != null:
+		return
+	A.timer -= step * (level.enemyRate if A.phase == "wait" else 1.0)
+	var ready := Game.in_t(ft, 1).filter(func(s): return s.role == "line" and not s.wounded)
+	if A.phase == "wait" and G.fog > 0.5 and A.timer > 6 and A.timer < 720 * level.enemyRate and ready.size() >= 4 \
+			and G.assault[0] == null and not G.attackPending:
+		A.timer = 6.0
+	if A.phase == "wait" and A.timer <= 6:
+		if ready.size() < level.enemyMin or G.assault[0] != null or G.attackPending:
+			A.timer = 180.0
+			return
+		A.phase = "warned"
+		A.timer = 55.0 if G.trenches[G.F].op else 35.0
+		# The original fires a ranging shell at the front line here; artillery comes in phase 3.
+		Game.msg("Movement is seen behind the enemy parapet. An attack on the %s may be coming." % Game.tn(G.F))
+		Game.toast("Enemy preparing to attack")
+	elif A.phase == "warned" and A.timer <= 0:
+		if G.assault[0] != null or G.attackPending:
+			A.timer = 90.0
+			return
+		if ready.size() < level.enemyMin:
+			A.phase = "wait"
+			A.timer = 240.0
+			return
+		var n := maxi(level.enemyMin, ceili(ready.size() * level.enemyShare))
+		launch(1, ready.slice(0, n).map(func(s): return s.id))
+		Game.msg("The enemy is coming over! %d men leave their trench and cross toward the %s." % [n, Game.tn(G.F)])
+		Game.toast("Enemy assault")
+
+
+# ---------- simStep (simulation.js) ----------
+
+## Repairs a communication route by amount (mwRepairRoute).
+func repair_route(i: int, kind: String, amount: float) -> void:
+	var route: Dictionary = G.links[i].routes[kind]
+	route.hp = minf(100.0, route.hp + amount)
+	G.links[i].hp = maxf(G.links[i].routes.top.hp, G.links[i].routes.bottom.hp)
+
+
+func sim_step(step: float) -> void:
+	var p: Dictionary = G.sides[0]
+	var e: Dictionary = G.sides[1]
+	var F: int = G.F
+	for k in p.cool:
+		p.cool[k] = maxf(0.0, p.cool[k] - step)
+	for T in G.trenches:
+		T.supp = maxf(0.0, T.supp - step)
+		T.mgClock = maxf(0.0, T.mgClock - step)
+		T.cover = maxf(0.0, T.cover - step)
+	# Machine guns: defensive fire on a wave in the open, and covering fire from the attackers' own gun.
+	for side in 2:
+		var a = G.assault[side]
+		if a == null or a.ids.is_empty():
+			continue
+		var d: int = a.to
+		var T: Dictionary = G.trenches[d]
+		if gun_active(d) and T.mgClock <= 0 and a.pos > 0.08 and a.pos < 0.97:
+			var crew := gun_crew(d)
+			var defenders := Game.in_t(d, 1 - side).size()
+			var candidates: Array = a.ids.map(Game.by_id).filter(func(s): return s != null and s.alive and open_gun_target(s) and Game.vision.gun_can_see(d, 0, s))
+			if not candidates.is_empty():
+				var target: Dictionary = Game.pick(candidates)
+				var tp := Game.pos_of(target)
+				var veteran := 1.15 if crew.any(func(s): return s.xp == 2) else 1.0
+				T.mgAmmo = maxi(0, T.mgAmmo - 5)
+				Game.vision.gun_fired(d, 0)
+				T.mgClock = maxf(4.0, 18.0 / sqrt(maxi(1, defenders) * crew.size())) / veteran / gunner_readiness(d)
+				var muzzle := gun_muzzle(d)
+				_gun_bullet(1 - side, muzzle, Vector2(tp.x, tp.y), target.id, Game.rng.randf() < _gun_hit_chance(d, 0, muzzle, tp))
+		var O: Dictionary = G.trenches[a.from]
+		if not a.returning and gun_active(a.from) and O.cover <= 0:
+			O.cover = 12.0
+			O.mgAmmo = maxi(0, O.mgAmmo - 5)
+			Game.vision.gun_fired(a.from, 0)
+			T.supp = maxf(T.supp, 1.0)
+			_gun_bullet(side, gun_muzzle(a.from), Vector2(Config.XS[d], Game.rnd(120, 400)), 0, false)
+		if a.engaged:
+			trench_fight_step(side, a, step)
+	if G.result != "":
+		return
+	_rearm_step(step)
+	rifle_combat_step(step)
+	_supply_flow(step, p, e, F)
+	# Soldiers: shock and wounds lying out.
+	for s in G.men:
+		if not s.alive or s.side != 0:
+			continue
+		if s.role == "down" and s.get("rescuedBy") == null and s.get("injury") != null:
+			s.bleed += step
+			if s.bleed >= 420:
+				casualty(s, s.injury.x, s.injury.y, "by his wounds, lying out between the lines")
+				continue
+		if s.shaken > 0:
+			s.shaken = maxf(0.0, s.shaken - step * (0.2 if s.t < F else 0.08))
+	for s in G.men:
+		if not s.alive or s.side != 1 or s.wounded:
+			continue
+		var front: bool = s.t == G.F + 1 or s.role == "assault"
+		if s.role == "assault":
+			s.fat += 0.7 * step
+		elif front:
+			s.fat += 0.045 * step
+		else:
+			s.fat -= 0.035 * step
+		s.fat = clampf(s.fat, 0, 100)
+		s.morale = clampf(Game.soldier_morale(s) + (-0.003 if front else 0.004) * step, 0, 100)
+	# Consolidation of captured trenches.
+	for t in 6:
+		var T: Dictionary = G.trenches[t]
+		if T.consol >= 100:
+			continue
+		var o := Game.owner(t)
+		var n := Game.in_t(t, o).filter(func(s): return not s.wounded and s.role != "work").size()
+		var dig := mini(n, 6) * 0.08 * step
+		T.consol = minf(100.0, T.consol + dig)
+		var li := t - 1 if o == 0 else t
+		if li >= 0 and li < 5 and G.links[li].hp < 100:
+			for kind in ["top", "bottom"]:
+				repair_route(li, kind, dig)
+		if T.consol >= 100:
+			T.cond = maxf(T.cond, 55.0)
+			if o == 0:
+				Game.msg("The %s is consolidated: parapet reversed, route to the rear dug." % Game.tn(t))
+	# Enemy engineers work on their own.
+	for i in range(F + 1, 5):
+		for kind in ["top", "bottom"]:
+			repair_route(i, kind, 0.08 * step)
+	for t in range(F + 1, 6):
+		if G.trenches[t].supp <= 0:
+			G.trenches[t].cond = minf(100.0, G.trenches[t].cond + 0.03 * step)
+	if F < 5 and F >= 0 and G.trenches[F + 1].supp <= 0:
+		G.trenches[F + 1].wire = minf(100.0, G.trenches[F + 1].wire + 0.02 * step)
+		sync_wire(F + 1)
+	# Isolation and morale recovery.
+	if F > 0 and isolated(F):
+		G.iso += step
+		if not G.isoWarned:
+			G.isoWarned = true
+			Game.msg("Your %s is cut off from the rear. No ammunition or rations are getting through." % Game.tn(F))
+		if G.iso >= 180:
+			G.iso = 0.0
+			p.morale = clampf(p.morale - moral_loss(1), 0, 100)
+	else:
+		G.isoWarned = false
+	G.regen += step
+	if G.regen >= 180:
+		G.regen = 0.0
+		if p.rations > 0 and p.morale < 75 and G.assault[1] == null:
+			p.morale += 1
+		if e.morale < 75:
+			e.morale += 1
+	ai(step)
+	Game.purge_dead()
+	if G.result != "" or G.assault.any(func(a): return a != null and a.engaged):
+		return
+	if p.morale <= 0:
+		Game.finish("Morale collapses. Your company will not hold the line any longer.", false)
+	elif not G.men.any(func(s): return s.alive and s.side == 0 and not s.wounded) and p.reserve < 6:
+		Game.finish("There is no one left fit to hold the line.", false)
+
+
+## Riflemen at a rear stock refill their pouches, one round every 2 s (supplyReadinessStep).
+func _rearm_step(step: float) -> void:
+	for x in G.men:
+		if not x.alive:
+			continue
+		if not Game.stock_line(x.t, x.side) or x.wounded or x.role != "line" or x.rounds >= 10 \
+				or G.assault.any(func(a): return a != null and a.engaged and a.to == x.t):
+			x.reloadProgress = 0.0
+			continue
+		var T: Dictionary = G.trenches[x.t]
+		if T.rifleStock <= 0:
+			x.reloadProgress = 0.0
+			continue
+		x.reloadProgress += step
+		while x.reloadProgress >= 2 and x.rounds < 10 and T.rifleStock > 0:
+			x.reloadProgress -= 2
+			x.rounds += 1
+			T.rifleStock -= 1
+
+
+## Ammunition is carried forward one trench at a time, every 18 s.
+func _supply_flow(step: float, p: Dictionary, e: Dictionary, F: int) -> void:
+	G.flow += step
+	if G.flow < 18:
+		return
+	G.flow = 0.0
+	G.flowN += 1
+	var T: Array = G.trenches
+	if Game.stock_line(1) and Game.link_state(0) != "cut" and T[0].rifleStock > 0 and T[1].rifleStock < 100 \
+			and (Game.link_state(0) == "ok" or G.flowN % 2 == 0):
+		var n := mini(5, mini(T[0].rifleStock, 100 - T[1].rifleStock))
+		T[0].rifleStock -= n
+		T[1].rifleStock += n
+	if Game.stock_line(5, 1):
+		T[5].rifleStock = mini(100, T[5].rifleStock + 5)
+	if Game.stock_line(4, 1) and Game.link_state(4) != "cut" and T[5].rifleStock > 0 and T[4].rifleStock < 100:
+		var n := mini(5, mini(T[5].rifleStock, 100 - T[4].rifleStock))
+		T[5].rifleStock -= n
+		T[4].rifleStock += n
+	if F >= 0:
+		if T[0].mgAmmo < 120 and p.mgReserve > 0:
+			var n := mini(10, mini(120 - T[0].mgAmmo, p.mgReserve))
+			T[0].mgAmmo += n
+			p.mgReserve -= n
+		for t in range(F, 0, -1):
+			var st := Game.link_state(t - 1)
+			if st != "cut" and T[t].mgAmmo <= 115 and T[t - 1].mgAmmo >= 5 and (st == "ok" or G.flowN % 2 == 0):
+				T[t - 1].mgAmmo -= 5
+				T[t].mgAmmo += 5
+	if F < 5:
+		if T[5].mgAmmo < 120 and e.mgReserve > 0:
+			var n := mini(10, mini(120 - T[5].mgAmmo, e.mgReserve))
+			T[5].mgAmmo += n
+			e.mgReserve -= n
+		for t in range(F + 1, 5):
+			var st := Game.link_state(t)
+			if st != "cut" and T[t].mgAmmo <= 115 and T[t + 1].mgAmmo >= 5 and (st == "ok" or G.flowN % 2 == 0):
+				T[t + 1].mgAmmo -= 5
+				T[t].mgAmmo += 5
