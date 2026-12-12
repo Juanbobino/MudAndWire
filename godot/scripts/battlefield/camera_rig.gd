@@ -1,0 +1,101 @@
+class_name CameraRig
+extends Node3D
+## Orthographic battlefield camera with the original's two views:
+## "top" looks straight down (2D); "angled" uses the 2.5D view's
+## 10° turn and 52° elevation. Wheel zooms; middle-drag or right-drag pans.
+
+const YAW := deg_to_rad(-10.0)
+const ELEVATION := deg_to_rad(52.0)
+const DISTANCE := 80.0
+## Map area that should fill the screen, in map units.
+const FIELD := Rect2(-150, 0, 1150, 520)
+const ZOOM_MIN := 0.35
+const ZOOM_MAX := 1.4
+
+var camera: Camera3D
+var view := "top"
+var zoom := 1.0
+var focus := Vector3.ZERO
+var _panning := false
+
+
+func _ready() -> void:
+	camera = Camera3D.new()
+	camera.projection = Camera3D.PROJECTION_ORTHOGONAL
+	camera.near = 0.1
+	camera.far = 400.0
+	add_child(camera)
+	reset_focus()
+	get_viewport().size_changed.connect(_apply)
+
+
+func reset_focus() -> void:
+	var c := FIELD.get_center()
+	focus = TrenchTerrain.world(c.x, c.y)
+	zoom = 1.0
+	_apply()
+
+
+func set_view(mode: String) -> void:
+	view = mode
+	_apply()
+
+
+## Ortho size that fits the field to the window, scaled by zoom.
+func _fit_size() -> float:
+	var vp := get_viewport().get_visible_rect().size
+	var aspect := vp.x / maxf(vp.y, 1.0)
+	var w := FIELD.size.x * TrenchTerrain.S
+	var h := FIELD.size.y * TrenchTerrain.S
+	if view == "angled":
+		h *= sin(ELEVATION)
+	return maxf(h, w / aspect) * 1.04
+
+
+func _apply() -> void:
+	if camera == null:
+		return
+	camera.size = _fit_size() * zoom
+	var basis := Basis()
+	if view == "angled":
+		basis = Basis(Vector3.UP, YAW) * Basis(Vector3.RIGHT, -ELEVATION)
+	else:
+		basis = Basis(Vector3.RIGHT, -PI / 2.0)
+	camera.global_transform = Transform3D(basis, focus + basis.z * DISTANCE)
+
+
+func _unhandled_input(event: InputEvent) -> void:
+	if event is InputEventMouseButton:
+		if event.button_index == MOUSE_BUTTON_WHEEL_UP and event.pressed:
+			zoom = clampf(zoom * 0.9, ZOOM_MIN, ZOOM_MAX)
+			_apply()
+		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN and event.pressed:
+			zoom = clampf(zoom / 0.9, ZOOM_MIN, ZOOM_MAX)
+			_apply()
+		elif event.button_index == MOUSE_BUTTON_MIDDLE:
+			_panning = event.pressed
+	elif event is InputEventMouseMotion and _panning:
+		var vp := get_viewport().get_visible_rect().size
+		var per_pixel := camera.size / vp.y
+		var right := camera.global_transform.basis.x
+		var forward := Vector3(camera.global_transform.basis.y.x, 0.0, camera.global_transform.basis.y.z).normalized()
+		if view == "top":
+			forward = Vector3(0, 0, -1)
+		var stretch := 1.0 / sin(ELEVATION) if view == "angled" else 1.0
+		focus -= right * event.relative.x * per_pixel
+		focus += forward * event.relative.y * per_pixel * stretch
+		_apply()
+
+
+## Where a screen point meets the ground plane (y = 0), in map coordinates.
+func screen_to_map(screen: Vector2) -> Vector2:
+	var origin := camera.project_ray_origin(screen)
+	var dir := camera.project_ray_normal(screen)
+	if absf(dir.y) < 0.0001:
+		return TrenchTerrain.map_point(origin)
+	var t := -origin.y / dir.y
+	return TrenchTerrain.map_point(origin + dir * t)
+
+
+func map_to_screen(p: Vector2, height := 0.0) -> Vector2:
+	return camera.unproject_position(TrenchTerrain.world(p.x, p.y, height))

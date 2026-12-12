@@ -46,6 +46,7 @@ MudAndWire/
 ├── tools/
 │   ├── build.mjs       # Bundles src/ into index.html
 │   └── verify*.mjs     # Browser checks (need Playwright)
+├── godot/              # Godot 4 / GDScript port, in progress (see godot/README.md)
 └── docs/
     ├── ARCHITECTURE.md # How the source and build fit together
     └── GDD.md          # Game design document
@@ -89,6 +90,10 @@ npm run verify
 ```
 
 `npm run verify:vision` and `npm run verify:camera` cover soldier sight and the 2.5D camera. If Chrome is not at its default macOS location, set `MW_CHROME` to the browser executable. Screenshots are saved to `.build/`.
+
+## Godot port
+
+A port to Godot 4 and GDScript is under way in [`godot/`](godot/README.md). It reuses the game's art and rules and renders the battlefield as real 3D trenches. The browser game above remains the complete version until the port catches up; see the port's README for what works so far and how to run it.
 
 ## Publishing with GitHub Pages
 

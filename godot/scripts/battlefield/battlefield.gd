@@ -1,0 +1,266 @@
+class_name Battlefield
+extends Node3D
+## The battlefield scene: terrain, lighting, soldiers, flags and camera, plus
+## mouse selection and orders. Game rules live in the Game autoload.
+
+signal view_changed(view: String)
+
+const S := TrenchTerrain.S
+## Screen radius (pixels at default zoom) within which a click picks a soldier.
+const PICK_RADIUS := 20.0
+const DRAG_THRESHOLD := 6.0
+
+var rig: CameraRig
+var terrain: MeshInstance3D
+var sun: DirectionalLight3D
+var environment: WorldEnvironment
+var soldiers: Dictionary = {}
+var flags: Array[TrenchFlag] = []
+var selection_box: ColorRect
+
+var _fire_trenches: Array[PackedVector2Array] = []
+var _dug_links: Array = []
+var _drag_start := Vector2.ZERO
+var _dragging := false
+var _pressed := false
+var _soldier_layer: Node3D
+
+
+func _ready() -> void:
+	rig = CameraRig.new()
+	add_child(rig)
+	sun = DirectionalLight3D.new()
+	sun.shadow_enabled = true
+	sun.directional_shadow_max_distance = 120.0
+	sun.rotation = Vector3(deg_to_rad(-48.0), deg_to_rad(-35.0), 0.0)
+	add_child(sun)
+	environment = WorldEnvironment.new()
+	var env := Environment.new()
+	env.background_mode = Environment.BG_COLOR
+	env.background_color = Color("#171914")
+	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
+	env.ambient_light_color = Color("#8a7d68")
+	env.ambient_light_energy = 0.55
+	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	environment.environment = env
+	add_child(environment)
+	terrain = MeshInstance3D.new()
+	add_child(terrain)
+	_soldier_layer = Node3D.new()
+	add_child(_soldier_layer)
+	for t in Config.XS.size():
+		var flag := TrenchFlag.new(t)
+		flags.append(flag)
+		flag.visible = false
+		add_child(flag)
+	var overlay := CanvasLayer.new()
+	overlay.layer = 0
+	add_child(overlay)
+	selection_box = ColorRect.new()
+	selection_box.color = Color(0.945, 0.843, 0.478, 0.12)
+	selection_box.visible = false
+	selection_box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	overlay.add_child(selection_box)
+	var border := ReferenceRect.new()
+	border.border_color = Color("#f1d77a")
+	border.editor_only = false
+	border.set_anchors_preset(Control.PRESET_FULL_RECT)
+	border.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	selection_box.add_child(border)
+	Game.game_started.connect(rebuild)
+	Game.selection_changed.connect(_refresh_selection)
+
+
+## Rebuilds the terrain and soldiers for a new battle.
+func rebuild() -> void:
+	_fire_trenches = Game.trench_points
+	_dug_links = [0, 1, 2, 3]
+	if Game.G.links[2].dug:
+		_dug_links.append("sap")
+	terrain.mesh = TrenchTerrain.build(_fire_trenches, _dug_links)
+	for child in _soldier_layer.get_children():
+		child.queue_free()
+	soldiers.clear()
+	rig.reset_focus()
+	_apply_view()
+
+
+func set_view(mode: String) -> void:
+	rig.set_view(mode)
+	_apply_view()
+	view_changed.emit(mode)
+
+
+func _apply_view() -> void:
+	# In the top-down view, poles and flags lie flat toward the top of the screen,
+	# as in the original 2D map; in 2.5D they stand up.
+	for t in flags.size():
+		var base := Vector2(Game.trench_x_at(t, 60.0) - 9.0, 60.0)
+		var top := rig.view == "top"
+		flags[t].position = TrenchTerrain.world(base.x, base.y, 0.6 if top else _ground(base))
+		flags[t].rotation.x = -PI / 2.0 if top else 0.0
+		flags[t].visible = true
+
+
+func _ground(p: Vector2) -> float:
+	return TrenchTerrain.height_at(p, _fire_trenches, _dug_links)
+
+
+func _process(delta: float) -> void:
+	if Game.G.is_empty():
+		return
+	var light := _light_colour()
+	var alive := {}
+	for s in Game.G.men:
+		if not s.alive or s.role == "reserve" or s.t < 0:
+			continue
+		alive[s.id] = true
+		var view: SoldierView = soldiers.get(s.id)
+		if view == null:
+			view = SoldierView.new(s.id)
+			soldiers[s.id] = view
+			_soldier_layer.add_child(view)
+			view.set_selected(s.id in Game.G.selection)
+		var pose := Game.pos_of(s)
+		var feet := Vector2(pose.x, pose.y + Config.FEET_OFFSET)
+		# Top-down: figures sit above the ground so trench walls never cut them.
+		var h := 0.6 if rig.view == "top" else _ground(feet)
+		view.position = TrenchTerrain.world(feet.x, feet.y, h)
+		# The ring circles the body: in the top-down view the figure extends up the screen.
+		view.ring.position.z = -Config.FEET_OFFSET * S if rig.view == "top" else 0.0
+		view.refresh(s, pose, delta * (Game.G.timeSpeed if Game.G.running else 0), light)
+	for id in soldiers.keys():
+		if not alive.has(id):
+			soldiers[id].queue_free()
+			soldiers.erase(id)
+	for t in flags.size():
+		flags[t].configure(Game.owner(t) == 0, Game.G.wind)
+	_update_daylight()
+
+
+func _light_colour() -> Color:
+	var day := Game.daylight()
+	return Color(0.42, 0.44, 0.55).lerp(Color.WHITE, smoothstep(0.15, 0.6, day))
+
+
+func _update_daylight() -> void:
+	var day := Game.daylight()
+	sun.light_energy = lerpf(0.08, 1.1, smoothstep(0.1, 0.55, day))
+	sun.light_color = Color("#9fb0d6").lerp(Color("#ffe7c4"), smoothstep(0.1, 0.5, day))
+	environment.environment.ambient_light_energy = lerpf(0.25, 0.6, day)
+
+
+func _refresh_selection() -> void:
+	for id in soldiers:
+		soldiers[id].set_selected(id in Game.G.selection)
+
+
+# ---------- input ----------
+
+func _unhandled_input(event: InputEvent) -> void:
+	if Game.G.is_empty() or not Game.G.started:
+		return
+	if event is InputEventMouseButton:
+		if event.button_index == MOUSE_BUTTON_LEFT:
+			if event.pressed:
+				_pressed = true
+				_dragging = false
+				_drag_start = event.position
+			elif _pressed:
+				_pressed = false
+				if _dragging:
+					_finish_drag(event.position, event.shift_pressed)
+				else:
+					_click(event.position, event.shift_pressed)
+				_dragging = false
+				selection_box.visible = false
+		elif event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
+			_order_at(event.position)
+	elif event is InputEventMouseMotion and _pressed:
+		if not _dragging and event.position.distance_to(_drag_start) > DRAG_THRESHOLD:
+			_dragging = true
+		if _dragging:
+			var rect := Rect2(_drag_start, event.position - _drag_start).abs()
+			selection_box.position = rect.position
+			selection_box.size = rect.size
+			selection_box.visible = true
+
+
+## Screen position of a soldier's body (half his height above the feet).
+func _soldier_screen(view: SoldierView) -> Vector2:
+	var up := rig.camera.global_transform.basis.y if rig.view == "top" else Vector3.UP
+	return rig.camera.unproject_position(view.global_position + up * 17.0 * S)
+
+
+func _pick_radius() -> float:
+	return PICK_RADIUS / rig.zoom
+
+
+func _click(at: Vector2, additive: bool) -> void:
+	var best_id := 0
+	var best := _pick_radius()
+	for id in soldiers:
+		var s = Game.by_id(id)
+		if s == null or s.side != 0:
+			continue
+		var d := _soldier_screen(soldiers[id]).distance_to(at)
+		if d < best:
+			best = d
+			best_id = id
+	if best_id:
+		var ids: Array = Game.G.selection.duplicate()
+		if additive:
+			if best_id in ids:
+				ids.erase(best_id)
+			else:
+				ids.append(best_id)
+		else:
+			ids = [best_id]
+		Game.set_selection(ids)
+		return
+	var flag := _flag_at(at)
+	if flag and flag.own:
+		Game.select_trench(flag.trench)
+		return
+	if not additive:
+		Game.set_selection([])
+
+
+func _flag_at(at: Vector2) -> TrenchFlag:
+	for flag in flags:
+		var top := flag.global_position + flag.global_transform.basis.y * TrenchFlag.POLE_HEIGHT * 0.8
+		var cloth := rig.camera.unproject_position(top + flag.global_transform.basis.x * 0.6 * (1.0 if Game.G.wind >= 0 else -1.0))
+		var base := rig.camera.unproject_position(flag.global_position)
+		if at.distance_to(cloth) < _pick_radius() * 1.4 or at.distance_to(base) < _pick_radius():
+			return flag
+	return null
+
+
+func _finish_drag(at: Vector2, additive: bool) -> void:
+	var rect := Rect2(_drag_start, at - _drag_start).abs()
+	var ids: Array = Game.G.selection.duplicate() if additive else []
+	for id in soldiers:
+		var s = Game.by_id(id)
+		if s and s.side == 0 and rect.has_point(_soldier_screen(soldiers[id])) and not (id in ids):
+			ids.append(id)
+	Game.set_selection(ids)
+
+
+## Right-click a neighbouring friendly line to send the selection there.
+func _order_at(at: Vector2) -> void:
+	if Game.G.selection.is_empty():
+		return
+	var p := rig.screen_to_map(at)
+	var nearest := -1
+	var best := 60.0
+	for t in Config.XS.size():
+		var d := absf(p.x - Game.trench_x_at(t, p.y))
+		if d < best:
+			best = d
+			nearest = t
+	if nearest < 0:
+		return
+	if nearest in Game.move_destinations():
+		Game.order_move(nearest)
+	else:
+		Game.toast("Choose an adjacent friendly line that the selected men can reach.")
