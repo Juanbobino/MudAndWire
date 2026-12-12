@@ -6,6 +6,8 @@ extends Node3D
 signal view_changed(view: String)
 ## The player clicked the field guns in the rear.
 signal guns_clicked
+## The officers' tent or the aid post was clicked: the page to open.
+signal command_clicked(page: String)
 ## Aiming the field gun started ("he", "smoke", "gas") or ended ("").
 signal aim_changed(kind: String)
 
@@ -19,6 +21,8 @@ var terrain: MeshInstance3D
 var sun: DirectionalLight3D
 var environment: WorldEnvironment
 var soldiers: Dictionary = {}
+## Men of the supply and replacement parties on the rear route, by key.
+var porters: Dictionary = {}
 var flags: Array[TrenchFlag] = []
 var selection_box: ColorRect
 var effects: CombatEffects
@@ -143,7 +147,10 @@ func _process(delta: float) -> void:
 	var light := _light_colour()
 	var alive := {}
 	for s in Game.G.men:
-		if not s.alive or s.role == "reserve" or s.t < 0:
+		if not s.alive or s.role == "reserve":
+			continue
+		var duty: Dictionary = Game.duties.pos_override(s) if s.role in Game.DUTY_ROLES else {}
+		if s.t < 0 and duty.is_empty():
 			continue
 		alive[s.id] = true
 		var view: SoldierView = soldiers.get(s.id)
@@ -153,10 +160,10 @@ func _process(delta: float) -> void:
 			_soldier_layer.add_child(view)
 			view.set_selected(s.id in Game.G.selection)
 		# Enemy soldiers show only while one of our men can see them (soldier-vision.js).
-		view.visible = s.side == 0 or Game.vision.target_detected(0, s)
+		view.visible = (s.side == 0 or Game.vision.target_detected(0, s)) and not duty.get("hidden", false)
 		if not view.visible:
 			continue
-		var pose := Game.pos_of(s)
+		var pose: Dictionary = duty if not duty.is_empty() else Game.pos_of(s)
 		var feet := Vector2(pose.x, pose.y + Config.FEET_OFFSET)
 		# Top-down: figures sit above the ground so trench walls never cut them.
 		var h := 0.6 if rig.view == "top" else _ground(feet)
@@ -168,11 +175,33 @@ func _process(delta: float) -> void:
 		if not alive.has(id):
 			soldiers[id].queue_free()
 			soldiers.erase(id)
+	_update_porters(delta, light)
 	for t in flags.size():
 		flags[t].configure(Game.owner(t) == 0, Game.G.wind)
 	rear.refresh(rig.view == "top")
 	_update_rings()
 	_update_daylight()
+
+
+## The supply and replacement parties walking up the rear route.
+func _update_porters(delta: float, light: Color) -> void:
+	var seen := {}
+	var figure := {"side": 0, "role": "supply", "wounded": false}
+	for p in Game.command.porters():
+		seen[p.key] = true
+		var view: SoldierView = porters.get(p.key)
+		if view == null:
+			view = SoldierView.new(0)
+			porters[p.key] = view
+			_soldier_layer.add_child(view)
+		var feet := Vector2(p.x, p.y + Config.FEET_OFFSET)
+		view.position = TrenchTerrain.world(feet.x, feet.y, 0.6 if rig.view == "top" else _ground(feet))
+		view.ring.position.z = -Config.FEET_OFFSET * S if rig.view == "top" else 0.0
+		view.refresh(figure, {"walk": p.walk, "flip": false}, delta * (Game.G.timeSpeed if Game.G.running else 0), light)
+	for key in porters.keys():
+		if not seen.has(key):
+			porters[key].queue_free()
+			porters.erase(key)
 
 
 ## A flat ring on the ground, scaled to a radius in map units.
@@ -325,6 +354,10 @@ func _click(at: Vector2, additive: bool) -> void:
 	if at.distance_to(guns) < 60.0 / rig.zoom:
 		guns_clicked.emit()
 		return
+	for place in [[RearArea.OFFICERS, "stores"], [RearArea.HOSPITAL, "company"]]:
+		if at.distance_to(rig.map_to_screen(place[0], 0.6 if rig.view == "top" else 0.5)) < 60.0 / rig.zoom:
+			command_clicked.emit(place[1])
+			return
 	var flag := _flag_at(at)
 	if flag and flag.own:
 		Game.select_trench(flag.trench)

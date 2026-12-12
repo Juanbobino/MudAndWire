@@ -1,0 +1,826 @@
+class_name Command
+extends RefCounted
+## The officers' tent: rations and hunger, the campaign calendar and its
+## deliveries, support talks with battalion, the company's deployment posture
+## and surplus men.
+## Ports supplies-and-calendar.js, support-negotiations.js, deployment.js, the
+## surplus offer of rotations-and-surplus.js, receiveReinforcements() of
+## movement-and-work.js and the ration helpers of configuration.js and
+## journal-guides.js.
+
+## MW_SUPPORT.
+const SUPPORT := {
+	"initialTrust": 55.0, "maxRations": 30, "maxSoldiers": 12,
+	"supplyCooldown": 600.0, "reinforceCooldown": 900.0,
+	"captureTrust": 6.0, "lostTrust": -6.0, "repulseTrust": 3.0, "deathTrust": -1.0,
+}
+## DEPLOYMENT_POSTURES: shares for the front, support and reserve lines.
+const POSTURES := {
+	"protect": {"title": "Protect the front", "percent": [50.0, 30.0, 20.0],
+		"trade": "50% front · 30% support · 20% reserves. Stronger forward garrisons, fewer rear reserves."},
+	"balanced": {"title": "Balanced defence", "percent": [40.0, 35.0, 25.0],
+		"trade": "40% front · 35% support · 25% reserves. A practical spread across the company."},
+	"reserves": {"title": "Hold reserves", "percent": [25.0, 30.0, 45.0],
+		"trade": "25% front · 30% support · 45% reserves. More depth behind a thinner front."},
+}
+const POSTURE_ORDER: Array[String] = ["protect", "balanced", "reserves"]
+## The standard stores wagon.
+const STORES := {"ammo": 6, "rifleRounds": 120, "mgReserve": 120, "grenades": 12, "maskFilters": 25}
+const MONTHS: Array[String] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+const DAYS: Array[String] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
+const MONTH_LENGTHS: Array[int] = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+const HOSPITAL := Vector2(-82, 425)
+
+var G: Dictionary:
+	get:
+		return Game.G
+
+
+func init_state() -> void:
+	G.calendarEvents = []
+	G.supplyRuns = []
+	G.hunger = 0.0
+	G.foodStage = 0
+	G.hungerMorale = 0.0
+	G.lowFoodWarned = false
+	G.deploymentAuto = false
+	G.deploymentStrategy = "balanced"
+	G.deploymentMessage = ""
+	G.deliverySerial = 0
+	G.sides[0].cool.supply = 0.0
+	G.sides[0].cool.reinforce = 0.0
+	G.commandSupport = {
+		"trust": SUPPORT.initialTrust, "changes": [], "serial": 0, "meeting": null,
+		"results": {"captures": 0, "repulses": 0, "deaths": 0, "lost": 0},
+	}
+	plan_calendar_events()
+
+
+func difficulty() -> Dictionary:
+	return Config.DIFFICULTY_LEVELS[G.difficulty]
+
+
+# ---------- the calendar (aiming-and-tour-end.js campaignDate) ----------
+
+## Day 1 of the campaign is Thursday 1 June 1916. 0 = Sunday.
+static func weekday(day: int) -> int:
+	return (4 + day - 1) % 7
+
+
+## "Saturday 3 Jun" for a campaign day.
+static func date_text(day: int) -> String:
+	var month := 5
+	var date := day
+	while date > MONTH_LENGTHS[month]:
+		date -= MONTH_LENGTHS[month]
+		month = (month + 1) % 12
+	return "%s %d %s" % [DAYS[weekday(day)], date, MONTHS[month]]
+
+
+## Ports planCalendarEvents(): three replacements arrive every Tuesday.
+func plan_calendar_events() -> void:
+	var to_tuesday := (2 - weekday(G.dayCount) + 7) % 7
+	if to_tuesday == 0:
+		to_tuesday = 7
+	var day: int = G.dayCount + to_tuesday
+	if not G.calendarEvents.any(func(e): return e.day == day and e.type == "arrival"):
+		G.calendarEvents.append({"day": day, "type": "arrival", "count": 3, "status": "expected"})
+	G.calendarEvents.sort_custom(func(a, b): return a.day < b.day)
+
+
+func delivery_label(e: Dictionary) -> String:
+	return "Supply wagon" if e.type == "ammunition" else "Reinforcements"
+
+
+## Ports supplyContents().
+func supply_contents(e: Dictionary) -> String:
+	var parts := ["%.1f rations" % e.get("rations", 0.0)]
+	if e.get("ammo", 0):
+		parts.append("%d work munitions" % e.ammo)
+	if e.get("rifleRounds", 0):
+		parts.append("%d rifle rounds" % e.rifleRounds)
+	if e.get("mgReserve", 0):
+		parts.append("%d MG rounds" % e.mgReserve)
+	if e.get("grenades", 0):
+		parts.append("%d hand grenades" % e.grenades)
+	if e.get("maskFilters", 0):
+		parts.append("%d mask filters" % e.maskFilters)
+	return " · ".join(parts)
+
+
+## Ports reviewDeliverySchedules() and difficultyInspectRations(): wagons may be
+## delayed by the road or arrive short; battalion may rush men to a threatened sector.
+func review_delivery_schedules(day: int) -> void:
+	var config := difficulty()
+	for e in G.calendarEvents:
+		if e.status != "expected" or not (e.type in ["arrival", "reinforcements", "ammunition"]):
+			continue
+		var flooded: bool = G.trenches[0].water >= 65
+		if e.type == "ammunition" and e.day == day and not e.get("inspected", false) and config.rationShortfallChance > 0:
+			e.inspected = true
+			if Game.rng.randf() < config.rationShortfallChance:
+				var before: float = e.get("rations", 0.0)
+				e.rations = roundf(before * config.rationShortfallShare * 10.0) / 10.0
+				var reason: String = Game.pick(["water-damaged ration sacks", "spoiled tins found at the road depot", "a short allocation from battalion stores"])
+				e.reason = reason
+				Game.msg("Command-tent update: %s. The wagon now carries %.1f rations (%.1f lost from its allocation)." % [reason, e.rations, before - e.rations])
+		var chance := 0.38 if flooded else 0.2
+		if e.type == "ammunition":
+			chance = minf(0.95, chance * config.rationDelayScale)
+		if e.day == day and not e.get("disrupted", false) and Game.rng.randf() < chance:
+			var delay := 1 + Game.rng.randi_range(0, 1)
+			e.day += delay
+			e.disrupted = true
+			e.reason = "flooding near the supply trench" if flooded else Game.pick(["a damaged supply road", "enemy shellfire along the route", "a break in communications"])
+			Game.msg("Command-tent update: %s delayed by %s. Revised expected arrival: %s." % [delivery_label(e), e.reason, date_text(e.day)])
+		elif e.type == "reinforcements" and e.day > day + 1 and not e.get("advanced", false) \
+				and (G.assault[1] != null or (G.F >= 3 and _alive(1) > _alive(0))) and Game.rng.randf() < 0.25:
+			e.day = maxi(day + 1, e.day - 1)
+			e.count += 2
+			e.advanced = true
+			e.reason = "High Command diverted a reserve platoon to the threatened sector"
+			Game.msg("Command-tent update: %s. Reinforcements increased to %d; expected %s." % [e.reason, e.count, date_text(e.day)])
+
+
+func _alive(side: int) -> int:
+	return G.men.filter(func(s): return s.alive and s.side == side).size()
+
+
+## Ports processCalendarEvents(): today's deliveries set off up the rear route.
+func process_calendar_events(day: int) -> void:
+	for e in G.calendarEvents:
+		if e.day != day or e.status != "expected":
+			continue
+		G.deliverySerial += 1
+		e.deliveryId = G.deliverySerial
+		e.status = "inTransit"
+		var side := "top" if e.day % 2 else "bottom"
+		if e.type in ["arrival", "reinforcements"]:
+			G.supplyRuns.append({"kind": "men", "count": e.count, "deliveryId": e.deliveryId,
+				"progress": 0.0, "duration": 32.0, "path": delivery_path(side)})
+			Game.msg("Battalion dispatch is due at dawn: %d replacement soldiers have entered the rear route. They join when the party reaches the trenches." % e.count)
+		elif e.type == "ammunition":
+			G.supplyRuns.append({"kind": "stores", "deliveryId": e.deliveryId,
+				"stores": {"rations": e.get("rations", 0.0), "ammo": e.get("ammo", 0), "rifleRounds": e.get("rifleRounds", 0),
+					"mgReserve": e.get("mgReserve", 0), "grenades": e.get("grenades", 0), "maskFilters": e.get("maskFilters", 0)},
+				"progress": 0.0, "duration": 36.0, "path": delivery_path(side)})
+			Game.msg("High Command supply wagon is due at dawn with %s. The stores party is carrying it through the rear communication trench." % supply_contents(e))
+
+
+## Ports supplyDeliveryPath(): from the hospital road up a rear trench into the reserve line.
+func delivery_path(side: String) -> Array:
+	var y := 80.0 if side == "top" else 470.0
+	var pts: Array = [HOSPITAL, Vector2(-105, 425)]
+	if side == "top":
+		pts += [Vector2(-105, 95), Vector2(-82, 80), Vector2(-60, 80), Vector2(-36, 90), Vector2(0, 90), Vector2(22, 80)]
+	else:
+		pts += [Vector2(-105, 455), Vector2(-82, 470), Vector2(-60, 470), Vector2(-36, 480), Vector2(0, 480), Vector2(22, 470)]
+	pts += Game.trench_route_points(0, y, 258.0)
+	return pts
+
+
+## Ports advanceSupplyRuns().
+func advance_supply_runs(dt: float) -> void:
+	for r in G.supplyRuns:
+		r.progress = minf(1.0, r.progress + dt / r.duration)
+		if r.progress < 1:
+			continue
+		var e = null
+		for x in G.calendarEvents:
+			if x.get("deliveryId", -1) == r.deliveryId:
+				e = x
+		if e != null:
+			e.status = "arrived"
+		if r.kind == "men":
+			var received := receive_reinforcements(r.count)
+			Game.msg("Battalion dispatch reaches the trenches: %d replacements report. %d fit into open billets; %d await your decision." % [r.count, received.placed, received.held])
+		else:
+			var v: Dictionary = r.stores
+			var s: Dictionary = G.sides[0]
+			ration_change(v.rations)
+			s.ammo += v.ammo
+			G.trenches[0].rifleStock += v.rifleRounds
+			G.trenches[0].grenadeStock += v.grenades
+			s.mgReserve += v.mgReserve
+			s.gasMasks = minf(100.0, s.gasMasks + v.maskFilters)
+			Game.msg("The supply party reaches the rear line. Received: %s." % supply_contents(v))
+	G.supplyRuns = G.supplyRuns.filter(func(r): return r.progress < 1)
+
+
+## Ports receiveReinforcements(): new men take open billets; the rest wait.
+func receive_reinforcements(count: int) -> Dictionary:
+	Game.settle_friendly_billets()
+	var placed := 0
+	var held: Array = []
+	for i in count:
+		var s := Game.mk(0, -1, "reserve")
+		s.nextRestAt = G.seconds + 60.0
+		if Game.place_in_friendly_trench(s, 0):
+			placed += 1
+		else:
+			held.append(s.id)
+	queue_surplus(held)
+	return {"placed": placed, "held": held.size()}
+
+
+## The men walking up the rear route, for the battlefield: key, x, y, flip.
+func porters() -> Array:
+	var out: Array = []
+	for i in G.supplyRuns.size():
+		var r: Dictionary = G.supplyRuns[i]
+		var n: int = mini(r.get("count", 3), 6) if r.kind == "men" else 3
+		var length := Duties.path_length(r.path)
+		for j in n:
+			var p := clampf(r.progress - j * 14.0 / length, 0.0, 1.0)
+			var q := Combat.route_point(r.path, p)
+			out.append({"key": "%d:%d" % [r.deliveryId, j], "x": q.x, "y": q.y, "walk": p > 0.0 and p < 1.0,
+				"carrying": r.kind == "stores"})
+	return out
+
+
+# ---------- rations (supplies-and-calendar.js) ----------
+
+## Ports rationRate(): rations per simulation second for the company.
+func ration_rate() -> float:
+	return _alive(0) / 3840.0 * difficulty().rationUse
+
+
+func ration_days() -> float:
+	var daily := ration_rate() * 960.0
+	return G.sides[0].rations / daily if daily > 0 else 99.0
+
+
+## Ports rationForecast().
+func ration_forecast() -> String:
+	var daily := ration_rate() * 960.0
+	if daily <= 0:
+		return "No men drawing rations"
+	return "%.1f quiet days at current strength (%.1f rations/day)" % [G.sides[0].rations / daily, daily]
+
+
+## Ports foodRecovery(): hunger slows rest and healing.
+func food_recovery() -> float:
+	var h: float = G.get("hunger", 0.0)
+	return 0.35 if h >= 480 else (0.5 if h >= 240 else (0.65 if h > 0 else 1.0))
+
+
+## Ports mwRationChange(): rations never go below zero.
+func ration_change(amount: float) -> float:
+	var p: Dictionary = G.sides[0]
+	var before: float = p.rations
+	p.rations = maxf(0.0, before + amount)
+	return p.rations - before
+
+
+## Ports the ration part of supplyReadinessStep(): meals, hunger and its stages.
+func ration_step(step: float) -> void:
+	var p: Dictionary = G.sides[0]
+	var rate := ration_rate()
+	if rate > 0 and p.rations > 0 and p.rations / (rate * 960.0) <= 2:
+		if not G.lowFoodWarned:
+			G.lowFoodWarned = true
+			Game.msg("Food stores are below two quiet days at current strength. Request rations now; a wagon normally takes two days.")
+	elif p.rations > 0:
+		G.lowFoodWarned = false
+	var need := rate * step
+	var available := minf(p.rations, need)
+	ration_change(-available)
+	if available < need:
+		G.hunger += (1.0 - available / need) * step if need > 0 else 0.0
+		var stage := 3 if G.hunger >= 480 else (2 if G.hunger >= 240 else 1)
+		if stage > G.foodStage:
+			G.foodStage = stage
+			Game.msg(["", "Rations exhausted. Rest and hospital recovery are slower; request supplies at the officers' tent.",
+				"Continued hunger: fatigue is rising across the company.",
+				"Prolonged ration shortage: morale is falling as well as physical readiness."][stage])
+		if G.hunger >= 480:
+			G.hungerMorale += step
+			while G.hungerMorale >= 180:
+				G.hungerMorale -= 180
+				p.morale = clampf(p.morale - Game.combat.moral_loss(2), 0, 100)
+	elif p.rations > 0 and G.hunger > 0:
+		G.hunger = maxf(0.0, G.hunger - step * 0.5)
+		if G.hunger <= 0:
+			G.foodStage = 0
+			G.hungerMorale = 0.0
+			Game.msg("Regular meals have restored the company's recovery rate.")
+
+
+# ---------- the day (supplies-and-calendar.js) ----------
+
+## Every frame: deliveries on the road, dawn mist, and stand-to at dawn and dusk.
+func step(dt: float) -> void:
+	advance_supply_runs(dt)
+	mist_step(dt)
+	stand_to_step()
+
+
+## Ports the mist part of dawnAndDusk(): before dawn a mist may rise, and it
+## burns off by nine.
+func mist_step(dt: float) -> void:
+	var m: float = G.dayMinute
+	var prev: float = G.get("mistMinute", m)
+	G.mistMinute = m
+	var crossed := func(x: float) -> bool: return prev < x and m >= x
+	if crossed.call(270.0):
+		G.fogTarget = Game.rnd(0.6, 1.0) if Game.rng.randf() < 0.45 and not Game.is_rain() else 0.0
+		if G.fogTarget > 0:
+			Game.msg("Mist is rising off the ground before dawn. Visibility will be poor until it burns off, and dawn attacks are likely in weather like this.")
+	if crossed.call(540.0):
+		if G.fog > 0.2:
+			Game.msg("The morning mist burns off.")
+		G.fogTarget = 0.0
+	var target: float = G.get("fogTarget", 0.0)
+	G.fog += (target - G.fog) * minf(1.0, dt * 0.08)
+	if G.fog < 0.005 and target <= 0:
+		G.fog = 0.0
+
+
+## Every 0.2 s of simulation.
+func sim_step(step: float) -> void:
+	ration_step(step)
+	deployment_auto_step()
+	if G.surplusOffer != null and G.assault[1] == null and G.F >= 0:
+		place_surplus()
+
+
+## Ports the stand-to part of dawnAndDusk().
+func stand_to_step() -> void:
+	var m: float = G.dayMinute
+	var stand := (m >= 300 and m < 390) or (m >= 1080 and m < 1140)
+	if stand and not G.standTo:
+		Game.msg("Stand-to at dawn: every man is on the fire-step with his rifle until full light." if m < 720 \
+			else "Stand-to at dusk: every man is on the fire-step until dark.")
+	if not stand and G.standTo:
+		Game.msg("Stand down. Sentries stay posted and the rest of the company returns to routine.")
+	G.standTo = stand
+
+
+## Ports campaignMorning(): the weekly plan, the morning report, wear on masks
+## and kit, and today's deliveries.
+func campaign_morning() -> void:
+	var s: Dictionary = G.sides[0]
+	if weekday(G.dayCount) == 1:
+		Game.settle_friendly_billets()
+		plan_calendar_events()
+	review_delivery_schedules(G.dayCount)
+	var notes: Array = []
+	for e in G.calendarEvents:
+		if e.status in ["expected", "inTransit"] and e.type in ["arrival", "reinforcements", "ammunition"]:
+			notes.append("%s %s" % ["Supply wagon: " + supply_contents(e) if e.type == "ammunition" else "%d reinforcements" % e.count,
+				"are on the route" if e.status == "inTransit" else "expected " + date_text(e.day)])
+	Game.msg("Morning report: %d men fit or recovering; %d work munitions and %.1f rations on hand (%s); %d artillery shells. %s" % [
+		_alive(0), s.ammo, s.rations, ration_forecast(), s.shells,
+		"; ".join(notes) if not notes.is_empty() else "No deliveries are currently scheduled."])
+	s.gasMasks = maxf(0.0, s.gasMasks - 2)
+	G.sides[1].gasMasks = maxf(0.0, G.sides[1].gasMasks - 2)
+	s.equipment = maxf(0.0, s.equipment - 1.5)
+	Game.msg("Dawn, day %d: %d replacements arrived and %d men were lost. Gas masks %d%% · equipment %d%%." % [
+		G.dayCount, G.dayArrivals, G.dayLosses, roundi(s.gasMasks), roundi(s.equipment)])
+	G.dayArrivals = 0
+	G.dayLosses = 0
+	process_calendar_events(G.dayCount)
+
+
+## Deliveries still to come, soonest first.
+func pending_deliveries() -> Array:
+	var out: Array = G.calendarEvents.filter(func(e): return e.status in ["expected", "inTransit"] and e.type in ["arrival", "reinforcements", "ammunition"])
+	out.sort_custom(func(a, b): return a.day < b.day)
+	return out
+
+
+# ---------- support talks with battalion (support-negotiations.js) ----------
+
+func support() -> Dictionary:
+	return G.commandSupport
+
+
+## Ports mwTrustChange().
+func trust_change(amount: float, reason: String) -> void:
+	var state := support()
+	var before: float = state.trust
+	state.trust = clampf(before + amount, 0.0, 100.0)
+	if is_equal_approx(state.trust, before):
+		return
+	state.changes.push_front({"day": G.dayCount, "change": state.trust - before, "reason": reason, "value": state.trust})
+	if state.changes.size() > 40:
+		state.changes.pop_back()
+
+
+## Ports the trust hooks on capture(), casualty() and endAssault().
+func record_result(kind: String, detail := "") -> void:
+	var state := support()
+	match kind:
+		"capture":
+			state.results.captures += 1
+			trust_change(SUPPORT.captureTrust, "A trench captured and held")
+		"lost":
+			state.results.lost += 1
+			trust_change(SUPPORT.lostTrust, "A company trench lost")
+		"repulse":
+			state.results.repulses += 1
+			trust_change(SUPPORT.repulseTrust, "Enemy assault repulsed; company line held")
+		"death":
+			state.results.deaths += 1
+			trust_change(SUPPORT.deathTrust, "Confirmed death: " + detail)
+
+
+static func trust_label(value: float) -> String:
+	return "Confident" if value >= 75 else ("Receptive" if value >= 50 else ("Sceptical" if value >= 30 else "Strained"))
+
+
+static func terms_text(t: Dictionary) -> String:
+	var parts := []
+	if t.rations:
+		parts.append("%d rations" % t.rations)
+	if t.soldiers:
+		parts.append("%d soldiers" % t.soldiers)
+	if t.stores:
+		parts.append("standard stores wagon")
+	return " · ".join(parts) if not parts.is_empty() else "No allocation"
+
+
+## Ports mwSupportFacts(): what battalion knows about the company.
+func support_facts() -> Dictionary:
+	var state := support()
+	var p: Dictionary = G.sides[0]
+	var pending: Array = G.calendarEvents.filter(func(e): return e.status == "expected")
+	var incoming := 0
+	var food := 0.0
+	for e in pending:
+		if e.type in ["reinforcements", "arrival"]:
+			incoming += e.count
+		elif e.type == "ammunition":
+			food += e.get("rations", 0.0)
+	var daily := ration_rate() * 960.0
+	var capacity: int = maxi(0, G.F + 1) * Config.CAP
+	var men := _alive(0)
+	var shortage := maxi(0, capacity - men - incoming)
+	var gap := maxf(0.0, daily * 3.0 - p.rations - food)
+	var food_limit := mini(SUPPORT.maxRations, maxi(3, roundi(7.0 * difficulty().rationDelivery * (0.55 + state.trust / 100.0) + minf(daily * 2.0, gap * 0.35))))
+	var soldier_limit := 0
+	if p.morale >= 45:
+		soldier_limit = mini(mini(SUPPORT.maxSoldiers, p.reserve), maxi(1, roundi(2.0 + state.trust / 20.0 + minf(4.0, shortage * 0.3))))
+	return {"men": men, "capacity": capacity, "incoming": incoming, "food": food, "daily": daily,
+		"shortage": shortage, "gap": gap, "foodLimit": food_limit, "soldierLimit": soldier_limit}
+
+
+static func clean_terms(value: Dictionary) -> Dictionary:
+	return {
+		"rations": clampi(int(value.get("rations", 0)), 0, SUPPORT.maxRations),
+		"soldiers": clampi(int(value.get("soldiers", 0)), 0, SUPPORT.maxSoldiers),
+		"stores": bool(value.get("stores", false)),
+	}
+
+
+## Ports mwSupportBlock(): why a request cannot be sent, or "".
+func support_block(terms: Dictionary, meeting: Variant) -> String:
+	var p: Dictionary = G.sides[0]
+	var locks: Dictionary = meeting.locks if meeting != null else {}
+	if not terms.rations and not terms.soldiers and not terms.stores:
+		return "Choose an amount of food, replacements or a stores wagon."
+	if terms.soldiers and p.morale < 45:
+		return "Company morale must be at least 45 before command will release replacements."
+	if terms.soldiers > p.reserve:
+		return "Only %d replacement soldiers remain in the battalion reserve." % p.reserve
+	if (terms.rations or terms.stores) and p.cool.supply > 0 and not locks.get("supply", false):
+		return "Stores requests reopen in %d simulation seconds." % ceili(p.cool.supply)
+	if terms.soldiers and p.cool.reinforce > 0 and not locks.get("reinforce", false):
+		return "Replacement requests reopen in %d simulation seconds." % ceili(p.cool.reinforce)
+	return ""
+
+
+## Ports mwSupportOdds(): the chance battalion agrees in full, and the chance it
+## walks away from a pressed meeting.
+func support_odds(terms: Dictionary, meeting: Dictionary) -> Dictionary:
+	var state := support()
+	var f := support_facts()
+	var food_load: float = terms.rations / float(f.foodLimit)
+	var men_load: float = terms.soldiers / float(maxi(1, f.soldierLimit))
+	var chance := clampf(0.30 + state.trust * 0.005 + (0.10 if f.gap > 0 and terms.rations else 0.0)
+		+ (0.10 if f.shortage > 0 and terms.soldiers else 0.0) - maxf(0.0, food_load - 1.0) * 0.30
+		- maxf(0.0, men_load - 1.0) * 0.28 - (0.05 if terms.stores else 0.0) - meeting.round * 0.06, 0.08, 0.95)
+	var last = meeting.lastRequest
+	var raising: bool = last != null and (terms.rations > last.rations or terms.soldiers > last.soldiers or (terms.stores and not last.stores))
+	var withdrawal := 0.0
+	if meeting.round >= 5:
+		withdrawal = 1.0
+	elif meeting.round > 0:
+		withdrawal = clampf(0.08 + (meeting.round - 1) * 0.14 + (100.0 - state.trust) * 0.0015 + (0.12 if raising else 0.0), 0.0, 0.9)
+	return {"chance": chance, "withdrawal": withdrawal}
+
+
+## Ports mwSupportNewMeeting().
+func new_meeting(kind := "supply") -> Dictionary:
+	var state := support()
+	state.serial += 1
+	state.meeting = {
+		"id": state.serial, "phase": "draft", "round": 0, "locks": {},
+		"request": {"rations": 0 if kind == "reinforce" else 7, "soldiers": mini(6, G.sides[0].reserve) if kind == "reinforce" else 0,
+			"stores": kind != "reinforce"},
+		"offer": null, "lastRequest": null, "transcript": [],
+		"reply": "State what the company needs. Battalion will consider your record, present strength and outstanding deliveries.",
+	}
+	return state.meeting
+
+
+func meeting() -> Dictionary:
+	if support().meeting == null:
+		return new_meeting()
+	return support().meeting
+
+
+## Ports mwSupportSubmit(): send the request; battalion offers, cuts or refuses.
+func submit_request() -> void:
+	var n := meeting()
+	if not (n.phase in ["draft", "offer"]) or not G.running:
+		return
+	var terms := clean_terms(n.request)
+	var why := support_block(terms, n)
+	if why != "":
+		Game.toast(why)
+		return
+	var odds := support_odds(terms, n)
+	var p: Dictionary = G.sides[0]
+	if terms.rations or terms.stores:
+		n.locks.supply = true
+		p.cool.supply = maxf(p.cool.supply, SUPPORT.supplyCooldown)
+	if terms.soldiers:
+		n.locks.reinforce = true
+		p.cool.reinforce = maxf(p.cool.reinforce, SUPPORT.reinforceCooldown)
+	n.round += 1
+	n.lastRequest = terms.duplicate()
+	n.transcript.append({"who": "Captain", "text": terms_text(terms)})
+	if n.round > 1:
+		trust_change(-2, "Pressed battalion for a revised allocation")
+	if Game.rng.randf() < odds.withdrawal:
+		n.phase = "refused"
+		n.offer = null
+		n.reply = "Enough, Captain. This conference is closed. The proposed allocation is withdrawn; nothing from this meeting will be dispatched."
+		trust_change(-4, "Battalion withdrew support after repeated demands")
+		n.transcript.append({"who": "Battalion", "text": n.reply})
+		Game.msg("Support talks closed: battalion withdrew its offer after repeated demands.")
+		return
+	var f := support_facts()
+	var offer: Dictionary
+	if Game.rng.randf() < odds.chance:
+		offer = terms.duplicate()
+	else:
+		offer = {
+			"rations": mini(terms.rations, maxi(1 if terms.rations else 0, floori(f.foodLimit * (0.75 + Game.rng.randf() * 0.25)))),
+			"soldiers": mini(terms.soldiers, floori(f.soldierLimit * (0.75 + Game.rng.randf() * 0.25))),
+			"stores": false,
+		}
+		if offer.rations == terms.rations and offer.soldiers == terms.soldiers:
+			if offer.rations > 1:
+				offer.rations = maxi(1, floori(offer.rations * 0.75))
+			elif offer.soldiers > 0:
+				offer.soldiers -= 1
+	if not offer.rations and not offer.soldiers and not offer.stores:
+		n.phase = "refused"
+		n.offer = null
+		n.reply = "Battalion cannot release an allocation on these terms. No new support will be dispatched from this meeting."
+	else:
+		n.phase = "offer"
+		n.offer = offer
+		var full: bool = offer.rations == terms.rations and offer.soldiers == terms.soldiers and offer.stores == terms.stores
+		n.reply = "Agreed in principle, Captain. Accept the allocation and the quartermaster will arrange dispatch." if full \
+			else "We can authorise %s. %s Accept these terms, or submit a revised demand and risk losing the offer." % [
+				terms_text(offer), "Your thin garrison has been taken into account." if f.shortage else "Other companies also need men and stores."]
+	n.transcript.append({"who": "Battalion", "text": n.reply})
+
+
+## Ports mwSupportAccept(): the offer goes on the calendar for two days' time.
+func accept_offer() -> void:
+	var n := meeting()
+	if n.phase != "offer" or n.offer == null or not G.running:
+		return
+	var terms: Dictionary = n.offer.duplicate()
+	var why := support_block(terms, n)
+	if why != "":
+		Game.toast(why)
+		return
+	var day: int = G.dayCount + 2
+	var p: Dictionary = G.sides[0]
+	if terms.soldiers:
+		p.reserve -= terms.soldiers
+		G.calendarEvents.append({"day": day, "type": "reinforcements", "count": terms.soldiers, "status": "expected",
+			"reason": "Negotiated battalion allocation"})
+	if terms.rations or terms.stores:
+		var event := {"day": day, "type": "ammunition", "rations": float(terms.rations), "status": "expected",
+			"reason": "Negotiated battalion allocation"}
+		for k in STORES:
+			event[k] = STORES[k] if terms.stores else 0
+		G.calendarEvents.append(event)
+	G.calendarEvents.sort_custom(func(a, b): return a.day < b.day)
+	n.phase = "agreed"
+	n.reply = "Allocation signed: %s. Expected %s at dawn." % [terms_text(terms), date_text(day)]
+	n.transcript.append({"who": "Battalion", "text": n.reply})
+	Game.msg("Support allocation agreed: %s, expected %s at dawn." % [terms_text(terms), date_text(day)])
+
+
+# ---------- deployment (deployment.js) ----------
+
+func deployment_ready(t: int) -> Array:
+	return Game.in_t(t, 0).filter(func(s): return s.role == "line" and not s.wounded and s.fat < 70)
+
+
+## Ports deploymentPopulation(): friendly men in the lines, not away on duty.
+func deployment_population() -> int:
+	return G.men.filter(func(s): return s.alive and s.side == 0 and s.t >= 0 and s.t <= G.F \
+		and not (s.role in ["hospital", "medic", "recon", "raid", "assault", "down"])).size()
+
+
+func deployment_occupancy(t: int) -> int:
+	var n := Game.in_t(t, 0).size()
+	for m in G.moves:
+		if m.side == 0 and m.to == t and not m.get("done", false):
+			n += m.ids.size()
+	return n
+
+
+## Ports deploymentShares(): each line's share, front line last in the array.
+func deployment_shares() -> Array:
+	var n: int = G.F + 1
+	if n <= 1:
+		return [100.0]
+	var base: Array = POSTURES[G.deploymentStrategy].percent
+	var raw: Array
+	if n <= 3:
+		raw = base.slice(0, n)
+	else:
+		raw = [base[0], base[1]]
+		for i in n - 2:
+			raw.append(base[2] / (n - 2))
+	raw.reverse()
+	var sum := 0.0
+	for x in raw:
+		sum += x
+	return raw.map(func(x): return x * 100.0 / sum)
+
+
+## Ports deploymentTargets(): whole men per line, capped by trench capacity.
+func deployment_targets() -> Array:
+	var shares := deployment_shares()
+	var n := shares.size()
+	var total := deployment_population()
+	var limit := mini(total, n * Config.CAP)
+	var exact: Array = shares.map(func(p): return p * total / 100.0)
+	var targets: Array = []
+	targets.resize(n)
+	targets.fill(0)
+	for i in limit:
+		var best := -1
+		var score := -INF
+		for t in n:
+			if targets[t] >= Config.CAP:
+				continue
+			var gap: float = exact[t] - targets[t]
+			if gap > score:
+				score = gap
+				best = t
+		if best < 0:
+			break
+		targets[best] += 1
+	return targets
+
+
+## Ports deploymentTransferProposal(): the next party to move, or why none can.
+func deployment_proposal() -> Dictionary:
+	if G.F < 0:
+		return {}
+	var targets := deployment_targets()
+	var present: Array = []
+	for t in G.F + 1:
+		present.append(Game.in_t(t, 0).size())
+	var pressure: bool = G.assault[1] != null and G.assault[1].to <= G.F
+	if pressure and G.F > 0 and present[G.F] < mini(4, targets[G.F]):
+		var from: int = G.F - 1
+		var ready := deployment_ready(from)
+		var n := mini(mini(2, ready.size()), mini(maxi(0, present[from] - 1), Config.CAP - deployment_occupancy(G.F)))
+		if Game.link_state(from) == "cut":
+			return {"blocked": "Enemy pressure at the %s, but the communication trench from the %s is cut. Repair it before moving men." % [Game.tn(G.F), Game.tn(from)]}
+		if n > 0:
+			ready.sort_custom(func(a, b): return a.fat < b.fat)
+			return {"from": from, "to": G.F, "destination": G.F, "ids": ready.slice(0, n).map(func(s): return s.id), "urgent": true}
+	var blocked := ""
+	for dest in range(G.F, -1, -1):
+		if present[dest] >= targets[dest]:
+			continue
+		var donors: Array = range(G.F + 1).filter(func(src): return present[src] > targets[src] and not deployment_ready(src).is_empty())
+		donors.sort_custom(func(a, b): return absi(a - dest) < absi(b - dest))
+		for src in donors:
+			var next: int = src + signi(dest - src)
+			var cut := false
+			for link in range(mini(src, dest), maxi(src, dest)):
+				if Game.link_state(link) == "cut":
+					cut = true
+			if cut:
+				blocked = "The route from the %s to the %s is cut. Repair the communication trench before completing the formation." % [Game.tn(src), Game.tn(dest)]
+				continue
+			var room := Config.CAP - deployment_occupancy(next)
+			if room < 1:
+				blocked = "The %s is at capacity (%d men). The formation is waiting for space to clear." % [Game.tn(next), Config.CAP]
+				continue
+			var ready := deployment_ready(src)
+			ready.sort_custom(func(a, b): return a.fat < b.fat)
+			var count := mini(mini(2, present[src] - targets[src]), mini(targets[dest] - present[dest], room))
+			if count > 0:
+				return {"from": src, "to": next, "destination": dest, "ids": ready.slice(0, count).map(func(s): return s.id)}
+	return {"blocked": blocked} if blocked != "" else {}
+
+
+## Picks a posture and starts moving men toward it.
+func set_posture(key: String) -> void:
+	if not POSTURES.has(key):
+		return
+	G.deploymentStrategy = key
+	G.deploymentAuto = true
+	G.deploymentMessage = ""
+	Game.msg("Company posture: %s. Fit men will move one communication trench at a time." % POSTURES[key].title)
+
+
+## Ports deploymentAutoStep().
+func deployment_auto_step() -> void:
+	if not G.deploymentAuto or not G.running or G.rotation != null:
+		return
+	if G.assault[0] != null or G.assault[1] != null or G.attackPending or G.raid != null:
+		G.deploymentAuto = false
+		G.deploymentMessage = "Reorganisation stopped because fighting began. Select the formation again when the line is quiet."
+		return
+	if G.moves.any(func(m): return m.side == 0):
+		return
+	if deployment_population() > (G.F + 1) * Config.CAP:
+		G.deploymentAuto = false
+		G.deploymentMessage = "Reorganisation stopped: the company exceeds available trench capacity."
+		return
+	var p := deployment_proposal()
+	if p.has("ids") and not p.ids.is_empty():
+		var n := Game.start_move(p.ids, p.from, p.to, 0)
+		if n > 0:
+			for id in p.ids:
+				G.selection.erase(id)
+			G.deploymentMessage = "Moving %d fit %s from the %s toward the %s." % [n, "soldier" if n == 1 else "soldiers", Game.tn(p.from), Game.tn(p.destination)]
+			Game.msg("Automatic formation order: %d fit %s leave the %s for the %s through the communication trench." % [
+				n, "soldier" if n == 1 else "soldiers", Game.tn(p.from), Game.tn(p.to)])
+			return
+	if p.has("blocked"):
+		G.deploymentAuto = false
+		G.deploymentMessage = p.blocked
+		Game.msg("Formation paused: " + p.blocked)
+		return
+	G.deploymentAuto = false
+	G.deploymentMessage = "The selected formation is in place."
+	Game.msg("Automatic troop redistribution is complete.")
+
+
+# ---------- surplus men (movement-and-work.js, rotations-and-surplus.js) ----------
+
+## Ports queueSurplus(): men with no billet wait with the officers.
+func queue_surplus(ids: Array, reason := "The friendly trenches are at capacity") -> void:
+	if ids.is_empty():
+		return
+	if G.surplusOffer == null:
+		G.surplusOffer = {"ids": [], "reason": reason}
+	for id in ids:
+		if not id in G.surplusOffer.ids:
+			G.surplusOffer.ids.append(id)
+	G.surplusOffer.reason = reason
+
+
+## Surplus men still waiting with the officers.
+func surplus_men() -> Array:
+	if G.surplusOffer == null:
+		return []
+	return G.surplusOffer.ids.map(Game.by_id).filter(func(s): return s != null and s.alive and s.role == "reserve")
+
+
+## Billets have opened: waiting men join the lines.
+func place_surplus() -> int:
+	var placed := 0
+	for s in surplus_men():
+		if Game.place_in_friendly_trench(s, 0):
+			placed += 1
+	if G.surplusOffer != null:
+		G.surplusOffer.ids = surplus_men().map(func(s): return s.id)
+		if G.surplusOffer.ids.is_empty():
+			G.surplusOffer = null
+	if placed:
+		Game.msg("%d waiting %s found open billets in the line." % [placed, "man has" if placed == 1 else "men have"])
+	return placed
+
+
+## Ports the surplusTrade action: the men go to the depot for stores.
+func surplus_trade() -> void:
+	var men := surplus_men()
+	var n := men.size()
+	if n == 0:
+		G.surplusOffer = null
+		return
+	for s in men:
+		s.alive = false
+	Game.purge_dead()
+	ration_change(n)
+	G.sides[0].ammo += n * 2
+	G.surplusOffer = null
+	Game.msg("The surplus detail returns to the depot. Stores issue %d ration%s and %d munitions in exchange." % [n, "" if n == 1 else "s", n * 2])

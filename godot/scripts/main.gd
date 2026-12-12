@@ -7,6 +7,7 @@ extends Node
 ##     [--attack] [--enemy-attack=SECONDS] [--when-firing]
 ##     [--hour=H] [--rain] [--flare] [--guns] [--shell=he|smoke|gas]
 ##     [--when-shelling] [--at-burst] [--burst-delay=SECONDS]
+##     [--duties] [--command=stores|works|company|battalion]
 ## starts a battle (or stays on the start screen with --menu), waits, saves a
 ## screenshot and quits.
 
@@ -39,6 +40,7 @@ func _ready() -> void:
 	hud.aim_requested.connect(func(kind): battlefield.set_aim("" if battlefield.aiming == kind else kind))
 	battlefield.aim_changed.connect(hud.set_aiming)
 	battlefield.guns_clicked.connect(hud.show_guns)
+	battlefield.command_clicked.connect(func(page): hud.show_command(true, page))
 	_parse_capture_args()
 
 
@@ -70,10 +72,14 @@ func _unhandled_key_input(event: InputEvent) -> void:
 				battlefield.set_aim("")
 			elif hud.guns_panel.visible:
 				hud.show_guns(false)
+			elif hud.command_panel.visible:
+				hud.show_command(false)
 			else:
 				Game.set_selection([])
 		KEY_G:
 			hud.show_guns(not hud.guns_panel.visible)
+		KEY_C:
+			hud.show_command(not hud.command_panel.visible)
 		KEY_F:
 			Game.artillery.order_very_light()
 		KEY_M:
@@ -107,6 +113,8 @@ func _parse_capture_args() -> void:
 			_capture.burst = float(arg.get_slice("=", 1))
 		elif arg.begins_with("--shell="):
 			_capture.shell = arg.get_slice("=", 1)
+		elif arg.begins_with("--command="):
+			_capture.command = arg.get_slice("=", 1)
 	if not _capture.has("path"):
 		return
 	if not "--menu" in OS.get_cmdline_user_args():
@@ -136,6 +144,10 @@ func _parse_capture_args() -> void:
 		for i in 6:
 			Game.artillery.add_crater(Game.rnd(380, 620), Game.rnd(60, 470))
 		Game.artillery.cannon_at(Config.XS[3] - 10.0, 250.0, _capture.shell)
+	if "--duties" in OS.get_cmdline_user_args():
+		_stage_duties()
+	if _capture.has("command"):
+		hud.show_command(true, _capture.command)
 	if _capture.has("speed"):
 		Game.set_speed(_capture.speed)
 	await get_tree().create_timer(_capture.get("after", 2.0)).timeout
@@ -159,3 +171,26 @@ func _parse_capture_args() -> void:
 	image.save_png(_capture.path)
 	print("Saved capture to ", _capture.path)
 	get_tree().quit()
+
+
+## For captures: a working party, a sleeper, wounded on the way to the aid post,
+## a stores party on the rear route and a route repair.
+func _stage_duties() -> void:
+	var G := Game.G
+	G.ai.timer = 100000.0
+	G.nextShell = 100000.0
+	G.trenches[1].cond = 55.0
+	Game.duties.start_trench_work("upgrade", 1)
+	var front: Array = Game.in_t(2, 0).filter(func(s): return s.role == "line")
+	Game.duties.begin_rest(front[0])
+	front[1].wounded = true
+	front[1].severe = true
+	Game.duties.queue_hospital_evac(front[1])
+	var walker: Dictionary = Game.in_t(0, 0).filter(func(s): return s.role == "line")[0]
+	walker.wounded = true
+	Game.duties.queue_hospital_evac(walker)
+	G.links[0].routes.bottom.hp = 40.0
+	Game.duties.order_route_repair(0, "bottom")
+	G.calendarEvents.append({"day": G.dayCount, "type": "ammunition", "rations": 7.0, "ammo": 6, "rifleRounds": 120,
+		"mgReserve": 120, "grenades": 12, "maskFilters": 25, "status": "expected"})
+	Game.command.process_calendar_events(G.dayCount)

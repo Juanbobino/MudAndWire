@@ -497,6 +497,10 @@ func leave_party(s: Dictionary) -> void:
 	var a = G.assault[s.side]
 	if a != null:
 		a.ids.erase(s.id)
+	for r in G.rescues:
+		if r.bearer == s.id:
+			Game.duties.drop_rescue(r)
+			break
 
 
 func wound(s: Dictionary, x: float, y: float, cause: String, gas := false) -> void:
@@ -524,6 +528,8 @@ func wound(s: Dictionary, x: float, y: float, cause: String, gas := false) -> vo
 			s.bleed = 0.0
 		if s.side == 0:
 			Game.msg("%s is overcome by gas." % label(s) if gas else "%s is %s wounded %s." % [label(s), "badly" if s.severe else "lightly", cause])
+			if not contact:
+				Game.duties.queue_hospital_evac(s)
 	if s.side == 0:
 		G.sides[0].morale = clampf(G.sides[0].morale - moral_loss(1), 0, 100)
 
@@ -550,6 +556,7 @@ func casualty(s: Variant, x: float, y: float, cause: String) -> void:
 		G.campaignLosses += 1
 	G.sides[side].morale = clampf(G.sides[side].morale - moral_loss(4 if side == 0 and s.xp == 2 else 2, side), 0, 100)
 	if side == 0:
+		Game.command.record_result("death", label(s))
 		G.mail.push_front({"day": G.dayCount, "text": "You write to the family of %s." % label(s)})
 		G.fallen.append("%s — %s" % [label(s), cause])
 		Game.msg("%s%s is killed %s." % [label(s), ", a %s soldier," % Config.XPN[s.xp] if s.xp else "", cause])
@@ -659,6 +666,9 @@ func launch(side: int, ids: Array, stage: Variant = null) -> void:
 
 
 func end_assault(side: int, cool: float) -> void:
+	var a = G.assault[side]
+	if side == 1 and a != null and a.to <= G.F and (a.returning or a.ids.is_empty()):
+		Game.command.record_result("repulse")
 	G.assault[side] = null
 	if side == 0:
 		G.sides[0].cool.attack = maxf(600.0, cool)
@@ -867,6 +877,8 @@ func capture(side: int, a: Dictionary, att: Array) -> void:
 	if side == 0:
 		T.captured = true
 	G.F += 1 if side == 0 else -1
+	Game.duties.clear_rescues()
+	Game.command.record_result("capture" if side == 0 else "lost")
 	for s in G.men:
 		if s.alive and s.role == "down":
 			s.rescuedBy = null

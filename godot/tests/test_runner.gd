@@ -22,6 +22,15 @@ func _ready() -> void:
 	_test_friendly_assault()
 	_test_artillery()
 	_test_sound()
+	_test_supplies()
+	_test_works()
+	_test_rest()
+	_test_hospital()
+	_test_rotation()
+	_test_support()
+	_test_deployment()
+	_test_stretcher()
+	_test_soak()
 	print("%d checks, %d failed" % [_checks, _failures])
 	get_tree().quit(1 if _failures else 0)
 
@@ -364,3 +373,243 @@ func _test_sound() -> void:
 		Sound.ambient(kind)
 	Sound.mix(0.1, 0.5)
 	check(Sound._voices.any(func(v): return v.playing), "battle sounds play")
+
+
+## A quiet line: no enemy plan, shells or weather events for the test.
+func _quiet_game() -> Dictionary:
+	Game.new_game("classic", "line")
+	Game.vision.real_throttle = false
+	var G := Game.G
+	G.dayMinute = 720.0
+	G.weather = "Clear"
+	G.fog = 0.0
+	G.ai.timer = 100000.0
+	G.nextShell = 100000.0
+	G.nextEvent = 100000.0
+	return G
+
+
+func _test_supplies() -> void:
+	var G := _quiet_game()
+	var C := Game.command
+	# The campaign opens on Thursday 1 June 1916; replacements come on Tuesdays.
+	check(Command.weekday(1) == 4, "day 1 is a Thursday")
+	check(Command.date_text(1) == "Thursday 1 Jun", "day 1 is Thursday 1 June")
+	check(Command.date_text(31) == "Saturday 1 Jul", "day 31 rolls into July")
+	check(G.calendarEvents.any(func(e): return e.type == "arrival" and e.day == 6 and e.count == 3), "three replacements are expected on Tuesday, day 6")
+	# Rations (rationRate): men / 3840 per second, scaled by difficulty.
+	near(C.ration_rate(), 16.0 / 3840.0, "ration rate for 16 men")
+	var before: float = G.sides[0].rations
+	C.ration_step(10.0)
+	near(G.sides[0].rations, before - 160.0 / 3840.0, "ten seconds of meals", 0.0001)
+	G.sides[0].rations = 0.0
+	C.ration_step(250.0)
+	check(G.foodStage == 2 and C.food_recovery() == 0.5, "250 s without food is the second stage of hunger")
+	G.sides[0].rations = 10.0
+	C.ration_step(100.0)
+	near(G.hunger, 200.0, "regular meals ease hunger at half speed")
+	# A delivery due today sets off and reaches the rear line.
+	var ammo: int = G.sides[0].ammo
+	var stock: int = G.trenches[0].rifleStock
+	G.calendarEvents.append({"day": G.dayCount, "type": "ammunition", "rations": 7.0, "ammo": 6, "rifleRounds": 120,
+		"mgReserve": 120, "grenades": 12, "maskFilters": 25, "status": "expected"})
+	C.process_calendar_events(G.dayCount)
+	check(G.supplyRuns.size() == 1 and not C.porters().is_empty(), "the stores party walks up the rear route")
+	C.advance_supply_runs(40.0)
+	check(G.supplyRuns.is_empty() and G.sides[0].ammo == ammo + 6 and G.trenches[0].rifleStock == stock + 120, "the stores reach the rear line")
+	# Replacements: open billets first, the rest wait with the officers.
+	var men: int = G.men.filter(func(s): return s.side == 0).size()
+	var got := C.receive_reinforcements(30)
+	check(got.placed == 3 * Config.CAP - men and got.held == 30 - got.placed, "replacements fill open billets and the rest wait")
+	check(C.surplus_men().size() == got.held, "surplus men are offered to the officers")
+	var rations: float = G.sides[0].rations
+	C.surplus_trade()
+	check(G.surplusOffer == null and is_equal_approx(G.sides[0].rations, rations + got.held), "trading the surplus brings a ration a man")
+	# The morning wears masks and kit.
+	var masks: float = G.sides[0].gasMasks
+	C.campaign_morning()
+	near(G.sides[0].gasMasks, masks - 2.0, "gas masks wear by 2% each morning")
+
+
+func _test_works() -> void:
+	var G := _quiet_game()
+	var D := Game.duties
+	check(D.work_block("repair", 1) == "Already serviceable", "a sound parapet needs no repair")
+	check(D.work_block("op", 1) == "Only in the forward trench", "observation posts go in the forward trench")
+	check(D.work_block("dugout", 0) == "Dugout already dug", "the reserve line has a dugout")
+	check(D.work_block("wire", 2) == "Wire already complete", "the front wire starts complete")
+	G.trenches[2].wire = 30.0
+	check(D.work_block("wire", 2) == "Front-line wiring only after dark", "front-line wiring waits for dark")
+	G.trenches[1].cond = 40.0
+	var ammo: int = G.sides[0].ammo
+	check(D.start_trench_work("repair", 1), "a repair party starts")
+	var p = G.trenches[1].project
+	check(p != null and p.workerIds.size() == 2, "two men work on the parapet")
+	check(G.sides[0].ammo == ammo - 3, "the repair costs three munitions")
+	var worker = Game.by_id(p.workerIds[0])
+	check(worker.role == "work" and Game.pos_of(worker).walk, "the party walks to the site")
+	run_for(200.0, func(): return G.trenches[1].project == null)
+	near(G.trenches[1].cond, 80.0, "the parapet is repaired by 40%", 2.0)
+	run_for(30.0, func(): return worker.role == "line")
+	check(worker.role == "line" and worker.get("workTravel") == null, "the party walks back to its billets")
+	# Communication-trench repair.
+	G.links[0].routes.top.hp = 20.0
+	check(D.order_route_repair(0, "top") > 0, "a route repair party is sent")
+	run_for(300.0, func(): return G.links[0].routes.top.hp >= 100)
+	check(G.links[0].routes.top.hp >= 100, "the route is dug out again")
+	# Building a machine-gun nest.
+	G.sides[0].ammo = 40
+	check(D.start_trench_work("mgBuild", 1), "a gun nest is started")
+	run_for(260.0, func(): return G.trenches[1].project == null)
+	check(Game.combat.guns(1).size() == 2, "the second line has a new emplacement")
+
+
+func _test_rest() -> void:
+	var G := _quiet_game()
+	var D := Game.duties
+	for s in Game.in_t(0, 0):
+		s.fat = 60.0
+		s.nextRestAt = 0.0
+	G.restChoiceClock = 0.0
+	D.rest_step(0.1)
+	var sleeper = Game.in_t(0, 0).filter(func(s): return Duties.rest_role(s))
+	check(sleeper.size() == 1, "one tired man at a time goes to rest")
+	var s: Dictionary = sleeper[0]
+	check(s.role == "restTravel" and s.rest.shelter, "in a line with a dugout he walks to it")
+	run_for(20.0, func(): return s.role == "sleep")
+	check(s.role == "sleep" and Game.pos_of(s).get("hidden", false), "he sleeps out of sight in the dugout")
+	var fat: float = s.fat
+	run_for(10.0)
+	check(s.fat < fat, "sleep in a dugout restores him")
+	G.trenches[0].supp = 5.0
+	D.rest_step(0.1)
+	check(s.role == "waking", "shellfire wakes the sleepers")
+	run_for(15.0, func(): return s.role == "line")
+	check(s.role == "line" and s.rest == null, "he walks out and is back on duty")
+	# Exposed rest at the front.
+	var front: Dictionary = Game.in_t(2, 0).filter(func(x): return x.role == "line")[0]
+	D.begin_rest(front)
+	check(front.role == "sleep" and Game.pos_of(front).get("frame", "") == "prone", "without a dugout he dozes on the fire-step")
+
+
+func _test_hospital() -> void:
+	var G := _quiet_game()
+	var D := Game.duties
+	var s: Dictionary = Game.in_t(1, 0).filter(func(x): return x.role == "line")[0]
+	s.wounded = true
+	s.severe = false
+	D.queue_hospital_evac(s)
+	check(s.role == "hospital" and s.t == -1, "a lightly wounded man walks to the hospital")
+	var r: Dictionary = G.hospitalRuns[0]
+	check(r.medic == -1 and r.walking, "he walks without a stretcher bearer")
+	check(not Game.pos_of(s).get("hidden", false), "he is seen walking down the line")
+	run_for(120.0, func(): return r.phase == "care")
+	check(r.phase == "care", "he is admitted to the hospital")
+	run_for(200.0, func(): return s.role == "line")
+	check(s.role == "line" and not s.wounded and s.t >= 0, "he returns fit for light duty")
+	# A severe case needs a bearer.
+	var bad: Dictionary = Game.in_t(2, 0).filter(func(x): return x.role == "line")[0]
+	bad.wounded = true
+	bad.severe = true
+	D.queue_hospital_evac(bad)
+	var run: Dictionary = G.hospitalRuns[0]
+	check(run.medic >= 0 and Game.by_id(run.medic).role == "medic", "a stretcher bearer carries the badly wounded")
+	check(Game.pos_of(bad).get("frame", "") == "stretcher", "he is carried on a stretcher")
+	# A cut route strands the wounded.
+	G.hospitalRuns.clear()
+	for kind in ["top", "bottom"]:
+		G.links[0].routes[kind].hp = 0.0
+	var stuck: Dictionary = Game.in_t(1, 0).filter(func(x): return x.role == "line")[0]
+	stuck.wounded = true
+	D.soldier_step(0.2)
+	check(stuck.role == "line" and G.trenches[1].stranded, "with the route cut the wounded wait in the trench")
+
+
+func _test_rotation() -> void:
+	var G := _quiet_game()
+	var D := Game.duties
+	for x in Game.in_t(2, 0):
+		x.fat = 80.0
+	var plan := D.rotation_plan(2, 1)
+	check(plan.pairs.size() == 3 and plan.reason == "", "three tired men of the front line can be relieved")
+	var out_ids: Array = plan.pairs.map(func(p): return p.out.id)
+	var in_ids: Array = plan.pairs.map(func(p): return p.incoming.id)
+	check(D.start_rotation(2, 1), "the rotation starts")
+	check(D.rotation_plan(2, 1).reason == "A rotation is already underway.", "one rotation at a time")
+	run_for(90.0, func(): return G.rotation == null)
+	check(G.rotation == null, "the relief completes")
+	check(out_ids.all(func(id): return Game.by_id(id).t == 1) and in_ids.all(func(id): return Game.by_id(id).t == 2), "the parties exchange lines")
+
+
+func _test_support() -> void:
+	var G := _quiet_game()
+	var C := Game.command
+	near(G.commandSupport.trust, 55.0, "battalion starts receptive")
+	C.record_result("capture")
+	near(G.commandSupport.trust, 61.0, "a captured trench raises trust by 6")
+	var n := C.new_meeting("supply")
+	check(C.support_block(Command.clean_terms(n.request), n) == "", "a standard stores request can be sent")
+	G.sides[0].morale = 30.0
+	check(C.support_block({"rations": 0, "soldiers": 2, "stores": false}, n).begins_with("Company morale"), "low morale blocks replacements")
+	G.sides[0].morale = 75.0
+	var odds := C.support_odds(Command.clean_terms(n.request), n)
+	check(odds.withdrawal == 0.0 and odds.chance > 0.3, "the first request is never walked away from")
+	Game.rng.seed = 7
+	C.submit_request()
+	check(n.phase in ["offer", "refused"] and n.round == 1, "battalion answers the request")
+	check(G.sides[0].cool.supply == 600.0, "stores requests then cool down for 600 s")
+	if n.phase == "offer":
+		var events: int = G.calendarEvents.size()
+		C.accept_offer()
+		check(n.phase == "agreed" and G.calendarEvents.size() > events, "an accepted offer goes on the calendar")
+		check(G.calendarEvents.any(func(e): return e.type == "ammunition" and e.day == G.dayCount + 2), "the wagon is due in two days")
+
+
+func _test_deployment() -> void:
+	var G := _quiet_game()
+	var C := Game.command
+	G.deploymentStrategy = "protect"
+	var shares := C.deployment_shares()
+	near(shares[2], 50.0, "protect the front puts half the men forward")
+	var targets := C.deployment_targets()
+	check(targets[0] + targets[1] + targets[2] == C.deployment_population(), "targets account for every man")
+	C.set_posture("protect")
+	run_for(240.0, func(): return not G.deploymentAuto)
+	check(not G.deploymentAuto and G.deploymentMessage == "The selected formation is in place.", "the formation is reached")
+	check(Game.in_t(2, 0).size() == targets[2], "the front line holds its share")
+
+
+func _test_stretcher() -> void:
+	var G := _quiet_game()
+	G.dayMinute = 60.0
+	var w: Dictionary = Game.in_t(2, 0).filter(func(x): return x.role == "line")[0]
+	w.wounded = true
+	w.severe = true
+	w.role = "down"
+	w.injury = {"x": 430.0, "y": 260.0}
+	var bearer: Dictionary = Game.in_t(2, 0).filter(func(x): return x.role == "line" and not x.wounded)[0]
+	Game.set_selection([bearer.id])
+	check(Game.duties.order_stretcher() == 1, "a stretcher bearer climbs out")
+	check(bearer.role == "rescue" and Game.pos_of(bearer).walk, "he crawls out to the wounded man")
+	run_for(30.0, func(): return w.get("rescuedBy") != null)
+	check(w.get("rescuedBy") == bearer.id, "he reaches the wounded man")
+	run_for(30.0, func(): return G.rescues.is_empty())
+	# The bearer, back in the trench, may well be the one who carries him on to the hospital.
+	check(bearer.role in ["line", "medic"] and w.role == "hospital", "they are brought in and the wounded man goes to hospital")
+
+
+## A long run with the enemy active: every duty must leave the roll consistent.
+func _test_soak() -> void:
+	Game.new_game("classic", "line")
+	Game.vision.real_throttle = false
+	var G := Game.G
+	G.ai.timer = 120.0
+	G.sides[0].rations = 3.0
+	G.links[1].routes.top.hp = 10.0
+	Game.duties.order_route_repair(1, "top")
+	run_for(2400.0)
+	var friendly: Array = G.men.filter(func(s): return s.alive and s.side == 0)
+	check(friendly.all(func(s): return s.role != "line" or (s.t >= 0 and s.t <= maxi(0, G.F))), "after 40 minutes every man on the line is in a friendly trench")
+	check(G.hospitalRuns.all(func(r): return Game.by_id(r.patient) != null), "every hospital run has its patient")
+	check(friendly.all(func(s): return s.role != "work" or s.get("workTravel") != null), "every working man has a journey")
+	check(G.dayCount >= 2 or G.result != "", "the campaign clock has rolled into a new day")

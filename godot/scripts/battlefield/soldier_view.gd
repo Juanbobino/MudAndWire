@@ -101,14 +101,20 @@ func _init(id: int) -> void:
 func refresh(s: Dictionary, pose: Dictionary, delta: float, light: Color) -> void:
 	var colour := "blue" if s.side == 0 else "red"
 	var key := colour + "-stand"
+	# Duties pick a pose: prone sleepers, a man on a stretcher, a digger bent to work.
+	var pose_frame: String = pose.get("frame", "")
 	if s.role == "mg":
 		key = colour + "-gunner"
-	elif s.wounded:
-		key = colour + "-injured"
+	elif pose_frame in ["prone", "stretcher"]:
+		key = colour + "-" + pose_frame
 	elif pose.walk:
 		_walk_clock += delta
 		key = colour + ("-walk1" if int(_walk_clock / WALK_FRAME) % 2 == 0 else "-walk2")
-	else:
+	elif s.wounded or pose_frame == "injured":
+		key = colour + "-injured"
+	elif pose_frame == "ready":
+		key = colour + "-ready"
+	if not pose.walk:
 		_walk_clock = 0.0
 	# Both sheets face right; the enemy is mirrored, and walkers turn to face their way.
 	var flip: bool = (s.side == 1) != bool(pose.flip)

@@ -13,6 +13,8 @@ const HOSPITAL := Vector2(-82, 425)
 var ground: Callable
 var gun_label: Label3D
 var _crates: Array[MeshInstance3D] = []
+## One label per trench for works underway (trenchManagementOverlay()).
+var _work_labels: Array[Label3D] = []
 
 
 func _ready() -> void:
@@ -32,6 +34,11 @@ func _ready() -> void:
 	for i in 4:
 		var crate := _box(Vector2.ZERO, Vector3(13.5, 9, 12), Color("#7d5530"))
 		_crates.append(crate)
+	for t in Config.XS.size():
+		var label := _label(Vector2.ZERO)
+		label.font_size = 30
+		label.modulate = Color("#e0c77d")
+		_work_labels.append(label)
 
 
 func _at(p: Vector2, lift := 0.0) -> Vector3:
@@ -185,3 +192,13 @@ func refresh(top_view: bool) -> void:
 				var lift: float = 0.62 if top_view else ground.call(Vector2(c.x, c.y)) + 4.5 * S
 				crate.position = TrenchTerrain.world(c.x, c.y, lift)
 			n += 1
+	for t in _work_labels.size():
+		var label := _work_labels[t]
+		var p = G.trenches[t].get("project")
+		label.visible = p != null
+		if p == null:
+			continue
+		var progress: float = Game.duties.project_progress(t)
+		label.text = "%s · %s" % [Duties.WORKS[p.type].name.to_upper(), "PARTY ON THE WAY" if progress < 0 else "%d%%" % roundi(progress * 100)]
+		var at := Vector2(Game.trench_x_at(t, 470.0), 488.0)
+		label.position = TrenchTerrain.world(at.x, at.y, (0.0 if top_view else ground.call(at)) + 0.3)

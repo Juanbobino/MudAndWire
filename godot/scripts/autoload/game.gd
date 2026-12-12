@@ -20,6 +20,8 @@ signal craters_changed
 
 ## Original speed multipliers: the simulation runs this many ticks per frame.
 const SPEEDS: Array[int] = [1, 2, 4, 8]
+## Roles whose position the company's duties decide (duties.gd).
+const DUTY_ROLES: Array[String] = ["work", "sleep", "waking", "restTravel", "rotation", "medic", "hospital", "rescue"]
 ## Largest frame step the simulation accepts (seconds), as in loop().
 const MAX_FRAME_STEP := 0.06
 
@@ -30,6 +32,8 @@ var trench_points: Array[PackedVector2Array] = []
 var vision := SoldierVision.new()
 var combat := Combat.new()
 var artillery := Artillery.new()
+var duties := Duties.new()
+var command := Command.new()
 
 var _sid := 0
 var _name_pool: Array = []
@@ -96,6 +100,8 @@ func mk(side: int, t: int, role := "line", xp := 0) -> Dictionary:
 		"mgGun": 0, "injury": null, "rescuedBy": null, "bleed": 0.0, "severe": false,
 		"grenades": 0, "grenadeReady": 0.0, "grenadeIssue": 0.0, "grenadeThrowUntil": -1.0,
 		"visionFiredAt": -100.0, "visionExposureUntil": -1.0, "firedAt": -100.0,
+		"rest": null, "workTravel": null, "nextRestAt": G.get("seconds", 0.0) + 45.0 + (_sid * 23) % 100,
+		"hospitalHome": null, "recoverAt": 0.0, "recoveryEstimate": 0.0, "evacWaiting": "",
 	}
 	if side == 0:
 		if _name_pool.is_empty():
@@ -151,7 +157,7 @@ func new_game(mode := "classic", difficulty := "line") -> void:
 		"gas": [], "shells": [], "bullets": [], "blasts": [], "impacts": [],
 		"dead": [], "craters": [], "feed": [], "fallen": [], "pending": [],
 		"selection": [], "raid": null, "raidRecords": [], "rescues": [],
-		"hospitalRuns": [], "supplyRuns": [], "flare": null, "fog": 0.0,
+		"hospitalRuns": [], "supplyRuns": [], "flare": null, "fog": 0.0, "surplusOffer": null,
 		"standTo": false, "eraid": null, "smoke": [],
 		"dayLosses": 0, "dayArrivals": 0, "campaignLosses": 0, "campaignArrivals": 0,
 		"attackPending": false, "attackStage": null,
@@ -183,6 +189,8 @@ func new_game(mode := "classic", difficulty := "line") -> void:
 	settle_friendly_billets()
 	combat.init_state()
 	artillery.init_state()
+	duties.init_state()
+	command.init_state()
 	vision.reset()
 	G.started = true
 	G.running = true
@@ -503,10 +511,11 @@ func settle_friendly_billets() -> void:
 		var soldier: Dictionary = entry[0]
 		if place_in_friendly_trench(soldier, soldier.t, entry[1]):
 			continue
-		# Overflow waits with the officers until the reserve system is ported.
+		# Overflow waits with the officers for a billet (queueSurplus).
 		soldier.role = "reserve"
 		soldier.t = -1
 		G.selection.erase(soldier.id)
+		command.queue_surplus([soldier.id])
 
 
 # ---------- movement (movement-and-work.js) ----------
@@ -694,6 +703,10 @@ func pos_of(s: Dictionary) -> Dictionary:
 		var x := combat.assault_edge_x(stage.from, from, dir)
 		var p := clampf(stage.age / stage.dur, 0.0, 1.0)
 		return {"x": from.x + (x - from.x) * p, "y": from.y, "walk": p < 1.0 and absf(x - from.x) > 0.1, "flip": false}
+	if s.role in DUTY_ROLES:
+		var duty := duties.pos_override(s)
+		if not duty.is_empty():
+			return duty
 	if s.wounded and s.injury != null and s.rescuedBy == null:
 		return {"x": s.injury.x, "y": s.injury.y, "walk": false, "flip": false}
 	if s.rescuedBy != null:
@@ -791,9 +804,7 @@ func tick(dt: float) -> void:
 	G.dayMinute = fmod(G.dayMinute + dt * 1.5 * (0.28 if busy else 1.0), 1440.0)
 	if G.dayMinute < previous_day:
 		G.dayCount += 1
-		G.dayLosses = 0
-		G.dayArrivals = 0
-		msg("Dawn of day %d." % G.dayCount)
+		command.campaign_morning()
 	if G.attackStage != null:
 		G.attackStage.age = minf(G.attackStage.dur, G.attackStage.age + dt)
 	var due: Array = G.pending.filter(func(p): return p.at <= G.seconds)
@@ -811,6 +822,8 @@ func tick(dt: float) -> void:
 		c.x += c.wind * 12.0 * dt
 	G.smoke = G.smoke.filter(func(c): return c.age < 45)
 	_advance_moves(dt)
+	duties.step(dt)
+	command.step(dt)
 	if G.simAcc >= 0.2:
 		var step: float = G.simAcc
 		G.simAcc = 0.0
@@ -818,6 +831,8 @@ func tick(dt: float) -> void:
 		artillery.sim_step(step)
 		combat.sim_step(step)
 		if G.result == "":
+			duties.sim_step(step)
+			command.sim_step(step)
 			combat.gun_step(step)
 	if G.result == "":
 		combat.grenade_step(dt)

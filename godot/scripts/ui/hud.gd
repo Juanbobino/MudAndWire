@@ -14,6 +14,8 @@ var combat_status: Label
 var recall_button: Button
 var flare_button: Button
 var guns_panel: PanelContainer
+var command_panel: CommandPanel
+var command_button: Button
 var guns_detail: Label
 var gun_buttons: Array[Button] = []
 var end_panel: PanelContainer
@@ -24,7 +26,7 @@ var toast_label: Label
 var selection_panel: PanelContainer
 var selection_title: Label
 var selection_detail: Label
-var move_buttons: HBoxContainer
+var move_buttons: HFlowContainer
 var pause_button: Button
 var view_button: Button
 var speed_buttons: Array[Button] = []
@@ -61,6 +63,11 @@ func _ready() -> void:
 		b.pressed.connect(func(): Game.set_speed(i))
 		controls.add_child(b)
 		speed_buttons.append(b)
+	command_button = Button.new()
+	command_button.text = "Officers' tent"
+	command_button.tooltip_text = "Stores, trench works, the company and battalion (C)"
+	command_button.pressed.connect(func(): show_command(not command_panel.visible))
+	controls.add_child(command_button)
 	view_button = Button.new()
 	view_button.pressed.connect(func(): view_requested.emit("angled" if _view == "top" else "top"))
 	controls.add_child(view_button)
@@ -127,6 +134,13 @@ func _ready() -> void:
 		shells.add_child(b)
 		gun_buttons.append(b)
 
+	command_panel = CommandPanel.new()
+	command_panel.visible = false
+	add_child(command_panel)
+	command_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	command_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 12)
+	command_panel.position.y += 132
+
 	var feed_panel := PanelContainer.new()
 	feed_panel.custom_minimum_size = Vector2(360, 0)
 	add_child(feed_panel)
@@ -134,6 +148,8 @@ func _ready() -> void:
 	feed_panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 12)
 	feed = Label.new()
 	feed.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	# Keep the log short so it never hides the aid post and the rear routes.
+	feed.max_lines_visible = 6
 	feed.add_theme_font_size_override("font_size", 12)
 	feed.add_theme_color_override("font_color", UiTheme.MUTED)
 	feed_panel.add_child(feed)
@@ -150,8 +166,9 @@ func _ready() -> void:
 	sel.add_child(selection_title)
 	selection_detail = UiTheme.muted("")
 	sel.add_child(selection_detail)
-	move_buttons = HBoxContainer.new()
-	move_buttons.add_theme_constant_override("separation", 8)
+	move_buttons = HFlowContainer.new()
+	move_buttons.add_theme_constant_override("h_separation", 8)
+	move_buttons.add_theme_constant_override("v_separation", 6)
 	sel.add_child(move_buttons)
 
 	toast_label = Label.new()
@@ -249,10 +266,21 @@ func _combat_text() -> String:
 		parts.append("Enemy preparing to attack")
 	elif G.sides[0].cool.attack > 0 and ours == null:
 		parts.append("Next assault in %ds" % ceili(G.sides[0].cool.attack))
+	parts.append("Rations %.1f days%s" % [Game.command.ration_days(), " · HUNGRY" if G.hunger > 0 else ""])
+	if G.standTo:
+		parts.append("STAND-TO")
 	if not G.gas.is_empty():
 		parts.append("GAS")
 	parts.append("Wind → enemy" if G.wind == 1 else "Wind → our line")
 	return " · ".join(parts)
+
+
+## Opens the officers' tent (clicking the tent, or C) at a page.
+func show_command(open := true, page := "") -> void:
+	if not open:
+		command_panel.visible = false
+		return
+	command_panel.open(page if page != "" else command_panel.tab)
 
 
 ## Opens the field-gun orders (clicking the guns, or G).
@@ -300,20 +328,24 @@ func _refresh_selection() -> void:
 	selection_title.text = place.to_upper()
 	if men.size() == 1:
 		var s: Dictionary = men[0]
-		selection_detail.text = "%s %s · %s · %d/10 rounds · %d%% morale%s" % [
+		selection_detail.text = "%s %s · %s · %d/10 rounds · %d%% morale · %d%% fatigue%s" % [
 			Config.RANK[s.xp], s.name, Config.XPN[s.xp], s.rounds, roundi(Game.soldier_morale(s)),
-			_role_note(s)]
+			roundi(s.fat), _role_note(s)]
 	else:
 		var rounds := 0
 		var morale := 0.0
+		var fatigue := 0.0
 		for s in men:
 			rounds += s.rounds
 			morale += Game.soldier_morale(s)
-		selection_detail.text = "%d selected · %d rounds · %d%% morale" % [men.size(), rounds, roundi(morale / men.size())]
+			fatigue += s.fat
+		selection_detail.text = "%d selected · %d rounds · %d%% morale · %d%% fatigue" % [
+			men.size(), rounds, roundi(morale / men.size()), roundi(fatigue / men.size())]
 	var destinations := Game.move_destinations()
 	var front_line := men.any(func(s): return s.role == "line" and s.t == Game.G.F)
 	var blocker := Game.combat.attack_blocker() if front_line else ""
-	var key := "%s|%s|%s" % [destinations, front_line, blocker]
+	var duties := _duty_orders(men)
+	var key := "%s|%s|%s|%s" % [destinations, front_line, blocker, duties.map(func(d): return d[0] + d[2])]
 	if move_buttons.get_meta("key", "") == key:
 		return
 	move_buttons.set_meta("key", key)
@@ -331,8 +363,49 @@ func _refresh_selection() -> void:
 		attack.tooltip_text = blocker if blocker != "" else "Blow the whistle: the selected riflemen assault the enemy line."
 		attack.pressed.connect(Game.combat.order_attack)
 		move_buttons.add_child(attack)
-	if destinations.is_empty() and not front_line:
+	for d in duties:
+		var b := Button.new()
+		b.text = d[0]
+		b.disabled = d[2] != ""
+		b.tooltip_text = d[2] if d[2] != "" else d[3]
+		b.pressed.connect(d[1])
+		move_buttons.add_child(b)
+	if destinations.is_empty() and not front_line and duties.is_empty():
 		move_buttons.add_child(UiTheme.muted("Select riflemen in one line to give move orders."))
+
+
+func _route_sound(i: int) -> bool:
+	var routes: Dictionary = Game.G.links[i].routes
+	return routes.top.hp >= 100 and routes.bottom.hp >= 100
+
+
+## Work, rest and stretcher orders for the selection: [label, action, blocker, tooltip].
+func _duty_orders(men: Array) -> Array:
+	var G := Game.G
+	var D := Game.duties
+	var out: Array = []
+	if men.any(func(s): return s.role == "work" or Duties.rest_role(s)):
+		out.append(["Back to duty", D.order_back_to_line, "", "Working parties walk back; sleepers wake and return."])
+	var line: Array = men.filter(func(s): return s.role == "line" and not s.wounded)
+	if line.is_empty() or line.any(func(s): return s.t != line[0].t):
+		return out
+	var t: int = line[0].t
+	var T: Dictionary = G.trenches[t]
+	out.append(["Rebuild parapet (%d%%)" % roundi(T.cond), func(): D.order_selection_work("parapet"),
+		"The parapet is sound" if T.cond >= 100 else "", "The party digs until the parapet is whole, out of the firing line."])
+	if t > 0:
+		out.append(["Dig route ←", func(): D.order_selection_work("linkRear"),
+			"The route to the rear is sound" if _route_sound(t - 1) else "", "Repair the weaker communication trench toward the rear."])
+	if t < G.F:
+		out.append(["Dig route →", func(): D.order_selection_work("linkFwd"),
+			"The route forward is sound" if _route_sound(t) else "", "Repair the weaker communication trench toward the front."])
+	out.append(["Rest", D.order_rest, "" if D.rest_danger(line[0]) == "" else "Too dangerous to rest: " + D.rest_danger(line[0]),
+		"Stand the men down to sleep — in the dugout if the trench has one."])
+	if t == G.F and G.F < 5:
+		var down: bool = G.men.any(func(s): return s.alive and s.side == 0 and s.role == "down" and s.get("rescuedBy") == null)
+		out.append(["Stretcher party", D.order_stretcher, "" if down else "Nobody is lying out in no man's land",
+			"Climb out and bring in the wounded. Dangerous in daylight."])
+	return out
 
 
 func _role_note(s: Dictionary) -> String:
@@ -347,4 +420,14 @@ func _role_note(s: Dictionary) -> String:
 			return " · in the assault"
 		"retreat":
 			return " · falling back"
+		"work":
+			return " · on a working party"
+		"sleep", "waking", "restTravel":
+			return " · " + Game.duties.rest_description(s).to_lower()
+		"rotation":
+			return " · on relief"
+		"medic":
+			return " · stretcher bearer"
+		"rescue":
+			return " · out with a stretcher"
 	return ""
