@@ -149,12 +149,11 @@ func _ready() -> void:
 	command_panel.position.y += 44
 
 	journal_panel = JournalPanel.new()
-	journal_panel.visible = false
 	add_child(journal_panel)
-	journal_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	journal_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 14)
-	journal_panel.position.y += 44
 	journal_panel.settings_requested.connect(func(): show_settings(true))
+	journal_panel.object_requested.connect(func(kind): orders.open_object(kind))
+	journal_panel.command_requested.connect(func(page): show_command(true, page))
+	journal_panel.sector_requested.connect(func(t): Game.select_trench(t))
 
 	tutorial = TutorialGuide.new()
 	add_child(tutorial)
@@ -321,6 +320,7 @@ func _process(delta: float) -> void:
 			"smoke": "Click the battlefield to place the smoke screen"}.get(_aiming, "Click a target")
 		aim_hint.position = Vector2((size.x - aim_hint.size.x) / 2.0, 58)
 	_auto_open()
+	JournalPanel.record_snapshot()
 	orders.refresh()
 	# The panel hugs its contents at the foot of the screen, and the corner
 	# labels give way to it, as in the original.

@@ -1081,7 +1081,7 @@ func _test_guides() -> void:
 			if child is Label:
 				text += child.text + "\n"
 		if page == "morale":
-			check("Live trench breakdown" in text.to_upper() or "LIVE TRENCH BREAKDOWN" in text, "the morale guide shows the live trench breakdown")
+			check("live trench breakdown" in text.to_lower(), "the morale guide shows the live trench breakdown")
 			check("front line" in text.to_lower() and "points per 60 s" in text, "each trench shows its morale rate")
 		else:
 			check("DAILY RATION LEDGER" in text.to_upper() and "Opening" in text, "the rations guide shows the daily ledger")

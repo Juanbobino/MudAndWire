@@ -51,11 +51,12 @@ static func long_date(day: int) -> String:
 	return "%s %d May" % [Command.DAYS[posmod(3 + day, 7)], 31 + day]
 
 
-func clear() -> void:
+func clear(reset_scroll := true) -> void:
 	for child in body.get_children():
 		body.remove_child(child)
 		child.queue_free()
-	_scroll.scroll_vertical = 0
+	if reset_scroll:
+		_scroll.scroll_vertical = 0
 
 
 func ink(text: String, size := 14, colour := UiTheme.PAPER_INK, f: Font = null) -> Label:

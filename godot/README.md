@@ -40,7 +40,7 @@ The **Godot web build** workflow (`.github/workflows/godot-web.yml`) runs the ru
 | Hospital: the wounded and gas masks | Click the aid post |
 | Very light (at night) | `F`, or **Very light** in the orders panel with front-line men selected |
 | Keep the raiders flat under a flare | Hold `Space`, or **Go to ground** in the raid bar; **Abort** brings them home |
-| Company journal | `Tab`, the journal label bottom left, or **More** › **Company Journal** |
+| Company journal: the captain's overview, sector returns, casualties, reports and post, the field book, the morale and rations guides with the daily ration ledger | `Tab`, the journal label bottom left, or **More** › **Company Journal** |
 | Calendar and stores / trench works / troop deployment | `C` / `R` / `D` |
 | Campaign dispatches (scripted campaign) | `O` |
 | Game speed | `T` opens the speed menu (×1–×8) |
