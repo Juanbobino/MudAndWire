@@ -28,7 +28,7 @@ func _sprite() -> Sprite3D:
 		_texture.atlas = load(SHEET)
 		_texture.region = REGION
 	var s := Sprite3D.new()
-	s.texture = _texture
+	s.texture = SoldierView.outlined(_texture, WIDTH / REGION.size.x)
 	s.pixel_size = S * WIDTH / REGION.size.x
 	s.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	s.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
