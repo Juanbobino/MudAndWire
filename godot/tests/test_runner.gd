@@ -150,12 +150,17 @@ func _test_moves() -> void:
 
 
 func _test_terrain() -> void:
-	var mesh := TrenchTerrain.build(Game.trench_points, [0, 1, 2, 3])
+	Game.new_game("classic", "line")
+	TrenchTerrain.build_relief(false)
+	var mesh := TrenchTerrain.build()
 	check(mesh.get_surface_count() == 1, "terrain mesh builds")
-	var floor := TrenchTerrain.height_at(Vector2(Game.trench_x_at(2, 258), 258), Game.trench_points, [0, 1, 2, 3])
-	near(floor, -TrenchTerrain.DEPTH, "trench floor is recessed")
-	var field := TrenchTerrain.height_at(Vector2(500, 258), Game.trench_points, [0, 1, 2, 3])
-	near(field, 0.0, "no man's land is ground level")
+	near(TrenchTerrain.relief_at(Vector2(Game.trench_x_at(2, 258), 258)), -15.0, "trench floor is fifteen units down")
+	near(TrenchTerrain.relief_at(Vector2(500, 258)), 0.0, "no man's land is ground level")
+	check(TrenchTerrain.relief_at(Vector2(Game.trench_x_at(2, 258) + 17, 258)) > 0.5, "trench lips are raised")
+	var art := MapArt.ground_document(0.25)
+	var image := Image.new()
+	check(image.load_svg_from_string(art, 1.0) == OK and image.get_width() == 475, "ground art renders")
+	check(MapArt.ground_key() == MapArt.ground_key(), "ground key is stable")
 
 
 ## Runs the simulation for up to `seconds`, stopping early when `until` returns true.

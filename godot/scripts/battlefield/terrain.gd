@@ -1,34 +1,52 @@
 class_name TrenchTerrain
 extends RefCounted
-## Builds the battlefield ground as a height-field mesh with the trenches dug in.
+## The battlefield ground, as the original's 2.5D view draws it
+## (battlefield-depth.js): the ground picture (MapArt) laid over a relief.
 ##
-## Trench centre-lines come from the original map data, so soldiers, routes and
-## billets line up exactly. Trenches are real recesses: a duckboard floor, earth
-## walls and a raised parapet, lit by the scene's sun.
+## The relief comes from the same recipe: the trench network is stroked in
+## five nested widths, each colour standing for a height (raised lips, a
+## sloping earthen face, a level floor fifteen units down), the rear ramps are
+## painted in climbing circles, and the picture is sampled on a 5-unit grid.
+## Each vertex keeps the original's relief light. The original lifts heights
+## straight up the screen; under this camera's 52° elevation a height shows at
+## cos 52° of its length, so heights are stretched by 1 / cos 52°.
 
 ## World units per map unit. The map is about 1000 x 520 units.
 const S := 0.05
-## Grid spacing in map units.
-const STEP := 4.0
-const X_MIN := -340.0
-const X_MAX := 1340.0
-const Y_MIN := -420.0
-const Y_MAX := 940.0
+const REGION := MapArt.REGION
+## Grid spacing, in map units.
+const STEP := 5.0
+## The original's relief canvas resolution, in pixels per map unit.
+const RELIEF_SCALE := 0.5
+## Map-unit heights to world heights (see above).
+const LIFT := S / 0.6156615
+const RAMPS: Array[String] = ["M65 470L22 470 0 480 -36 480", "M65 80L22 80 0 90 -36 90"]
 
-## Trench profile, in map units from the centre-line.
-const FLOOR_HALF := 8.0
-const WALL_OUTER := 13.0
-const PARAPET_OUTER := 22.0
-## Trench depth and parapet height, in world units.
-const DEPTH := 0.85
-const PARAPET := 0.14
+const GROUND_SHADER := "
+shader_type spatial;
+render_mode unshaded, cull_disabled;
+uniform sampler2D ground : filter_linear, repeat_disable;
+uniform sampler2D earth : filter_nearest, repeat_enable;
+uniform vec4 region;
+uniform vec3 tint = vec3(1.0);
+varying vec2 map;
+void vertex() {
+	map = UV * region.zw + region.xy;
+}
+// The browser blends and shades in display colours; with the linear tone
+// mapper this renderer passes colours straight through, so do the same.
+void fragment() {
+	vec4 g = texture(ground, UV);
+	vec3 e = texture(earth, map / 32.0).rgb;
+	ALBEDO = mix(e, g.rgb, g.a) * COLOR.rgb * tint;
+}
+"
 
-const C_FLOOR := Color("#4a3a2a")
-const C_WALL := Color("#2f261e")
-const C_PARAPET := Color("#6d5a43")
-const C_GROUND := Color("#4f4236")
-const C_GROUND_DARK := Color("#43382d")
-const C_MUD := Color("#3e352b")
+## The relief grid: heights in map units (negative is down), nx by ny.
+static var heights := PackedFloat32Array()
+static var nx := 0
+static var ny := 0
+static var with_sap := false
 
 
 ## Map point (x, y) to a world position at height h.
@@ -41,159 +59,137 @@ static func map_point(p: Vector3) -> Vector2:
 	return Vector2(p.x / S, p.z / S)
 
 
-## Unclamped trench x at depth y, continuing the zigzag beyond the map's ends.
-static func trench_x_full(pts: PackedVector2Array, y: float) -> float:
-	var v := y
-	if v < 0.0 or v > 520.0:
-		v = fposmod(v - 70.0, 420.0) + 70.0
-	for i in range(1, pts.size()):
-		if v <= pts[i].y:
-			var a := pts[i - 1]
-			var b := pts[i]
-			return a.x + (b.x - a.x) * (v - a.y) / maxf(b.y - a.y, 0.001)
-	return pts[pts.size() - 1].x
+## The relief strokes as an SVG document (depthRelief's canvas).
+static func relief_document(sap: bool) -> String:
+	var R := REGION
+	var lines: Array = []
+	for d in Config.TRENCH_PATHS:
+		var p := MapArt.pts(d)
+		lines.append([Vector2(p[0].x, R.position.y - 50)] + p + [Vector2(p[-1].x, R.end.y + 50)])
+	var cp := MapArt.connection_paths()
+	for i in cp.size():
+		var p := MapArt.pts(cp[i])
+		if sap:
+			p.pop_back()
+			p[-1] = Vector2(Game.trench_x_at(2 if i % 2 == 0 else 3, p[-1].y), p[-1].y)
+		lines.append(p)
+	if sap:
+		for route in MapArt.link_paths(2):
+			lines.append(route.pts)
+	var d := PackedStringArray()
+	for line in lines:
+		d.append(MapArt.path_d(line))
+	var path := "".join(d)
+	var strokes := PackedStringArray()
+	for course in [[48, "rgb(0,65,0)"], [38, "rgb(0,160,0)"], [30, "rgb(40,0,0)"], [24, "rgb(180,0,0)"], [18, "rgb(255,0,0)"]]:
+		strokes.append("<path d=\"%s\" stroke=\"%s\" stroke-width=\"%d\"/>" % [path, course[1], course[0]])
+	# Both rear connections gradually climb to the surface duckwalk.
+	var circles := PackedStringArray()
+	for ramp in RAMPS:
+		for q in MapArt.sample(MapArt.pts(ramp), 2, 0, 62):
+			var amount := maxf(0.0, 1.0 - maxf(0.0, q.s - 22) / 40.0)
+			circles.append("<circle cx=\"%s\" cy=\"%s\" r=\"12\" fill=\"rgb(%d,0,0)\"/>" % [MapArt.f1(q.x), MapArt.f1(q.y), roundi(255 * amount)])
+	return "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"%s %s %s %s\" width=\"%d\" height=\"%d\"><rect x=\"%s\" y=\"%s\" width=\"%s\" height=\"%s\" fill=\"#000\"/><g fill=\"none\" stroke-linejoin=\"round\" stroke-linecap=\"round\">%s</g>%s</svg>" % [
+		MapArt.n(R.position.x), MapArt.n(R.position.y), MapArt.n(R.size.x), MapArt.n(R.size.y),
+		ceili(R.size.x * RELIEF_SCALE), ceili(R.size.y * RELIEF_SCALE),
+		MapArt.n(R.position.x), MapArt.n(R.position.y), MapArt.n(R.size.x), MapArt.n(R.size.y), "".join(strokes), "".join(circles)]
 
 
-static func _segment_distance(p: Vector2, a: Vector2, b: Vector2) -> float:
-	var ab := b - a
-	var t := clampf((p - a).dot(ab) / maxf(ab.length_squared(), 0.0001), 0.0, 1.0)
-	return p.distance_to(a + ab * t)
+## Samples the relief strokes into the height grid.
+static func build_relief(sap: bool) -> void:
+	with_sap = sap
+	var image := Image.new()
+	image.load_svg_from_string(relief_document(sap), 1.0)
+	var w := image.get_width()
+	var h := image.get_height()
+	nx = ceili(REGION.size.x / STEP) + 1
+	ny = ceili(REGION.size.y / STEP) + 1
+	heights.resize(nx * ny)
+	for j in ny:
+		for i in nx:
+			var u := mini(w - 1, roundi(i * STEP * RELIEF_SCALE))
+			var v := mini(h - 1, roundi(j * STEP * RELIEF_SCALE))
+			var c := image.get_pixel(u, v)
+			heights[j * nx + i] = -c.r * 15.0 + c.g * 4.5
 
 
-## Distance from a map point to the nearest dug trench centre-line.
-static func trench_distance(p: Vector2, fire: Array, links: Array) -> float:
-	var d := INF
-	for pts in fire:
-		d = minf(d, absf(p.x - trench_x_full(pts, p.y)))
-	for seg in links:
-		var a: Vector2 = seg[0]
-		var b: Vector2 = seg[1]
-		if p.x < minf(a.x, b.x) - PARAPET_OUTER or p.x > maxf(a.x, b.x) + PARAPET_OUTER:
-			continue
-		if p.y < minf(a.y, b.y) - PARAPET_OUTER or p.y > maxf(a.y, b.y) + PARAPET_OUTER:
-			continue
-		d = minf(d, _segment_distance(p, a, b))
-	return d
-
-
-## Height of the ground for a given distance from a trench.
-static func profile(d: float) -> float:
-	if d <= FLOOR_HALF:
-		return -DEPTH
-	if d <= WALL_OUTER:
-		var w := (d - FLOOR_HALF) / (WALL_OUTER - FLOOR_HALF)
-		return lerpf(-DEPTH, PARAPET, smoothstep(0.0, 1.0, w))
-	if d <= PARAPET_OUTER:
-		var q := (d - WALL_OUTER) / (PARAPET_OUTER - WALL_OUTER)
-		return PARAPET * (1.0 - smoothstep(0.0, 1.0, q))
-	return 0.0
-
-
-static func _colour(d: float, x: float, noise: float) -> Color:
-	if d <= FLOOR_HALF:
-		return C_FLOOR.lerp(C_MUD, noise * 0.5)
-	if d <= WALL_OUTER:
-		return C_WALL.lerp(C_FLOOR, (WALL_OUTER - d) / (WALL_OUTER - FLOOR_HALF) * 0.35)
-	if d <= PARAPET_OUTER:
-		return C_PARAPET.lerp(C_GROUND, (d - WALL_OUTER) / (PARAPET_OUTER - WALL_OUTER))
-	var no_mans_land := smoothstep(330.0, 420.0, x) * (1.0 - smoothstep(580.0, 670.0, x))
-	var base := C_GROUND.lerp(C_GROUND_DARK, noise)
-	return base.lerp(C_MUD, no_mans_land * 0.6)
-
-
-## Builds the terrain mesh. `dug_links` lists which communication trenches exist:
-## indices into Config.CONNECTION_PATHS, plus "sap" for the central sap.
-static func build(fire_trenches: Array[PackedVector2Array], dug_links: Array) -> ArrayMesh:
-	var link_segments := []
-	var paths := []
-	for i in dug_links:
-		paths.append(Config.SAP_PATH if i is String else Config.CONNECTION_PATHS[i])
-	for d in paths:
-		var pts := Config.parse_path(d)
-		for i in range(1, pts.size()):
-			link_segments.append([pts[i - 1], pts[i]])
-
-	var noise := FastNoiseLite.new()
-	noise.seed = 54113
-	noise.frequency = 0.02
-	var craters := FastNoiseLite.new()
-	craters.seed = 9127
-	craters.noise_type = FastNoiseLite.TYPE_CELLULAR
-	craters.frequency = 0.012
-
-	var cols := int((X_MAX - X_MIN) / STEP) + 1
-	var rows := int((Y_MAX - Y_MIN) / STEP) + 1
-	var heights := PackedFloat32Array()
-	heights.resize(cols * rows)
-	var colours := PackedColorArray()
-	colours.resize(cols * rows)
-	for r in rows:
-		var y := Y_MIN + r * STEP
-		for c in cols:
-			var x := X_MIN + c * STEP
-			var p := Vector2(x, y)
-			var d := trench_distance(p, fire_trenches, link_segments)
-			var n := noise.get_noise_2d(x, y) * 0.5 + 0.5
-			var h := profile(d)
-			if d > PARAPET_OUTER:
-				h += (n - 0.5) * 0.12
-				# Shell holes, deepest in no man's land.
-				var field := 0.35 + 0.65 * smoothstep(330.0, 420.0, x) * (1.0 - smoothstep(580.0, 670.0, x))
-				var cell := craters.get_noise_2d(x, y)
-				if cell < -0.82:
-					h -= (-0.82 - cell) * 2.2 * field
-			heights[r * cols + c] = h
-			colours[r * cols + c] = _colour(d, x, n)
-
+## The relief mesh with the original's light at each vertex.
+static func build() -> ArrayMesh:
+	var count := nx * ny
 	var vertices := PackedVector3Array()
-	vertices.resize(cols * rows)
-	var normals := PackedVector3Array()
-	normals.resize(cols * rows)
-	for r in rows:
-		for c in cols:
-			var i := r * cols + c
-			vertices[i] = world(X_MIN + c * STEP, Y_MIN + r * STEP, heights[i])
-			var hl := heights[i - 1] if c > 0 else heights[i]
-			var hr := heights[i + 1] if c < cols - 1 else heights[i]
-			var hu := heights[i - cols] if r > 0 else heights[i]
-			var hd := heights[i + cols] if r < rows - 1 else heights[i]
-			normals[i] = Vector3(hl - hr, 2.0 * STEP * S, hu - hd).normalized()
-
+	vertices.resize(count)
+	var uvs := PackedVector2Array()
+	uvs.resize(count)
+	var colours := PackedColorArray()
+	colours.resize(count)
+	var H := heights
+	for j in ny:
+		for i in nx:
+			var k := j * nx + i
+			var x := REGION.position.x + i * STEP
+			var y := REGION.position.y + j * STEP
+			vertices[k] = world(x, y, H[k] * LIFT)
+			uvs[k] = Vector2((x - REGION.position.x) / REGION.size.x, (y - REGION.position.y) / REGION.size.y)
+			var dx := (H[j * nx + mini(nx - 1, i + 1)] - H[j * nx + maxi(0, i - 1)]) / (STEP * 2)
+			var dy := (H[mini(ny - 1, j + 1) * nx + i] - H[maxi(0, j - 1) * nx + i]) / (STEP * 2)
+			# Flat earth keeps its exact colours; only bank faces are shaded.
+			var light := clampf(0.45 + 0.55 * (0.45 * dx + 0.55 * dy + 0.7) / (0.7 * Vector3(dx, dy, 1).length()), 0.5, 1.13)
+			colours[k] = Color(light, light, light)
 	var indices := PackedInt32Array()
-	indices.resize((cols - 1) * (rows - 1) * 6)
-	var k := 0
-	for r in rows - 1:
-		for c in cols - 1:
-			var i := r * cols + c
-			indices[k] = i
-			indices[k + 1] = i + 1
-			indices[k + 2] = i + cols
-			indices[k + 3] = i + 1
-			indices[k + 4] = i + cols + 1
-			indices[k + 5] = i + cols
-			k += 6
-
+	indices.resize((nx - 1) * (ny - 1) * 6)
+	var n := 0
+	for j in ny - 1:
+		for i in nx - 1:
+			var a := j * nx + i
+			var b := a + 1
+			var c := a + nx
+			var d := c + 1
+			indices[n] = a
+			indices[n + 1] = b
+			indices[n + 2] = c
+			indices[n + 3] = b
+			indices[n + 4] = d
+			indices[n + 5] = c
+			n += 6
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	arrays[Mesh.ARRAY_VERTEX] = vertices
-	arrays[Mesh.ARRAY_NORMAL] = normals
+	arrays[Mesh.ARRAY_TEX_UV] = uvs
 	arrays[Mesh.ARRAY_COLOR] = colours
 	arrays[Mesh.ARRAY_INDEX] = indices
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
-	var material := StandardMaterial3D.new()
-	material.vertex_color_use_as_albedo = true
-	material.roughness = 1.0
-	material.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
-	mesh.surface_set_material(0, material)
 	return mesh
 
 
-## Height of the ground at a map point (for placing soldiers and props).
-static func height_at(p: Vector2, fire_trenches: Array, dug_links: Array) -> float:
-	var segments := []
-	for i in dug_links:
-		var pts := Config.parse_path(Config.SAP_PATH if i is String else Config.CONNECTION_PATHS[i])
-		for j in range(1, pts.size()):
-			segments.append([pts[j - 1], pts[j]])
-	return profile(trench_distance(p, fire_trenches, segments))
+static func make_material() -> ShaderMaterial:
+	var shader := Shader.new()
+	shader.code = GROUND_SHADER
+	var material := ShaderMaterial.new()
+	material.shader = shader
+	material.set_shader_parameter("region", Vector4(REGION.position.x, REGION.position.y, REGION.size.x, REGION.size.y))
+	var tile := Image.new()
+	tile.load_svg_from_string(MapArt.earth_tile_document(4.0), 1.0)
+	material.set_shader_parameter("earth", ImageTexture.create_from_image(tile))
+	return material
+
+
+## Ground height at a map point, in map units (battlefieldGroundHeight).
+static func relief_at(p: Vector2) -> float:
+	if heights.is_empty():
+		return 0.0
+	var fx := (p.x - REGION.position.x) / STEP
+	var fy := (p.y - REGION.position.y) / STEP
+	if fx < 0 or fy < 0 or fx > nx - 1 or fy > ny - 1:
+		return 0.0
+	var i := mini(nx - 2, floori(fx))
+	var j := mini(ny - 2, floori(fy))
+	var tx := fx - i
+	var ty := fy - j
+	var H := heights
+	return (H[j * nx + i] * (1 - tx) + H[j * nx + i + 1] * tx) * (1 - ty) + (H[(j + 1) * nx + i] * (1 - tx) + H[(j + 1) * nx + i + 1] * tx) * ty
+
+
+## World height of the ground at a map point (for placing soldiers and props).
+static func height_at(p: Vector2, _fire: Array = [], _links: Array = []) -> float:
+	return relief_at(p) * LIFT

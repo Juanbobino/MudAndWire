@@ -19,6 +19,7 @@ var top_view := true
 
 var _soft: Texture2D
 var _quad: QuadMesh
+var _lamp_texture: GradientTexture2D
 var _shell_mesh: CapsuleMesh
 var _crater_texture: Texture2D
 var _scorch_texture: Texture2D
@@ -407,6 +408,25 @@ func _lamp_positions() -> Array:
 	return out
 
 
+## The lamplight gradient (radialGradient#lamplight).
+func _lamp_light() -> Texture2D:
+	if _lamp_texture == null:
+		var g := Gradient.new()
+		g.set_offset(0, 0.0)
+		g.set_color(0, Color(Color("#ffb65a"), 0.75))
+		g.set_offset(1, 1.0)
+		g.set_color(1, Color(Color("#e98d3a"), 0.0))
+		g.add_point(0.35, Color(Color("#e98d3a"), 0.3))
+		_lamp_texture = GradientTexture2D.new()
+		_lamp_texture.gradient = g
+		_lamp_texture.fill = GradientTexture2D.FILL_RADIAL
+		_lamp_texture.fill_from = Vector2(0.5, 0.5)
+		_lamp_texture.fill_to = Vector2(1.0, 0.5)
+		_lamp_texture.width = 128
+		_lamp_texture.height = 128
+	return _lamp_texture
+
+
 func _draw_lamps() -> void:
 	var opacity := minf(1.0, Game.night_strength() / 0.68)
 	if opacity < 0.05:
@@ -417,14 +437,15 @@ func _draw_lamps() -> void:
 	var n := 0
 	for p in _lamp_positions():
 		var door: bool = p.kind == "door"
-		var glow := _take("lamp-glow", n, _quad, _material("lamp-glow", Color(LAMP_COLOUR, 0.55), true, false))
+		var glow := _take("lamp-glow", n, _quad, _material("lamp-glow", Color.WHITE, false, false, _lamp_light()))
 		glow.rotation = Vector3(-PI / 2.0, 0.0, 0.0)
 		glow.position = TrenchTerrain.world(p.x, p.y, 0.68 if top_view else ground.call(Vector2(p.x, p.y)) + 0.08)
-		glow.scale = Vector3.ONE * (34.0 if door else 66.0) * S
-		glow.transparency = 1.0 - opacity * (0.5 if door else 1.0) * flicker * 0.32
-		var lamp := _take("lamp", n, _quad, _material("lamp", Color("#f3c96b"), true))
+		# The original's lamplight: a radial glow of 20 or 42 units, screened over the ground.
+		glow.scale = Vector3.ONE * (40.0 if door else 84.0) * S
+		glow.transparency = 1.0 - opacity * (0.5 if door else 1.0) * flicker
+		var lamp := _take("lamp", n, _quad, _material("lamp", Color("#f3c96b"), false))
 		lamp.position = TrenchTerrain.world(p.x, p.y, _height(p.x, p.y, 0.45))
-		lamp.scale = Vector3.ONE * (0.0 if door else 0.12)
+		lamp.scale = Vector3.ONE * (0.0 if door else 0.2)
 		lamp.transparency = 1.0 - opacity
 		n += 1
 	_hide_from("lamp-glow", n)

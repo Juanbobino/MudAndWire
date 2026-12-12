@@ -17,6 +17,9 @@ const S := TrenchTerrain.S
 ## Screen radius (pixels at default zoom) within which a click picks a soldier.
 const PICK_RADIUS := 20.0
 const DRAG_THRESHOLD := 6.0
+## Ground picture resolution, in pixels per map unit (the original's 1.4).
+const GROUND_SCALE := 1.4
+const GROUND_SCALE_WEB := 1.0
 
 var rig: CameraRig
 var terrain: MeshInstance3D
@@ -42,6 +45,12 @@ var _drag_start := Vector2.ZERO
 var _dragging := false
 var _pressed := false
 var _soldier_layer: Node3D
+var _ground_material: ShaderMaterial
+var _ground_texture: ImageTexture
+var _ground_key := ""
+var _ground_check := 0.0
+var _ground_task := -1
+var _ground_image: Image
 
 
 func _ready() -> void:
@@ -59,10 +68,14 @@ func _ready() -> void:
 	env.ambient_light_source = Environment.AMBIENT_SOURCE_COLOR
 	env.ambient_light_color = Color("#8a7d68")
 	env.ambient_light_energy = 0.55
-	env.tonemap_mode = Environment.TONE_MAPPER_FILMIC
+	# The ground and the figures carry the original's own colours.
+	env.tonemap_mode = Environment.TONE_MAPPER_LINEAR
 	environment.environment = env
 	add_child(environment)
 	terrain = MeshInstance3D.new()
+	terrain.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	_ground_material = TrenchTerrain.make_material()
+	terrain.material_override = _ground_material
 	add_child(terrain)
 	_soldier_layer = Node3D.new()
 	add_child(_soldier_layer)
@@ -109,7 +122,9 @@ func rebuild() -> void:
 	_dug_links = [0, 1, 2, 3]
 	if Game.G.links[2].dug:
 		_dug_links.append("sap")
-	terrain.mesh = TrenchTerrain.build(_fire_trenches, _dug_links)
+	_build_relief()
+	_ground_key = ""
+	_ground_check = 0.0
 	for child in _soldier_layer.get_children():
 		child.queue_free()
 	soldiers.clear()
@@ -137,6 +152,61 @@ func _apply_view() -> void:
 		flags[t].position = TrenchTerrain.world(base.x, base.y, 0.6 if top else _ground(base))
 		flags[t].rotation.x = -PI / 2.0 if top else 0.0
 		flags[t].visible = true
+
+
+## The relief follows the central sap once it is dug through.
+func _build_relief() -> void:
+	TrenchTerrain.build_relief(Game.central_sap_built())
+	terrain.mesh = TrenchTerrain.build()
+
+
+## Repaints the ground picture when what it shows has changed (craters, wire,
+## works, damage). The SVG is rendered off the main thread where possible.
+func _update_ground(delta: float) -> void:
+	if _ground_task >= 0:
+		if not WorkerThreadPool.is_task_completed(_ground_task):
+			return
+		WorkerThreadPool.wait_for_task_completion(_ground_task)
+		_ground_task = -1
+		_show_ground_image()
+	_ground_check -= delta
+	if _ground_check > 0:
+		return
+	_ground_check = 0.4
+	if Game.central_sap_built() != TrenchTerrain.with_sap:
+		_build_relief()
+	var key := MapArt.ground_key()
+	if key == _ground_key:
+		return
+	_ground_key = key
+	var svg := MapArt.ground_document(GROUND_SCALE_WEB if OS.has_feature("web") else GROUND_SCALE)
+	_ground_image = Image.new()
+	var image := _ground_image
+	if OS.has_feature("web") or OS.get_processor_count() < 2:
+		# Web builds may have no threads: render in place.
+		image.load_svg_from_string(svg, 1.0)
+		_show_ground_image()
+		return
+	_ground_task = WorkerThreadPool.add_task(func(): image.load_svg_from_string(svg, 1.0), true, "ground art")
+
+
+func _show_ground_image() -> void:
+	if _ground_texture == null or _ground_texture.get_size() != Vector2(_ground_image.get_size()):
+		_ground_texture = ImageTexture.create_from_image(_ground_image)
+		_ground_material.set_shader_parameter("ground", _ground_texture)
+	else:
+		_ground_texture.update(_ground_image)
+
+
+## The original's night shading (nightTone): the ground darkens toward
+## a blue-grey, then the whole scene takes the units' tint.
+func _update_ground_tint() -> void:
+	var k := minf(1.0, Game.night_strength() / 0.68)
+	var o := minf(1.0, k * 1.5)
+	var ground := Color("#c89c78").lerp(Color("#646f78"), k)
+	var units := Color("#e8d0b4").lerp(Color("#a9b3b8"), k)
+	var tint := Color.WHITE.lerp(ground, o) * Color.WHITE.lerp(units, o)
+	_ground_material.set_shader_parameter("tint", Vector3(tint.r, tint.g, tint.b))
 
 
 func _ground(p: Vector2) -> float:
@@ -186,6 +256,8 @@ func _process(delta: float) -> void:
 	rear.refresh(rig.view == "top")
 	_update_rings()
 	_update_daylight()
+	_update_ground(delta)
+	_update_ground_tint()
 
 
 ## The supply and replacement parties walking up the rear route.
