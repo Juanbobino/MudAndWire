@@ -12,7 +12,7 @@ const LESSONS := [
 	["company", "Your company", "Keep the company supplied, rested and able to hold its trenches. Your three lines are on the left; the enemy is across the wire. Click one soldier, then Shift-click another to select a group."],
 	["lines", "Select a line", "Click a friendly flag to select the fit riflemen in that line. From left to right your lines are the supply line, the second line and the front line."],
 	["movement", "Move through the trenches", "With men selected, right-click a neighbouring line, or use the ← / → buttons in the selection panel. They walk along the communication trenches. Each line holds ten men."],
-	["journal", "The company journal", "Press {journal} (or Journal, top right) for battalion and weekly orders, company reports, the post and the field book of every man. The battlefield clock is held while it is open."],
+	["journal", "The company journal", "Press {journal} (or Journal, top right) for battalion and weekly orders, company reports, the post, the field book of every man, and the Guides: the rules of morale and rations, with the daily ration ledger. The battlefield clock is held while it is open."],
 	["command", "The officers' tent", "Press {command} (or click the tent in the rear) for stores and deliveries, trench works, the company's posture and rotations, intelligence and talks with battalion."],
 	["time", "Time and pause", "Use ×2, ×4 or ×8 (or {speed}) to speed the day up; attacks drop back to ×1. Press {pause} to pause and again to resume."],
 	["works", "Prepare the position", "Open the Works page of the officers' tent and order a work on one of your trenches: repairs, upgrades, wire, a dugout, an observation post or drainage. Work costs stores and takes men out of the firing line."],

@@ -934,7 +934,7 @@ func dispatch_recon(scout: Dictionary) -> void:
 	scout.job = null
 	scout.t = -1
 	G.selection.erase(scout.id)
-	Game.command.ration_change(-RECON_RATIONS)
+	Game.command.ration_change(-RECON_RATIONS, "Reconnaissance provisions")
 	G.reconPlan = null
 	Game.msg("Night reconnaissance dispatched: %s leaves on patrol. Expected %s at 06:00. Two rations issued." % [
 		Game.combat.label(scout), Command.date_text(due_day)])

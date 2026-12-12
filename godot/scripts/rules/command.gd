@@ -197,7 +197,7 @@ func advance_supply_runs(dt: float) -> void:
 		else:
 			var v: Dictionary = r.stores
 			var s: Dictionary = G.sides[0]
-			ration_change(v.rations)
+			ration_change(v.rations, "Supply delivery")
 			s.ammo += v.ammo
 			G.trenches[0].rifleStock += v.rifleRounds
 			G.trenches[0].grenadeStock += v.grenades
@@ -264,12 +264,39 @@ func food_recovery() -> float:
 	return 0.35 if h >= 480 else (0.5 if h >= 240 else (0.65 if h > 0 else 1.0))
 
 
-## Ports mwRationChange(): rations never go below zero.
-func ration_change(amount: float) -> float:
+## Ports mwLedgerDay(): today's entry in the daily ration ledger.
+func ledger_day() -> Dictionary:
+	if not G.has("rationLedger"):
+		G.rationLedger = []
+	for e in G.rationLedger:
+		if e.day == G.dayCount:
+			return e
+	var entry := {"day": G.dayCount, "opening": G.sides[0].rations, "sources": {}, "closing": G.sides[0].rations}
+	G.rationLedger.append(entry)
+	return entry
+
+
+## Ports mwRationChange(): rations never go below zero, and every change is
+## entered in the day's ledger under its source.
+func ration_change(amount: float, source := "Other recorded stores change") -> float:
 	var p: Dictionary = G.sides[0]
+	var entry := ledger_day()
 	var before: float = p.rations
 	p.rations = maxf(0.0, before + amount)
-	return p.rations - before
+	var actual: float = p.rations - before
+	if actual != 0.0:
+		entry.sources[source] = entry.sources.get(source, 0.0) + actual
+		entry.closing = p.rations
+	return actual
+
+
+## Ports pendingSupplyText(): food on its way, by date.
+func pending_supply_text() -> String:
+	var lines: Array = []
+	for e in G.calendarEvents:
+		if e.status == "expected" and e.get("rations", 0.0) > 0 and e.day >= G.dayCount:
+			lines.append("%s · %.1f rations%s" % [date_text(e.day), e.rations, " (delayed)" if e.get("delayed", false) else ""])
+	return "No food deliveries are expected. Ask battalion from the officers' tent." if lines.is_empty() else " · ".join(lines)
 
 
 ## Ports the ration part of supplyReadinessStep(): meals, hunger and its stages.
@@ -284,7 +311,7 @@ func ration_step(step: float) -> void:
 		G.lowFoodWarned = false
 	var need := rate * step
 	var available := minf(p.rations, need)
-	ration_change(-available)
+	ration_change(-available, "Meals and daily consumption")
 	if available < need:
 		G.hunger += (1.0 - available / need) * step if need > 0 else 0.0
 		var stage := 3 if G.hunger >= 480 else (2 if G.hunger >= 240 else 1)
@@ -361,6 +388,7 @@ func stand_to_step() -> void:
 func campaign_morning() -> void:
 	if Game.campaign.dawn_begin():
 		return
+	ledger_day()
 	var s: Dictionary = G.sides[0]
 	if weekday(G.dayCount) == 1:
 		Game.settle_friendly_billets()
@@ -826,7 +854,7 @@ func surplus_trade() -> void:
 	for s in men:
 		s.alive = false
 	Game.purge_dead()
-	ration_change(n)
+	ration_change(n, "Surplus reinforcement exchange")
 	G.sides[0].ammo += n * 2
 	G.surplusOffer = null
 	Game.msg("The surplus detail returns to the depot. Stores issue %d ration%s and %d munitions in exchange." % [n, "" if n == 1 else "s", n * 2])

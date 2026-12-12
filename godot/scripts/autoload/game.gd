@@ -36,6 +36,7 @@ var duties := Duties.new()
 var command := Command.new()
 var raids := Raids.new()
 var campaign := Campaign.new()
+var life := TrenchLife.new()
 ## While true (the journal is open) the battlefield clock is held, as in the original's dispatches.
 var held := false
 
@@ -197,6 +198,7 @@ func new_game(mode := "classic", difficulty := "line") -> void:
 	command.init_state()
 	raids.init_state()
 	campaign.init_state()
+	life.init_state()
 	vision.reset()
 	held = false
 	G.started = true
@@ -765,6 +767,8 @@ func pos_of(s: Dictionary) -> Dictionary:
 	if s.role == "mg":
 		var spot := machine_gun_crew_spot(s)
 		return {"x": spot.x, "y": spot.y, "walk": false, "flip": false}
+	if s.role == "line" and s.has("localWalk"):
+		return life.walk_position(s)
 	var base = ensure_waiting_spot(s)
 	if base == null:
 		base = trench_billet(clampi(s.t, 0, 5), 258.0)
@@ -851,6 +855,7 @@ func tick(dt: float) -> void:
 		c.x += c.wind * 12.0 * dt
 	G.smoke = G.smoke.filter(func(c): return c.age < 45)
 	_advance_moves(dt)
+	life.step(dt)
 	duties.step(dt)
 	command.step(dt)
 	raids.step(dt)
@@ -863,6 +868,7 @@ func tick(dt: float) -> void:
 		combat.sim_step(step)
 		if G.result == "":
 			duties.sim_step(step)
+			life.sim_step(step)
 			command.sim_step(step)
 			combat.gun_step(step)
 	if G.result == "":

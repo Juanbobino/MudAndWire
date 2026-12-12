@@ -495,7 +495,7 @@ func _weather_step(dt: float) -> void:
 	else:
 		var side: Dictionary = G.sides[0]
 		var loss := mini(2, floori(side.rations))
-		side.rations -= loss
+		Game.command.ration_change(-loss, "Damp stores spoilage")
 		side.equipment = maxf(0.0, side.equipment - 2)
 		Game.msg("A damp stores inspection finds spoiled rations and corroded fittings. %d rations and some equipment readiness are lost." % loss)
 	G.nextEvent = Game.rnd(300, 600)

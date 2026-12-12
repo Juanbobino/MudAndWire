@@ -325,7 +325,7 @@ func start_trench_work(type: String, idx: int) -> bool:
 	crew = crew.slice(0, W.men)
 	var arrives := assign_work_party(crew, {"type": "trenchWork", "idx": idx})
 	G.sides[0].ammo -= W.ammo
-	Game.command.ration_change(-W.rations)
+	Game.command.ration_change(-W.rations, "Trench work: " + W.name)
 	for x in crew:
 		G.selection.erase(x.id)
 	T.project = {

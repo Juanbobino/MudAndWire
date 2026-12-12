@@ -3,6 +3,8 @@ extends Node3D
 ## The battlefield scene: terrain, lighting, soldiers, flags and camera, plus
 ## mouse selection and orders. Game rules live in the Game autoload.
 
+## A click on one soldier or a friendly flag: the men may answer (company remarks).
+signal remark_requested(kind: String, id: int)
 signal view_changed(view: String)
 ## The player clicked the field guns in the rear.
 signal guns_clicked
@@ -352,6 +354,8 @@ func _click(at: Vector2, additive: bool) -> void:
 		else:
 			ids = [best_id]
 		Game.set_selection(ids)
+		if not additive:
+			remark_requested.emit("soldier", best_id)
 		return
 	var guns := rig.map_to_screen(RearArea.GUNS, 0.6 if rig.view == "top" else 0.5)
 	if at.distance_to(guns) < 60.0 / rig.zoom:
@@ -364,6 +368,7 @@ func _click(at: Vector2, additive: bool) -> void:
 	var flag := _flag_at(at)
 	if flag and flag.own:
 		Game.select_trench(flag.trench)
+		remark_requested.emit("trench", flag.trench)
 		return
 	if not additive:
 		Game.set_selection([])

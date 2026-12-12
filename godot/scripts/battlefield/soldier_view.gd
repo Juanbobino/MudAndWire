@@ -1,17 +1,23 @@
 class_name SoldierView
 extends Node3D
-## One soldier on the battlefield: his sprite, ground shadow and selection ring.
+## One soldier on the battlefield: his sprite, ground shadow and selection ring,
+## and the cigarette and smoke of a man having a smoke in a quiet trench.
 ## The sprite always faces the camera, like the original's upright figures.
 
 const S := TrenchTerrain.S
 ## Seconds per walking frame.
 const WALK_FRAME := 0.14
+## The smoke cue (activitySvg): puffs rise from the cigarette in five steps over
+## 2.8 s, staggered. Positions in map units from the soldier's centre, up negative.
+const PUFFS := [[6.0, -15.0, 2.2, 0.0], [9.0, -20.0, 2.8, 0.8], [12.0, -26.0, 3.2, 1.6]]
+const PUFF_CYCLE := 2.8
 
 static var _frames: Dictionary = {}
 static var _shadow_mesh: Mesh
 static var _shadow_material: StandardMaterial3D
 static var _ring_mesh: Mesh
 static var _ring_material: StandardMaterial3D
+static var _dot: Texture2D
 
 var soldier_id := 0
 var sprite: Sprite3D
@@ -20,6 +26,8 @@ var ring: MeshInstance3D
 var _frame_key := ""
 var _flip := false
 var _walk_clock := 0.0
+var _smoke: Node3D
+var _smoke_clock := 0.0
 
 
 ## Texture and placement for one sprite frame.
@@ -97,6 +105,71 @@ func _init(id: int) -> void:
 	add_child(sprite)
 
 
+## A small round texture for the smoke puffs and the cigarette's glow.
+static func _dot_texture() -> Texture2D:
+	if _dot == null:
+		var image := Image.create(8, 8, false, Image.FORMAT_RGBA8)
+		for y in 8:
+			for x in 8:
+				var d := Vector2(x + 0.5, y + 0.5).distance_to(Vector2(4, 4))
+				image.set_pixel(x, y, Color(1, 1, 1, 1.0 if d <= 3.6 else 0.0))
+		_dot = ImageTexture.create_from_image(image)
+	return _dot
+
+
+static func _cue_sprite(colour: Color, size: float) -> Sprite3D:
+	var s := Sprite3D.new()
+	s.texture = _dot_texture()
+	s.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	s.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	s.shaded = false
+	s.double_sided = true
+	s.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	s.pixel_size = S * size / 8.0
+	s.modulate = colour
+	s.set_meta("colour", colour)
+	return s
+
+
+func _build_smoke() -> void:
+	_smoke = Node3D.new()
+	add_child(_smoke)
+	_smoke.add_child(_cue_sprite(Color("#d8c9a0"), 2.0))
+	_smoke.add_child(_cue_sprite(Color("#e78b45"), 1.6))
+	for p in PUFFS:
+		_smoke.add_child(_cue_sprite(Color("#e1ded5"), p[2] * 2.0))
+
+
+## Places the cigarette and puffs; offsets are in each sprite's own pixels.
+func _update_smoke(on: bool, flip: bool, delta: float, light: Color) -> void:
+	if not on:
+		if _smoke != null:
+			_smoke.visible = false
+		return
+	if _smoke == null:
+		_build_smoke()
+	_smoke.visible = true
+	_smoke_clock += delta
+	var dir := -1.0 if flip else 1.0
+	var lift: float = Config.FEET_OFFSET + sprite.position.y / S
+	var parts := _smoke.get_children()
+	var places := [[2.0, -10.5], [4.5, -11.2]]
+	for i in 2:
+		var s: Sprite3D = parts[i]
+		var scale := s.pixel_size / S
+		s.offset = Vector2(places[i][0] * dir, lift - places[i][1]) / scale
+		s.modulate = s.get_meta("colour") * light
+	for i in PUFFS.size():
+		var s: Sprite3D = parts[i + 2]
+		var p: Array = PUFFS[i]
+		var phase := floorf(fmod(_smoke_clock + p[3], PUFF_CYCLE) / PUFF_CYCLE * 5.0) / 5.0
+		var scale := s.pixel_size / S
+		s.offset = Vector2((p[0] + phase * 2.0) * dir, lift - p[1] + phase * 6.0) / scale
+		var colour: Color = s.get_meta("colour") * light
+		colour.a = 0.68 * (1.0 - phase)
+		s.modulate = colour
+
+
 ## Updates the sprite from the soldier's state and position.
 func refresh(s: Dictionary, pose: Dictionary, delta: float, light: Color) -> void:
 	var colour := "blue" if s.side == 0 else "red"
@@ -129,6 +202,8 @@ func refresh(s: Dictionary, pose: Dictionary, delta: float, light: Color) -> voi
 	sprite.modulate = light
 	# An attacker dropping flat in the open for cover sinks low into the grass.
 	sprite.position.y = -0.45 if pose.get("cover", false) else 0.0
+	var idle = Game.life.visible_idle(s) if s.side == 0 and s.alive and s.role == "line" else null
+	_update_smoke(idle != null and idle.kind == "smoke" and not pose.walk, flip, delta, light)
 
 
 func set_selected(selected: bool) -> void:

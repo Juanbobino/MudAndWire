@@ -1,0 +1,76 @@
+# Tests the Godot port and builds its web version. The build is attached to
+# each run as the "mud-and-wire-web" artifact: unzip it and serve the folder
+# with any static web server (it does not need special headers).
+name: Godot web build
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "godot/**"
+      - ".github/workflows/godot-web.yml"
+  pull_request:
+    paths:
+      - "godot/**"
+      - ".github/workflows/godot-web.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: godot-web-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  GODOT_VERSION: "4.7.2"
+
+jobs:
+  web:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Cache Godot and its web templates
+        id: cache
+        uses: actions/cache@v4
+        with:
+          path: ~/godot
+          key: godot-${{ env.GODOT_VERSION }}-web
+
+      - name: Download Godot and its web templates
+        if: steps.cache.outputs.cache-hit != 'true'
+        run: |
+          base="https://github.com/godotengine/godot-builds/releases/download/${GODOT_VERSION}-stable"
+          mkdir -p ~/godot && cd ~/godot
+          curl -fsSL -o godot.zip "$base/Godot_v${GODOT_VERSION}-stable_linux.x86_64.zip"
+          unzip -q godot.zip && mv "Godot_v${GODOT_VERSION}-stable_linux.x86_64" godot && rm godot.zip
+          curl -fsSL -o templates.tpz "$base/Godot_v${GODOT_VERSION}-stable_export_templates.tpz"
+          # Keep only what the web export needs; the full set is over a gigabyte.
+          unzip -q templates.tpz 'templates/web_nothreads_*' 'templates/version.txt' && rm templates.tpz
+
+      - name: Install Godot
+        run: |
+          dest="$HOME/.local/share/godot/export_templates/${GODOT_VERSION}.stable"
+          mkdir -p "$dest"
+          cp ~/godot/templates/* "$dest/"
+          echo "$HOME/godot" >> "$GITHUB_PATH"
+
+      - name: Import the project
+        run: godot --headless --path godot --import
+
+      - name: Run the rule checks
+        run: godot --headless --path godot res://tests/test_runner.tscn
+
+      - name: Export for the web
+        run: |
+          mkdir -p build/web
+          godot --headless --path godot --export-release "Web" "$GITHUB_WORKSPACE/build/web/index.html"
+          test -f build/web/index.html && test -f build/web/index.pck && test -f build/web/index.wasm
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mud-and-wire-web
+          path: build/web
+          retention-days: 30

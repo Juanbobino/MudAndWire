@@ -22,6 +22,8 @@ var feed: Label
 var toast_label: Label
 var selection_panel: PanelContainer
 var selection_title: Label
+var remark_label: Label
+var remarks := CompanyRemarks.new()
 var selection_detail: Label
 var move_buttons: HFlowContainer
 var raid_panel: PanelContainer
@@ -191,6 +193,11 @@ func _ready() -> void:
 	sel.add_child(selection_title)
 	selection_detail = UiTheme.muted("")
 	sel.add_child(selection_detail)
+	remark_label = Label.new()
+	remark_label.add_theme_color_override("font_color", UiTheme.ACCENT)
+	remark_label.add_theme_font_size_override("font_size", 13)
+	remark_label.visible = false
+	sel.add_child(remark_label)
 	move_buttons = HFlowContainer.new()
 	move_buttons.add_theme_constant_override("h_separation", 8)
 	move_buttons.add_theme_constant_override("v_separation", 6)
@@ -350,6 +357,13 @@ func show_command(open := true, page := "") -> void:
 	command_panel.open(page if page != "" else command_panel.tab)
 
 
+## Ports the mood note of remarks-and-radio.js: a man or a trench may answer
+## when picked out with a click.
+func company_remark(kind: String, id: int) -> void:
+	remarks.choose(CompanyRemarks.target(kind, id))
+	_refresh_selection()
+
+
 ## Opens the company journal (J), or a page of it (O opens the dispatches).
 func show_journal(open := true, page := "") -> void:
 	if not open or Game.G.is_empty():
@@ -423,6 +437,9 @@ func _refresh_selection() -> void:
 		trenches[s.t] = true
 	var place: String = Game.tn(men[0].t).capitalize() if trenches.size() == 1 else "Several lines"
 	selection_title.text = place.to_upper()
+	var remark := remarks.text()
+	remark_label.text = remark
+	remark_label.visible = remark != ""
 	if men.size() == 1:
 		var s: Dictionary = men[0]
 		selection_detail.text = "%s %s · %s · %d/10 rounds · %d%% morale · %d%% fatigue%s" % [

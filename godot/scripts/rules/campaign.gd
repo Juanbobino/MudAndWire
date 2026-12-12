@@ -258,7 +258,7 @@ func award(o: Dictionary) -> void:
 	var s: Dictionary = G.sides[0]
 	var r: Dictionary = o.reward
 	if r.has("rations"):
-		Game.command.ration_change(r.rations)
+		Game.command.ration_change(r.rations, "Weekly objective reward")
 	if r.has("morale"):
 		s.morale = clampf(s.morale + r.morale, 0, 100)
 	if r.has("ammo"):
@@ -603,7 +603,7 @@ func resolve_operation(op: Dictionary, success: bool) -> void:
 	if op.kind == "friendly":
 		if success:
 			G.sides[0].ammo += 6
-			Game.command.ration_change(4)
+			Game.command.ration_change(4, "Regional support reward")
 			G.sides[0].morale = clampf(G.sides[0].morale + 3, 0, 100)
 			log_event("Battalion commendation", "Regional support order met: %d/%d assaults launched. 6 work munitions and 4 rations issued; company morale +3." % [op.attacks, op.requiredAttacks])
 		else:
@@ -647,14 +647,14 @@ func events_step(dt: float) -> void:
 		if G.tour != null and rats.responseDueDay > 0 and G.dayCount > rats.responseDueDay and not rats.escalated:
 			rats.escalated = true
 			var penalty := minf(4.0, G.sides[0].rations)
-			Game.command.ration_change(-penalty)
+			Game.command.ration_change(-penalty, "Rat infestation: missed response deadline")
 			G.sides[0].morale = clampf(G.sides[0].morale - 2, 0, 100)
 			rats.foodLost += penalty
 			rats.moraleLost += 2
 			log_event("Rat infestation worsens", "The response deadline passed. Another %.1f rations were spoiled and company morale fell by 2. The infestation continues until hunted." % penalty)
 		var strength := _alive(0)
 		var loss := minf(G.sides[0].rations, dt * 0.0015 * maxf(0.5, strength / 20.0))
-		Game.command.ration_change(-loss)
+		Game.command.ration_change(-loss, "Rat spoilage")
 		rats.foodLost += loss
 		rats.moraleClock += dt
 		while rats.moraleClock >= 480:
@@ -1012,7 +1012,7 @@ func apply_choice(scene: Dictionary, effect: String) -> String:
 						runner = x
 						break
 			var loss := minf(player.rations, 1.0 if runner != null else 2.0)
-			Game.command.ration_change(-loss)
+			Game.command.ration_change(-loss, "Inspected rations discarded")
 			return (hold_duty(runner, 100) + " " if runner != null else "") + "%.1f rations discarded after inspection." % loss
 		"trust", "stern", "mentor":
 			var mentor = null

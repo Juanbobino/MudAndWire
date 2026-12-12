@@ -11,12 +11,14 @@ extends CommandPanel
 signal settings_requested
 signal tutorial_requested
 
-const PAGES: Array[String] = ["orders", "dispatches", "reports", "roll", "game"]
-const PAGE_TITLES := {"orders": "Orders", "dispatches": "Dispatches", "reports": "Reports", "roll": "Field book", "game": "Game"}
+const PAGES: Array[String] = ["orders", "dispatches", "reports", "roll", "guides", "game"]
+const PAGE_TITLES := {"orders": "Orders", "dispatches": "Dispatches", "reports": "Reports", "roll": "Field book", "guides": "Guides", "game": "Game"}
 
 ## The conversation shown on the dispatches page, or "".
 var scene_id := ""
 var save_message := ""
+## The captain's reference shown on the guides page: "morale" or "rations".
+var guide := "morale"
 var confirm_load := false
 
 
@@ -258,6 +260,120 @@ static func _man_line(s: Dictionary) -> String:
 	if s.has("letter"):
 		line += "\n    Has " + s.letter + "."
 	return line
+
+
+# ---------- the captain's reference and the ration ledger (journal-guides.js) ----------
+
+func _key_guides() -> String:
+	return "%s|%d|%d" % [guide, floori(Game.G.seconds / 5.0), Game.G.get("rationLedger", []).size()]
+
+
+func _build_guides() -> void:
+	var row := _row()
+	var morale := _button("Morale", func(): guide = "morale", "", "Rules and a live breakdown by trench", row)
+	var rations := _button("Rations & ledger", func(): guide = "rations", "", "Consumption, deliveries and the daily stores ledger", row)
+	morale.toggle_mode = true
+	rations.toggle_mode = true
+	morale.set_pressed_no_signal(guide == "morale")
+	rations.set_pressed_no_signal(guide == "rations")
+	if guide == "morale":
+		_build_morale_guide()
+	else:
+		_build_rations_guide()
+
+
+static func _n(value: float) -> String:
+	return "%.1f" % value
+
+
+static func _signed(value: float) -> String:
+	return ("−" if value < 0 else "+") + _n(absf(value))
+
+
+## Ports mwMoraleGuideMarkup().
+func _build_morale_guide() -> void:
+	var G := Game.G
+	var d := Game.command.difficulty()
+	var v := func(n: float) -> String: return _n(n * d.moraleLoss)
+	_heading("Morale reference · " + d.label)
+	_body.add_child(_para("Company morale controls battalion support and overall fighting strength. Each soldier also has his own morale. Losses below use the current difficulty multiplier ×%s." % str(d.moraleLoss)))
+	var rows := [
+		["Shell hits", "−%s company points on sound parapets, −%s below 40%% condition, down to the shelling morale floor." % [v.call(2), v.call(4)]],
+		["Casualties", "Wounding: −%s company point. Death: −%s; loss of a veteran NCO: −%s. Losing the last section NCO also increases front-line wear." % [v.call(1), v.call(2), v.call(4)]],
+		["Gas", "Casualty penalties apply, with another −%s for a gas death." % v.call(2)],
+		["Hunger", "Recovery slows at once. After 240 s, fatigue rises; after 480 s, −%s company points per 180 s of continued hunger." % v.call(2)],
+		["Rats", "−%s per 480 s of an active infestation. Accepting the losses costs 1 company point; scripted escalation may cost another 2." % v.call(1)],
+		["Front-line duty", "−%s personal points per 60 s for a recruit; ×0.65 for experienced men, ×0.4 for veterans. Battle pressure ×1.6; a section NCO reduces the drain." % v.call(1.8)],
+		["Rain, mud, fatigue", "Rain and water slow recovery and add fatigue. Fatigue reduces fighting strength; there is no separate rain or fatigue morale charge."],
+		["Isolation, lost trench", "Cut-off front: −%s per 180 s. Losing a trench: −%s. A failed attack costs its casualties, with no extra fixed deduction." % [v.call(1), v.call(12)]],
+		["Rest and rotation", "Rear and aid-post rest restores up to +3.3 personal points per 60 s, scaled by meals and NCO support. Rotation enables rest; it grants no instant bonus."],
+		["Rations and post", "With food, no hunger and no enemy assault: +1 company point per 180 s, up to 75. Post usually brings +1 every third day if the route is open."],
+		["Victory and raids", "Capture: +10 company points. Repulse: +6. A successful raid: +3 company points and +4 personal points to the survivors."],
+	]
+	for r in rows:
+		_body.add_child(_para(r[0], true))
+		_body.add_child(_para(r[1]))
+	_heading("Thresholds")
+	_body.add_child(_para("Company morale below 45 blocks reinforcement requests; at 0 the company mutinies. Personal morale below 20 keeps a man out of an assault. Rifle hit chance and fighting strength use ×(0.35 + 0.65 × morale/100). Fatigue 35–69 reduces strength to 85%, and 70+ to 60%; shock multiplies it by 75%."))
+	_heading("Live trench breakdown")
+	var pressure := 1.6 if G.assault.any(func(a): return a != null) else 1.0
+	for t in range(0, maxi(0, G.F) + 1):
+		var men: Array = Game.in_t(t, 0)
+		var front: bool = t == G.F
+		var total := 0.0
+		var sum := 0.0
+		for s in men:
+			sum += Game.soldier_morale(s)
+			var nco: Dictionary = Game.duties.nco_effect(s)
+			if s.role == "assault" or (s.t == G.F and not s.role in Config.OFF_MAP):
+				total -= 0.03 * [1.0, 0.65, 0.4][s.xp] * pressure * nco.drain * d.moraleLoss
+			elif s.t < G.F or s.role == "hospital":
+				total += 0.055 * Game.command.food_recovery() * (1.0 if s.role == "hospital" else nco.rest)
+		var rate := total / men.size() * 60.0 if not men.is_empty() else 0.0
+		var exhausted := men.filter(func(s): return not s.wounded and s.fat >= 70).size()
+		var notes := "Front duty wears individual morale down; experience and a section NCO reduce the loss." if front \
+			else "Rest behind the front restores individual morale; hunger slows it."
+		if Game.combat.isolated(t):
+			notes += " Rear route cut: isolation threatens company morale."
+		if G.trenches[t].water >= 30:
+			notes += " Water slows rest and adds fatigue."
+		_body.add_child(_para("%s · %s" % [Game.tn(t).capitalize(), "%d%% average" % roundi(sum / men.size()) if not men.is_empty() else "empty"], true))
+		_body.add_child(_para("%d men · %d exhausted. %s\nCurrent average rate: %s points per 60 s%s." % [
+			men.size(), exhausted, notes, _signed(rate), " · battle pressure ×1.6" if pressure > 1.0 and front else ""]))
+
+
+## Ports mwRationsGuideMarkup() and mwRationLedgerMarkup().
+func _build_rations_guide() -> void:
+	var G := Game.G
+	var C := Game.command
+	var d := C.difficulty()
+	_heading("Rations reference · " + d.label)
+	_body.add_child(_para("On hand: %s · %s." % [_n(G.sides[0].rations), C.ration_forecast()], true))
+	_body.add_child(_para("Every living soldier, including the wounded and men away on duties, draws one ration per four men per quiet day, scaled by the difficulty ×%s. Company total: %s per quiet day. Fighting slows the calendar while meals continue." % [str(d.rationUse), _n(C.ration_rate() * 960.0)]))
+	_body.add_child(_para("A requested wagon normally arrives at dawn two days after approval. %s scales battalion's usual ration allowance by ×%s; signed allocations are not scaled again. Events can delay or reduce a delivery. Rewards and reserve exchanges can also add food." % [d.label, str(d.rationDelivery)]))
+	_body.add_child(_para("Rats eat stores until hunted; damp stores and some conversations spoil food. Trench works and reconnaissance cost exactly what they show before you confirm."))
+	_body.add_child(_para("At zero rations, recovery falls to 65%%. After 240 s of hunger it falls to 50%% and fatigue rises; after 480 s it falls to 35%% and company morale loses %s points per 180 s. Once meals resume, hunger clears at half speed." % _n(2.0 * d.moraleLoss)))
+	_heading("Expected food deliveries")
+	_body.add_child(_para(C.pending_supply_text()))
+	_heading("Daily ration ledger")
+	C.ledger_day()
+	_body.add_child(_para("Changes are measured from stores actually received or spent, to one decimal."))
+	var days: Array = G.rationLedger.slice(-8)
+	days.reverse()
+	for day in days:
+		var lines: Array = ["Opening %s · Closing %s" % [_n(day.opening), _n(day.closing)]]
+		var rounded_sources := 0.0
+		for source in day.sources:
+			var amount: float = day.sources[source]
+			rounded_sources += roundf(amount * 10.0) / 10.0
+			lines.append("%s  %s" % [source, _signed(amount)])
+		var total: float = day.closing - day.opening
+		var rounding := roundf((roundf(total * 10.0) / 10.0 - rounded_sources) * 10.0) / 10.0
+		if rounding != 0.0:
+			lines.append("Display rounding  %s" % _signed(rounding))
+		lines.append("Total change  %s" % _signed(total))
+		_body.add_child(_para("Day %d · %s" % [day.day, Command.date_text(day.day)], true))
+		_body.add_child(_para("\n".join(lines)))
 
 
 # ---------- the game: save, load, settings ----------

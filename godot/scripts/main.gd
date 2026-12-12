@@ -9,6 +9,9 @@ extends Node
 ##     [--when-shelling] [--at-burst] [--burst-delay=SECONDS]
 ##     [--duties] [--command=stores|works|company|intel|battalion]
 ##     [--raid=scout|wire|mg] [--enemy-raid=wire|bomb|snatch] [--grounded]
+##     [--scripted] [--day=N] [--journal=PAGE] [--guide=morale|rations] [--scene]
+##     [--closing=article|memorial|record] [--settings] [--training]
+##     [--smoke] [--remark]
 ## starts a battle (or stays on the start screen with --menu), waits, saves a
 ## screenshot and quits.
 
@@ -47,6 +50,7 @@ func _ready() -> void:
 	hud.new_battle_requested.connect(_show_start)
 	hud.aim_requested.connect(func(kind): battlefield.set_aim("" if battlefield.aiming == kind else kind))
 	battlefield.aim_changed.connect(hud.set_aiming)
+	battlefield.remark_requested.connect(hud.company_remark)
 	battlefield.guns_clicked.connect(hud.show_guns)
 	battlefield.command_clicked.connect(func(page): hud.show_command(true, page))
 	_parse_capture_args()
@@ -191,6 +195,8 @@ func _parse_capture_args() -> void:
 			_capture.journal = arg.get_slice("=", 1)
 		elif arg.begins_with("--day="):
 			_capture.day = int(arg.get_slice("=", 1))
+		elif arg.begins_with("--guide="):
+			_capture.guide = arg.get_slice("=", 1)
 		elif arg.begins_with("--closing="):
 			_capture.closing = arg.get_slice("=", 1)
 	if not _capture.has("path"):
@@ -205,8 +211,22 @@ func _parse_capture_args() -> void:
 		_stage_campaign(_capture.day)
 	if "--settings" in args:
 		hud.show_settings(true)
+	if _capture.has("guide"):
+		hud.journal_panel.guide = _capture.guide
 	if _capture.has("journal"):
 		hud.show_journal(true, _capture.journal)
+	if "--smoke" in args:
+		# Three men of the support line light up; one walks along the trench.
+		Game.G.ai.timer = 100000.0
+		Game.G.nextShell = 100000.0
+		Game.G.standTo = false
+		Game.G.dayMinute = 720.0
+		for s in Game.in_t(1, 0).filter(func(x): return x.role == "line").slice(0, 3):
+			Game.life.set_idle(s, "smoke", 60.0)
+	if "--remark" in args:
+		var man: Dictionary = Game.in_t(Game.G.F, 0).filter(func(x): return x.role == "line")[0]
+		Game.set_selection([man.id])
+		hud.company_remark("soldier", man.id)
 	if "--scene" in args and Game.G.tour != null:
 		hud.journal_panel.open_scene(Game.campaign.add_scene("letter", Game.in_t(Game.G.F, 0)[0]).id)
 	if _capture.has("closing"):

@@ -44,6 +44,11 @@ func _ready() -> void:
 	_test_relief_and_closing()
 	_test_saves()
 	_test_settings()
+	_test_ration_ledger()
+	_test_guides()
+	_test_trench_life()
+	_test_remarks()
+	_test_radio()
 	_test_soak()
 	print("%d checks, %d failed" % [_checks, _failures])
 	get_tree().quit(1 if _failures else 0)
@@ -1039,6 +1044,125 @@ func _test_settings() -> void:
 	UserSettings.colour_mode = "off"
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(UserSettings.path))
 	UserSettings.path = "user://settings.cfg"
+
+
+func _test_ration_ledger() -> void:
+	var G := _quiet_game()
+	var C := Game.command
+	var opening: float = G.sides[0].rations
+	C.ration_change(-2.0, "Trench work: Repair parapet")
+	C.ration_change(5.0, "Supply delivery")
+	var day := C.ledger_day()
+	check(is_equal_approx(day.opening, opening), "the ledger opens the day with the stores on hand")
+	check(is_equal_approx(day.sources["Supply delivery"], 5.0) and is_equal_approx(day.sources["Trench work: Repair parapet"], -2.0), "each change is entered under its source")
+	check(is_equal_approx(day.closing, G.sides[0].rations), "the ledger closes on the stores on hand")
+	G.sides[0].rations = 1.0
+	check(is_equal_approx(C.ration_change(-3.0, "Rat spoilage"), -1.0) and is_equal_approx(day.sources["Rat spoilage"], -1.0), "the ledger records only what was actually lost")
+	G.sides[0].rations = 10.0
+	run_for(30.0)
+	check(day.sources.has("Meals and daily consumption"), "meals are entered as the company eats")
+	G.dayMinute = 1439.9
+	run_for(0.2)
+	check(G.rationLedger.size() == 2 and G.rationLedger[1].day == 2, "a new day opens a new ledger entry")
+
+
+func _test_guides() -> void:
+	_quiet_game()
+	var journal := JournalPanel.new()
+	add_child(journal)
+	for page in ["morale", "rations"]:
+		journal.guide = page
+		journal.open("guides")
+		var text := ""
+		for child in journal._body.get_children():
+			if child is Label:
+				text += child.text + "\n"
+		if page == "morale":
+			check("Live trench breakdown" in text.to_upper() or "LIVE TRENCH BREAKDOWN" in text, "the morale guide shows the live trench breakdown")
+			check("front line" in text.to_lower() and "points per 60 s" in text, "each trench shows its morale rate")
+		else:
+			check("DAILY RATION LEDGER" in text.to_upper() and "Opening" in text, "the rations guide shows the daily ledger")
+			check("quiet days" in text, "the rations guide forecasts the stores")
+	journal.queue_free()
+	Game.held = false
+
+
+func _test_trench_life() -> void:
+	var G := _quiet_game()
+	var L := Game.life
+	var smoked := false
+	var walked := false
+	for i in 600:
+		Game.tick(0.25)
+		for s in G.men:
+			if s.side == 0 and L.visible_idle(s) != null:
+				smoked = true
+			if s.has("localWalk"):
+				walked = true
+		if smoked and walked:
+			break
+	check(smoked, "men off watch light a cigarette in a quiet trench")
+	check(walked, "men walk to another place along the trench")
+	var walker = null
+	for s in G.men:
+		if s.has("localWalk"):
+			walker = s
+	if walker != null:
+		var target: Dictionary = walker.walkTarget.duplicate()
+		var p := Game.pos_of(walker)
+		check(p.walk, "a strolling man is drawn walking")
+		run_for(walker.localWalk.dur + 1.0)
+		check(not walker.has("localWalk") and is_equal_approx(walker.fixedSpot.y, target.y), "he settles in his new place")
+	var smoker: Dictionary = Game.in_t(G.F, 0).filter(func(s): return s.role == "line")[0]
+	G.standTo = false
+	L.set_idle(smoker, "smoke", 30.0)
+	check(L.visible_idle(smoker) != null, "a man can be having a smoke")
+	G.attackPending = true
+	check(L.visible_idle(smoker) == null, "danger puts the cigarette out")
+	G.attackPending = false
+	Game.set_selection([smoker.id])
+	check(L.danger(smoker), "a selected man stays at his post")
+	Game.set_selection([])
+
+
+func _test_remarks() -> void:
+	var G := _quiet_game()
+	var R := CompanyRemarks.new()
+	var s: Dictionary = Game.in_t(G.F, 0).filter(func(x): return x.role == "line")[0]
+	s.morale = 90.0
+	Game.set_selection([s.id])
+	R.choose(CompanyRemarks.target("soldier", s.id), 10000)
+	check(R.note != null and R.note.mood == CompanyRemarks.MOODS[CompanyRemarks.band(Game.soldier_morale(s))], "the first man picked out always answers, in keeping with his morale")
+	check(R.text().contains(Game.combat.label(s)), "the remark names the speaker")
+	var line: String = R.note.line
+	R.choose(CompanyRemarks.target("soldier", s.id), 11000)
+	check(R.note.line == line, "a second click within the cooldown changes nothing")
+	Game.select_trench(1)
+	check(R.text() == "", "the remark goes when the selection changes")
+	R.choose(CompanyRemarks.target("trench", 1), 30000)
+	check(R.note == null or (R.note.speaker == "From the " + Game.tn(1) and R.text() != ""), "a trench answers through its men")
+	check(CompanyRemarks.band(20) == "low" and CompanyRemarks.band(50) == "steady" and CompanyRemarks.band(80) == "high", "morale bands follow the original")
+	Game.set_selection([])
+
+
+func _test_radio() -> void:
+	var G := _quiet_game()
+	var clip := Sound.wireless_clip(Sound.MORSE[0])
+	check(clip.get_length() > 1.0 and clip.get_length() < 4.0, "the wireless renders a Morse group")
+	check(ResourceLoader.exists(Sound.RADIO_SONG) and load(Sound.RADIO_SONG).get_length() > 170.0, "the radio song is bundled")
+	Sound.radio_due(0.0)
+	var heard := ""
+	var t := 0.0
+	while heard == "" and t < 200.0:
+		heard = Sound.radio_due(1.0)
+		t += 1.0
+	check(heard != "" and t >= 24.0 and t <= 70.0, "the set is heard within a minute or so of quiet")
+	G.attackPending = true
+	var during := ""
+	for i in 300:
+		during += Sound.radio_due(1.0)
+	check(during == "", "the set stays quiet during an assault")
+	G.attackPending = false
 
 
 ## A long run with the enemy active: every duty must leave the roll consistent.

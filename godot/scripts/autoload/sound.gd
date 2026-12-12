@@ -6,6 +6,9 @@ extends Node
 ##
 ## Three volume groups follow the original's buses: ambient, combat and
 ## interface. Stereo position uses five panned buses.
+##
+## The company wireless (remarks-and-radio.js) sits off to the left: Morse
+## and receiver noise now and then, and rarely a quiet song on the set.
 
 const RATE := 22050
 const PANS := [-0.8, -0.4, 0.0, 0.4, 0.8]
@@ -18,6 +21,14 @@ const SAMPLES := {
 	"plane": "res://assets/audio/plane.wav",
 }
 const VOICES := 40
+const RADIO_SONG := "res://assets/audio/radio-song.wav"
+## MW_COMPANY_AUDIO.
+const WIRELESS_GAIN := 0.12
+const SONG_GAIN := 0.022
+const SONG_CHANCE := 0.22
+const SONG_GAP := 420.0
+const RADIO_PAN := -0.65
+const MORSE := ["...- ...- ...-", ".-. . -.-. . .. ...- . -..", ".- -.-. -.-", "... - .- -. -.. / - ---"]
 
 ## MW_SETTINGS defaults for sound.
 var settings := {
@@ -37,6 +48,14 @@ var _now := 0.0
 var _last_combat := -100.0
 var _last_interface := -100.0
 var _random := RandomNumberGenerator.new()
+# The wireless (mwRadioState): a clock that runs only while the battle is live.
+var _radio_clock := 0.0
+var _next_radio := -1.0
+var _last_song := -INF
+var _radio_game: Dictionary = {}
+var _song: AudioStreamPlayer
+var _song_fade := 1.0
+var _song_stopping := false
 
 
 func _ready() -> void:
@@ -390,9 +409,155 @@ func mix(delta: float, plane_progress: float) -> void:
 
 func _process(delta: float) -> void:
 	_now += delta
+	_radio_step(delta)
 	if _queue.is_empty():
 		return
 	var due := _queue.filter(func(q): return q.at <= _now)
 	_queue = _queue.filter(func(q): return q.at > _now)
 	for q in due:
 		callv("_play", q.args)
+
+
+# ---------- the company wireless (remarks-and-radio.js) ----------
+
+## Ports mwRadioPriority(): the set stays quiet when anything needs attention.
+func radio_priority() -> bool:
+	var G := Game.G
+	if G.is_empty():
+		return true
+	return G.attackPending or G.assault.any(func(a): return a != null) or G.raid != null \
+		or (G.eraid != null and G.eraid.get("spotted", false)) or G.ui.get("briefing", false) or Game.held
+
+
+func _radio_audible() -> bool:
+	return settings.ambientEnabled and settings.ambientVolume > 0 and not settings.muted
+
+
+## Ports the wireless part of atmosphereStep(): what the set does now, if
+## anything ("song" or "wireless"), on the radio's own clock.
+func radio_due(delta: float) -> String:
+	var G := Game.G
+	if not is_same(_radio_game, G):
+		stop_song(true)
+		_radio_game = G
+		_last_song = -INF
+		_next_radio = -1.0
+	if G.is_empty() or not _live():
+		return ""
+	_radio_clock += delta
+	if _next_radio < 0.0:
+		_next_radio = _radio_clock + 24.0 + _random.randf() * 45.0
+	if _radio_clock < _next_radio:
+		return ""
+	if radio_priority() or song_playing():
+		_next_radio = _radio_clock + 12.0 + _random.randf() * 15.0
+		return ""
+	_next_radio = _radio_clock + 65.0 + _random.randf() * 100.0
+	var song := _radio_audible() and _radio_clock - _last_song >= SONG_GAP and _random.randf() < SONG_CHANCE
+	return "song" if song else "wireless"
+
+
+func _radio_step(delta: float) -> void:
+	if song_playing() and (not _live() or radio_priority() or not _radio_audible()):
+		stop_song()
+	_update_song(delta)
+	match radio_due(delta):
+		"song":
+			if not play_song():
+				wireless_burst()
+		"wireless":
+			wireless_burst()
+
+
+## Ports mwWirelessBurst(): a Morse group over band-limited receiver noise.
+func wireless_clip(message: String) -> AudioStreamWAV:
+	var units: Array = []
+	var cursor := 0.04
+	for symbol in message:
+		if symbol == " ":
+			cursor += 0.19
+			continue
+		if symbol == "/":
+			cursor += 0.3
+			continue
+		var duration := 0.065 if symbol == "." else 0.19
+		units.append([cursor, duration, 650.0 + _random.randf() * 170.0])
+		cursor += duration + 0.075
+	var end := cursor + 0.5
+	var frames := int(end * RATE)
+	var start := _random.randi_range(0, maxi(0, _noise.size() - frames - 1))
+	var noise := _filter(_noise.slice(start, start + frames), "bandpass", 1250.0)
+	var out := PackedFloat32Array()
+	out.resize(frames)
+	for i in frames:
+		var t := float(i) / RATE
+		var level := 0.11
+		if t < 0.24:
+			level = 0.0001 + (0.11 - 0.0001) * clampf((t - 0.04) / 0.2, 0.0, 1.0)
+		elif t > end - 0.25:
+			level = 0.11 * clampf((end - t) / 0.25, 0.0, 1.0)
+		out[i] = noise[i] * level if i < noise.size() else 0.0
+	for u in units:
+		var a := int(u[0] * RATE)
+		var n := int(u[1] * RATE)
+		for k in n:
+			if a + k >= frames:
+				break
+			var t := float(k) / RATE
+			var env := minf(1.0, t / 0.009) * minf(1.0, (u[1] - t) / 0.008)
+			out[a + k] += sin(TAU * u[2] * t) * 0.1 * env
+	return _to_wav(out)
+
+
+func wireless_burst() -> bool:
+	if not _live() or not _radio_audible():
+		return false
+	_play(wireless_clip(MORSE[_random.randi_range(0, MORSE.size() - 1)]), "ambient", WIRELESS_GAIN, RADIO_PAN)
+	return true
+
+
+func song_playing() -> bool:
+	return _song != null and _song.playing
+
+
+## Ports mwPlayRadioSong(): fades in over 3 s and out over the last few.
+func play_song() -> bool:
+	if not _live() or not _radio_audible() or radio_priority() or song_playing() or not ResourceLoader.exists(RADIO_SONG):
+		return false
+	if _song == null:
+		_song = AudioStreamPlayer.new()
+		_song.stream = load(RADIO_SONG)
+		add_child(_song)
+	_song.bus = _pan_bus(RADIO_PAN)
+	_song_fade = 1.0
+	_song_stopping = false
+	_last_song = _radio_clock
+	_song.volume_db = -80.0
+	_song.play()
+	return true
+
+
+## Ports mwStopRadioSong(): a short fade, or at once.
+func stop_song(now := false) -> void:
+	if not song_playing():
+		return
+	if now:
+		_song.stop()
+	else:
+		_song_stopping = true
+
+
+func _update_song(delta: float) -> void:
+	if not song_playing():
+		return
+	if _song_stopping:
+		_song_fade -= delta / 0.75
+		if _song_fade <= 0.0:
+			_song.stop()
+			_song_stopping = false
+			return
+	var t := _song.get_playback_position()
+	var length := _song.stream.get_length()
+	var fade := minf(4.0, length / 3.0)
+	var shape := minf(1.0, t / 3.0) * clampf((length - t) / fade, 0.0, 1.0)
+	_song.volume_db = linear_to_db(maxf(0.00001, SONG_GAIN * shape * _song_fade * _group_volume("ambient")))
