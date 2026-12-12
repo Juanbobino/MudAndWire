@@ -257,6 +257,9 @@ func _parse_capture_args() -> void:
 		Game.select_trench(_capture.select)
 	if _capture.has("move"):
 		Game.order_move(_capture.move)
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--walk-strip="):
+			_save_walk_strip(arg.get_slice("=", 1))
 	if "--dugouts" in OS.get_cmdline_user_args():
 		for t in [0, 1, 2]:
 			Game.G.trenches[t].dugout = true
@@ -411,3 +414,19 @@ func _stage_duties() -> void:
 	G.calendarEvents.append({"day": G.dayCount, "type": "ammunition", "rations": 7.0, "ammo": 6, "rifleRounds": 120,
 		"mgReserve": 120, "grenades": 12, "maskFilters": 25, "status": "expected"})
 	Game.command.process_calendar_events(G.dayCount)
+
+
+## For checking the walker: one stride of every gait, both sides, side by side.
+func _save_walk_strip(path: String) -> void:
+	var out := Image.create(12 * 80, 4 * 100, false, Image.FORMAT_RGBA8)
+	out.fill(Color(0.47, 0.39, 0.31))
+	var row := 0
+	for team in ["blue", "red"]:
+		for gait in ["march", "walk"]:
+			for i in 12:
+				var img: Image = SoldierView.walker_frame(team, gait, i, 2).texture.get_image()
+				img.convert(Image.FORMAT_RGBA8)
+				out.blend_rect(img, Rect2i(Vector2i.ZERO, img.get_size()), Vector2i(i * 80 + 5, row * 100 + 3))
+			row += 1
+	out.resize(out.get_width() * 2, out.get_height() * 2, Image.INTERPOLATE_NEAREST)
+	out.save_png(path)

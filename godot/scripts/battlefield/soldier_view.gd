@@ -5,14 +5,27 @@ extends Node3D
 ## The sprite always faces the camera, like the original's upright figures.
 
 const S := TrenchTerrain.S
-## Seconds per walking frame.
-const WALK_FRAME := 0.14
 ## The smoke cue (activitySvg): puffs rise from the cigarette in five steps over
 ## 2.8 s, staggered. Positions in map units from the soldier's centre, up negative.
 const PUFFS := [[6.0, -15.0, 2.2, 0.0], [9.0, -20.0, 2.8, 0.8], [12.0, -26.0, 3.2, 1.6]]
 const PUFF_CYCLE := 2.8
 
 static var _frames: Dictionary = {}
+static var _sheet_images: Dictionary = {}
+
+## The original's walker (soldier-rendering.js, walkerGeometry): the legs are
+## drawn from the distance walked, so the planted foot stays put on the ground
+## while the other swings through, and the body bobs. One stride is 22 units.
+const STRIDE := 22.0
+const WALK_PHASES := 12
+## Leaning of the stride for travel up or down the map (gait.dy), in steps.
+const WALK_SLANTS := [-1.0, -0.5, 0.0, 0.5, 1.0]
+const WALK_ART := {
+	"blue": {"torso": [566, 75, 239, 189], "scale": 334.0, "x": -7.846, "hip": -1.3,
+		"cloth": "#494523", "shade": "#333116", "outline": "#25230e", "boot": "#25230e"},
+	"red": {"torso": [576, 55, 209, 213], "scale": 366.0, "x": -6.231, "hip": -0.7,
+		"cloth": "#5b5957", "shade": "#464441", "outline": "#292827", "boot": "#292827"},
+}
 static var _outlined: Dictionary = {}
 ## The selection glow by colour mode (--mw-select).
 const SELECT_COLOURS := {"off": Color("#f1d77a"), "deuteranopia": Color("#f2edb6"), "protanopia": Color("#f2edb6"), "tritanopia": Color("#f7e3bd")}
@@ -31,7 +44,10 @@ var shadow: MeshInstance3D
 var ring: MeshInstance3D
 var _frame_key := ""
 var _flip := false
-var _walk_clock := 0.0
+## Distance walked into the current stride, and the smoothed travel direction (soldierGait).
+var _gait_distance := 0.0
+var _gait_dir := Vector2(1, 0)
+var _gait_last := Vector2.INF
 var _smoke: Node3D
 var _selected := false
 var _shown_selected := false
@@ -56,6 +72,95 @@ static func frame(key: String) -> Dictionary:
 	var centre := Vector2(m[0] + m[2] * 0.5, -(m[1] + m[3] * 0.5 - Config.FEET_OFFSET))
 	_frames[key] = {
 		"texture": atlas,
+		"pixel_size": S * map_per_pixel,
+		"offset": centre / map_per_pixel,
+	}
+	return _frames[key]
+
+
+static func _sheet_image(path: String) -> Image:
+	if not _sheet_images.has(path):
+		var image: Image = load(path).get_image()
+		if image.is_compressed():
+			image.decompress()
+		image.convert(Image.FORMAT_RGBA8)
+		_sheet_images[path] = image
+	return _sheet_images[path]
+
+
+## Leg geometry for one phase of the stride (walkerGeometry), in map units.
+static func _walker_legs(art: Dictionary, phase: float, horizontal: float, vertical: float) -> Dictionary:
+	var bob := -0.6 * absf(sin(phase * TAU))
+	var legs := {}
+	for near in [false, true]:
+		var step := fmod(phase + (0.0 if near else 0.5), 1.0)
+		var swing := step >= 0.5
+		var t := (step - 0.5) * 2.0 if swing else step * 2.0
+		var along := -5.5 + 11.0 * t * t * (3.0 - 2.0 * t) if swing else 5.5 - 11.0 * t
+		var lift := 2.9 * sin(t * PI) if swing else 0.0
+		var hip: float = art.hip
+		var foot_x := hip + (1.4 if near else -1.4) + along * horizontal
+		var floor_y := 15.3 + along * vertical * 0.67 - lift
+		var knee_x := hip + (foot_x - hip) * 0.54 + (1.65 if swing else 0.45)
+		legs["near" if near else "far"] = {
+			"seam": "M%.2f %.2fL%.2f %.2f %.2f %.2f" % [hip + (0.8 if near else -0.8), 1.0 + bob, knee_x, (1.0 + floor_y) / 2.0, foot_x, floor_y - 0.6],
+			"boot": "M%.2f %.2fh3.6" % [foot_x - 1.2, floor_y],
+		}
+	legs.bob = bob
+	return legs
+
+
+## One walking frame: the original's legs for this phase and slant, with the
+## upper body of the walk (rifle ready) or of the march (rifle at the slope).
+static func walker_frame(team: String, gait: String, phase_index: int, slant_index: int) -> Dictionary:
+	var key := "walker/%s/%s/%d/%d" % [team, gait, phase_index, slant_index]
+	if _frames.has(key):
+		return _frames[key]
+	var art: Dictionary = WALK_ART[team]
+	var k: float = art.scale / Config.SHEET_SCALE / 34.0
+	var vertical: float = WALK_SLANTS[slant_index]
+	var horizontal := sqrt(maxf(0.0, 1.0 - vertical * vertical))
+	var legs := _walker_legs(art, float(phase_index) / WALK_PHASES, horizontal, vertical)
+	# The upper body, cut off at the hips.
+	var torso: Image
+	var torso_at: Vector2
+	if gait == "march":
+		var vb: Array = Config.FRAME_VIEWBOX[team + "-march1"]
+		var m: Array = Config.FRAME_METRICS[team + "-march1"]
+		var hip_y: float = -17.0 + art.torso[3] * 34.0 / art.scale
+		var sheet := _sheet_image(Config.SOLDIER_SHEETS.march)
+		var rows := roundi((hip_y - m[1]) * k)
+		torso = sheet.get_region(Rect2i(roundi(vb[0] / 4.0), roundi(vb[1] / 4.0), roundi(vb[2] / 4.0), rows))
+		torso_at = Vector2(m[0], m[1])
+	else:
+		var tb: Array = art.torso
+		var sheet := _sheet_image(Config.SOLDIER_SHEETS[team])
+		torso = sheet.get_region(Rect2i(roundi(tb[0] / 4.0), roundi(tb[1] / 4.0), roundi(tb[2] / 4.0), roundi(tb[3] / 4.0)))
+		torso_at = Vector2(art.x, -17.0)
+	var torso_size := Vector2(torso.get_width(), torso.get_height()) / k
+	var left := minf(torso_at.x, art.hip - 10.0)
+	var right := maxf(torso_at.x + torso_size.x, art.hip + 10.0)
+	var top := torso_at.y - 1.0
+	var rect := Rect2(left, top, right - left, 17.6 - top)
+	var w := ceili(rect.size.x * k)
+	var h := ceili(rect.size.y * k)
+	var paths := ""
+	for side in ["far", "near"]:
+		var leg: Dictionary = legs[side]
+		paths += "<path d=\"%s\" stroke=\"%s\" stroke-width=\"3.55\"/>" % [leg.seam, art.outline]
+		paths += "<path d=\"%s\" stroke=\"%s\" stroke-width=\"2\"/>" % [leg.seam, art.shade if side == "far" else art.cloth]
+		paths += "<path d=\"%s\" stroke=\"%s\" stroke-width=\"2.2\"/>" % [leg.boot, art.boot]
+	var svg := "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"%.3f %.3f %.3f %.3f\" width=\"%d\" height=\"%d\"><g fill=\"none\" stroke-linejoin=\"round\">%s</g></svg>" % [
+		rect.position.x, rect.position.y, rect.size.x, rect.size.y, w, h, paths]
+	var image := Image.new()
+	image.load_svg_from_string(svg, 1.0)
+	image.convert(Image.FORMAT_RGBA8)
+	var at := Vector2i(roundi((torso_at.x - rect.position.x) * k), roundi((torso_at.y + legs.bob - rect.position.y) * k))
+	image.blend_rect(torso, Rect2i(Vector2i.ZERO, torso.get_size()), at)
+	var map_per_pixel := 1.0 / k
+	var centre := Vector2(rect.position.x + rect.size.x * 0.5, -(rect.position.y + rect.size.y * 0.5 - Config.FEET_OFFSET))
+	_frames[key] = {
+		"texture": ImageTexture.create_from_image(image),
 		"pixel_size": S * map_per_pixel,
 		"offset": centre / map_per_pixel,
 	}
@@ -264,23 +369,27 @@ func refresh(s: Dictionary, pose: Dictionary, delta: float, light: Color) -> voi
 	elif pose_frame in ["prone", "stretcher"]:
 		key = colour + "-" + pose_frame
 	elif pose.walk:
-		_walk_clock += delta
 		# Out of battle the men march with the rifle sloped on the shoulder.
-		var gait := "-march" if marching(s) else "-walk"
-		key = colour + gait + ("1" if int(_walk_clock / WALK_FRAME) % 2 == 0 else "2")
+		var phase := int(_gait_distance / STRIDE * WALK_PHASES) % WALK_PHASES
+		var slant := clampi(roundi(_gait_dir.y * 2.0) + 2, 0, WALK_SLANTS.size() - 1)
+		key = "walker/%s/%s/%d/%d" % [colour, "march" if marching(s) else "walk", phase, slant]
 	elif s.wounded or pose_frame == "injured":
 		key = colour + "-injured"
 	elif pose_frame == "ready":
 		key = colour + "-ready"
-	if not pose.walk:
-		_walk_clock = 0.0
+	_track_gait(Vector2(pose.x, pose.y), pose.walk)
 	# Both sheets face right; the enemy is mirrored, and walkers turn to face their way.
 	var flip: bool = (s.side == 1) != bool(pose.flip)
 	if key != _frame_key or flip != _flip or _selected != _shown_selected:
 		_frame_key = key
 		_flip = flip
 		_shown_selected = _selected
-		var f := frame(key)
+		var f: Dictionary
+		if key.begins_with("walker/"):
+			var part := key.split("/")
+			f = walker_frame(part[1], part[2], int(part[3]), int(part[4]))
+		else:
+			f = frame(key)
 		var glow: Color = SELECT_COLOURS.get(UserSettings.colour_mode, SELECT_COLOURS.off) if _selected else Color(0, 0, 0, 0)
 		sprite.texture = outlined(f.texture, f.pixel_size / S, glow)
 		sprite.pixel_size = f.pixel_size
@@ -292,6 +401,24 @@ func refresh(s: Dictionary, pose: Dictionary, delta: float, light: Color) -> voi
 	_update_status(s)
 	var idle = Game.life.visible_idle(s) if s.side == 0 and s.alive and s.role == "line" else null
 	_update_smoke(idle != null and idle.kind == "smoke" and not pose.walk, flip, delta, light)
+
+
+## Follows the distance walked (soldierGait): a stride advances with the
+## ground covered, so feet stay planted whatever the walking speed.
+func _track_gait(at: Vector2, walking: bool) -> void:
+	if not walking or _gait_last == Vector2.INF:
+		_gait_last = at
+		_gait_distance = 0.0
+		return
+	var d := at - _gait_last
+	var distance := d.length()
+	if distance > 0.01 and distance <= 24.0:
+		_gait_distance = fmod(_gait_distance + distance, STRIDE)
+		var blend := minf(1.0, distance / 3.0)
+		_gait_dir += (d / distance - _gait_dir) * blend
+	elif distance > 24.0:
+		_gait_distance = 0.0
+	_gait_last = at
 
 
 ## Walking out of battle: no assault, raid or attack forming, and the man is
