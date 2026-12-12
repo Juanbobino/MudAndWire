@@ -171,6 +171,9 @@ static func make_material() -> ShaderMaterial:
 	var tile := Image.new()
 	tile.load_svg_from_string(MapArt.earth_tile_document(4.0), 1.0)
 	material.set_shader_parameter("earth", ImageTexture.create_from_image(tile))
+	# Bare earth until the first ground picture is ready.
+	var blank := Image.create(1, 1, false, Image.FORMAT_RGBA8)
+	material.set_shader_parameter("ground", ImageTexture.create_from_image(blank))
 	return material
 
 

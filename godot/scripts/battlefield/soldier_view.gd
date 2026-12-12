@@ -44,7 +44,8 @@ var _smoke_clock := 0.0
 static func frame(key: String) -> Dictionary:
 	if _frames.has(key):
 		return _frames[key]
-	var sheet: String = Config.SOLDIER_SHEETS["gunner" if key.ends_with("gunner") else key.get_slice("-", 0)]
+	var sheet_key := "gunner" if key.ends_with("gunner") else ("march" if key.contains("march") else key.get_slice("-", 0))
+	var sheet: String = Config.SOLDIER_SHEETS[sheet_key]
 	var vb: Array = Config.FRAME_VIEWBOX[key]
 	var m: Array = Config.FRAME_METRICS[key]
 	var atlas := AtlasTexture.new()
@@ -264,7 +265,9 @@ func refresh(s: Dictionary, pose: Dictionary, delta: float, light: Color) -> voi
 		key = colour + "-" + pose_frame
 	elif pose.walk:
 		_walk_clock += delta
-		key = colour + ("-walk1" if int(_walk_clock / WALK_FRAME) % 2 == 0 else "-walk2")
+		# Out of battle the men march with the rifle sloped on the shoulder.
+		var gait := "-march" if marching(s) else "-walk"
+		key = colour + gait + ("1" if int(_walk_clock / WALK_FRAME) % 2 == 0 else "2")
 	elif s.wounded or pose_frame == "injured":
 		key = colour + "-injured"
 	elif pose_frame == "ready":
@@ -289,6 +292,15 @@ func refresh(s: Dictionary, pose: Dictionary, delta: float, light: Color) -> voi
 	_update_status(s)
 	var idle = Game.life.visible_idle(s) if s.side == 0 and s.alive and s.role == "line" else null
 	_update_smoke(idle != null and idle.kind == "smoke" and not pose.walk, flip, delta, light)
+
+
+## Walking out of battle: no assault, raid or attack forming, and the man is
+## not one of the wave, a raider, a straggler falling back or a casualty.
+static func marching(s: Dictionary) -> bool:
+	var G := Game.G
+	if G.assault[0] != null or G.assault[1] != null or G.attackPending or G.raid != null or G.eraid != null:
+		return false
+	return not s.get("wounded", false) and not (s.role in ["assault", "assaultAssembly", "retreat", "raid"])
 
 
 ## The original hides the ring and outlines the figure in the selection colour.

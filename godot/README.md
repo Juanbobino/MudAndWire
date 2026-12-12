@@ -97,6 +97,7 @@ godot --path godot -- --capture=/tmp/shot.png --select=1 --move=2
 | `scripts/battlefield/battlefield.gd` | Scene assembly, lighting by time of day, hiding unseen enemies, selection and orders |
 | `scripts/ui/` | Start screen, battle interface (`hud.gd`), the orders panel for troops, guns, the officers' tent and the hospital (`orders_panel.gd`), the Orders of the Week (`orders_paper.gd` on `paper_sheet.gd`), the Company Command window (`command_panel.gd`), the company journal (`journal_panel.gd`), closing report, tutorial, settings and their storage (`user_settings.gd`), the men's remarks (`company_remarks.gd`), shared theme with the original's colours (`ui_theme.gd`) |
 | `export_presets.cfg`, `tools/export_web.sh` | The web export |
+| `tools/make_march_sprites.py` | Builds `assets/sprites/soldiers-march.png`, the marching frames with the rifle at the slope, from the walking frames |
 | `tools/dump_art.tscn` | Writes the ported ground SVG to a folder, for comparing against the original |
 | `assets/audio/` | The original recordings, converted from AAC to WAV (mono, 22 kHz; the radio song at 11 kHz with the original's receiver filter applied) because Godot does not read AAC |
 | `tests/` | Headless rule checks |

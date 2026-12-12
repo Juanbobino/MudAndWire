@@ -121,6 +121,8 @@ const SOLDIER_SHEETS := {
 	"blue": "res://assets/sprites/soldiers-friendly.png",
 	"red": "res://assets/sprites/soldiers-enemy.png",
 	"gunner": "res://assets/sprites/gunners.png",
+	# Marching with the rifle at the slope (tools/make_march_sprites.py).
+	"march": "res://assets/sprites/soldiers-march.png",
 }
 ## viewBox on the 4x sheet: x, y, w, h.
 const FRAME_VIEWBOX := {
@@ -133,6 +135,8 @@ const FRAME_VIEWBOX := {
 	"red-prone": [24, 653, 399, 128], "red-injured": [526, 586, 252, 200],
 	"red-stretcher": [914, 689, 381, 100], "red-dead": [1370, 702, 375, 100],
 	"blue-gunner": [286, 184, 354, 621], "red-gunner": [1158, 126, 320, 676],
+	"blue-march1": [0, 0, 276, 372], "blue-march2": [284, 0, 276, 372],
+	"red-march1": [568, 0, 244, 400], "red-march2": [820, 0, 244, 400],
 }
 ## Placement box in map units: x, y, w, h (y = 17 is the feet).
 const FRAME_METRICS := {
@@ -145,6 +149,8 @@ const FRAME_METRICS := {
 	"red-prone": [-16.31, 5.109, 37.066, 11.891], "red-injured": [-10.876, -1.579, 23.41, 18.579],
 	"red-stretcher": [-16.032, 7.71, 35.393, 9.29], "red-dead": [-14.87, 7.71, 34.836, 9.29],
 	"blue-gunner": [-8.601, -13.0, 17.101, 30.0], "red-gunner": [-5.701, -13.0, 14.201, 30.0],
+	"blue-march1": [-10.493, -20.563, 28.096, 37.868], "blue-march2": [-10.849, -20.563, 28.096, 37.868],
+	"red-march1": [-8.461, -19.973, 22.667, 37.158], "red-march2": [-8.785, -19.973, 22.667, 37.158],
 }
 ## Feet sit 17 map units below a soldier's position.
 const FEET_OFFSET := 17.0
