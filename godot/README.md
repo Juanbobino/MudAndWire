@@ -34,24 +34,23 @@ The **Godot web build** workflow (`.github/workflows/godot-web.yml`) runs the ru
 | Send the selection to a neighbouring line | Right-click that line, or use the buttons in the selection panel |
 | Assault the enemy line | Select front-line riflemen, then **Over the top** in the selection panel |
 | Turn an assault back | **Sound the recall** (top right, while the wave is less than 84% across) |
-| Field guns | Click the guns in the rear, or `G`; choose **High explosive**, **Smoke** or **Gas**, then click the target (right-click or `Esc` cancels) |
+| Field guns | Click the guns in the rear; choose **High explosive**, **Smoke** or **Gas**, then click the target (right-click or `Esc` cancels) |
 | Very light (at night) | **Fire a Very light**, or `F` |
-| Officers' tent: stores and deliveries, trench works, posture, rotations, wounded, battalion talks | **Officers' tent**, `C`, or click the tent (click the aid post for the company page) |
+| Officers' tent: stores and the calendar, trench works, deployment, rotations, wounded, battalion talks | **Officers' tent** or click the tent; `C` calendar and stores, `R` trench works, `D` troop deployment |
 | Rebuild a parapet, dig out a route, rest, send a stretcher party, call men back to duty | Select men in one line, then the buttons in the selection panel |
 | Night raid: scout their line, cut their wire, bomb the machine gun | At night, select 2–4 fit riflemen in the front line, then **Raid: …** in the selection panel |
 | Keep the raiders flat under a flare | Hold `Space`, or hold **Hold to stay down** in the raid bar; **Abort raid** brings them home |
 | Night reconnaissance patrol | Select one fit soldier, then **Send on recon**, or the **Intelligence** page of the officers' tent |
-| Company journal: battalion and weekly orders, dispatches and conversations, reports and post, the field book, the morale and rations guides with the daily ration ledger, save and load | **Journal**, or `J` |
+| Company journal: battalion and weekly orders, dispatches and conversations, reports and post, the field book, the morale and rations guides with the daily ration ledger, save and load | **Journal**, or `Tab` |
 | Campaign dispatches (scripted campaign) | `O` |
 | Settings: sound, background effects, colour accessibility, key bindings | **Settings** on the start screen or the journal's Game page, or `F10` |
-| Sound on / off | `M` |
 | Close the open menu, then clear the selection | `Esc` |
 | Pause / resume | `P` |
 | Game speed | `T`, or the ×1–×8 buttons |
-| Switch 2D / 2.5D | `V`, or the View button |
+| Select several soldiers | Hold `Shift` |
 | Zoom / pan | Mouse wheel / middle-drag |
 
-Every key above except `Esc` can be rebound in Settings. Settings are kept in `user://settings.cfg` and the one saved game in `user://mud-and-wire.save` (Godot's user data folder). **Field training** on the start screen is a guided practice battle; the battlefield clock is held while the journal is open.
+The keys are the original's. Every key above except `Esc` and `Shift` can be rebound in Settings. The game is played in the original's 2.5D view only. Settings are kept in `user://settings.cfg` and the one saved game in `user://mud-and-wire.save` (Godot's user data folder). **Field training** on the start screen is a guided practice battle; the battlefield clock is held while the journal is open.
 
 ## Tests
 
@@ -64,7 +63,7 @@ The checks compare the ported rules with the original JavaScript: trench geometr
 For visual checks, the game can start a battle, save a screenshot and quit:
 
 ```bash
-godot --path godot -- --capture=/tmp/shot.png --view=angled --select=1 --move=2
+godot --path godot -- --capture=/tmp/shot.png --select=1 --move=2
 ```
 
 `--attack` orders the front line over the top at noon, `--enemy-attack=SECONDS` sets the enemy's assault timer, and `--when-firing` waits for bullets in the air before saving. `--hour=H` sets the time of day, `--rain` starts heavy rain, `--flare` fires a Very light, `--guns` opens the field-gun panel, `--shell=he|smoke|gas` fires the field gun at the enemy front line, `--when-shelling` waits for a shell in the air, `--at-burst` for it to land and `--burst-delay=SECONDS` a little longer. `--duties` stages a working party, a sleeper, wounded on their way to the aid post, a route repair and a stores party, and `--command=stores|works|company|intel|battalion` opens that page of the officers' tent. `--raid=scout|wire|mg` sends three front-line men on a night raid (`--grounded` holds them flat), and `--enemy-raid=wire|bomb|snatch` sends an enemy raid that our sentries spot. `--scripted` starts the scripted campaign, `--day=N` runs the campaign on to day N with a battalion order and rats in the stores, `--journal=orders|dispatches|reports|roll|game` opens the journal, `--scene` opens a soldier's conversation, `--closing=article|memorial|record` ends the command and shows that page of the closing report, `--settings` opens the settings and `--training` starts field training. `--guide=morale|rations` picks the guide shown by `--journal=guides`, `--smoke` lights cigarettes in the support line and `--remark` picks out a front-line soldier so he answers.
@@ -87,7 +86,7 @@ godot --path godot -- --capture=/tmp/shot.png --view=angled --select=1 --move=2
 | `scripts/battlefield/terrain.gd` | Height-field ground with the trenches dug in: duckboard floor, earth walls, parapets, shell holes |
 | `scripts/battlefield/soldier_view.gd` | Soldier sprites from the original sheets, shadow, selection ring, and the cigarette smoke of a man at ease |
 | `scripts/battlefield/trench_flag.gd` | Ownership flags with a wind-driven cloth shader |
-| `scripts/battlefield/camera_rig.gd` | Orthographic camera: top-down (2D) and the original 2.5D angle (10° turn, 52° elevation) |
+| `scripts/battlefield/camera_rig.gd` | Orthographic camera at the original 2.5D angle (10° turn, 52° elevation) |
 | `scripts/battlefield/combat_effects.gd` | Tracers, muzzle flashes, impact dust, grenades, the fallen and barbed wire |
 | `scripts/battlefield/ordnance_effects.gd` | Shells in flight, gun flashes, shell bursts, craters, smoke and gas clouds, Very lights, trench lamps at night |
 | `scripts/battlefield/rear_area.gd` | Officers' tent, field guns and crews, aid post, rifle-ammunition crates |
@@ -128,4 +127,4 @@ The original is about 20,000 lines across 54 modules in `src/`. The port proceed
 - Colour accessibility changes the flag colours; the original also recolours its interface accents.
 - A saved game made by a later version of the port may not load in an earlier one; the save records its version and refuses an unknown one.
 - The central sap counts as built once the captured enemy front line is 75% consolidated; the original measures the sap's own digging.
-- The original's fonts (Special Elite, Old Standard TT, Cutive Mono) are not bundled; the interface uses Godot's default font, backed by a small subset of DejaVu Sans (`assets/fonts`, with its licence) for arrows and symbols the default font lacks.
+- The original's fonts are bundled in `assets/fonts` with their licences: Old Standard TT (body), Special Elite (headings) and Cutive Mono (labels and figures), all from Google Fonts, backed by a small subset of DejaVu Sans for arrows and symbols they lack.

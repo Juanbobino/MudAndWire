@@ -1,13 +1,14 @@
 class_name StartScreen
 extends CenterContainer
-## New-game screen: battlefield view, game mode and difficulty.
+## New-game screen: game mode and difficulty.
 
 signal begin(view: String, mode: String, difficulty: String)
 signal load_requested
 signal training_requested
 signal settings_requested
 
-var view := "top"
+## The game is played in the original's 2.5D view only.
+var view := "angled"
 var mode := "classic"
 var difficulty := "line"
 var _groups := {}
@@ -39,7 +40,6 @@ func _ready() -> void:
 	var intro := UiTheme.muted("Keep the company supplied, rested and ready. Select soldiers, then right-click a neighbouring line to send them there. Click a friendly flag to select that line's riflemen.")
 	intro.custom_minimum_size = Vector2(600, 0)
 	box.add_child(intro)
-	box.add_child(_choice("Battlefield view", "view", [["top", "2D · Top-down", ""], ["angled", "2.5D · Angled", ""]]))
 	var modes := []
 	for key in Config.MODE_ORDER:
 		modes.append([key, Config.GAME_MODES[key].label, Config.GAME_MODES[key].detail])

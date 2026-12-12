@@ -13,7 +13,7 @@ const ZOOM_MIN := 0.35
 const ZOOM_MAX := 1.4
 
 var camera: Camera3D
-var view := "top"
+var view := "angled"
 var zoom := 1.0
 var focus := Vector3.ZERO
 var _panning := false

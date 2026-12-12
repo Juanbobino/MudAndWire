@@ -2,7 +2,7 @@ extends Node
 ## Entry point: start screen, battlefield and interface, plus keyboard controls.
 ##
 ## Developer option, for automated visual checks:
-##   godot --path godot -- --capture=out.png [--view=angled] [--after=2.5]
+##   godot --path godot -- --capture=out.png [--after=2.5]
 ##     [--select=TRENCH] [--move=TRENCH] [--speed=INDEX] [--menu]
 ##     [--attack] [--enemy-attack=SECONDS] [--when-firing]
 ##     [--hour=H] [--rain] [--flare] [--guns] [--shell=he|smoke|gas]
@@ -46,7 +46,6 @@ func _ready() -> void:
 	hud.tutorial.finished.connect(func():
 		if Game.G.result == "":
 			_show_start())
-	hud.view_requested.connect(_set_view)
 	hud.new_battle_requested.connect(_show_start)
 	hud.aim_requested.connect(func(kind): battlefield.set_aim("" if battlefield.aiming == kind else kind))
 	battlefield.aim_changed.connect(hud.set_aiming)
@@ -100,11 +99,22 @@ func _set_view(view: String) -> void:
 
 ## The raid key held keeps a night raid flat on the ground (raidGround). Taken
 ## before the interface so a focused button never swallows it.
+## The journal key (Tab in the original) is taken here too, before Godot uses
+## Tab to move focus between buttons.
 func _input(event: InputEvent) -> void:
-	if event is InputEventKey and not event.echo and not Game.G.is_empty() and Game.G.raid != null \
-			and UserSettings.action_for(event.keycode) == "raidGround" and not hud.settings_panel.visible:
+	if not event is InputEventKey or event.echo or hud.settings_panel.visible:
+		return
+	var action := UserSettings.action_for(event.keycode)
+	if action == "raidGround" and not Game.G.is_empty() and Game.G.raid != null:
 		Game.raids.set_grounded(event.pressed)
 		get_viewport().set_input_as_handled()
+	elif action == "journal" and event.pressed and _battle_live():
+		hud.show_journal(not hud.journal_panel.visible)
+		get_viewport().set_input_as_handled()
+
+
+func _battle_live() -> bool:
+	return not Game.G.is_empty() and Game.G.started and hud.visible and Game.G.result == ""
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
@@ -117,32 +127,35 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if action == "settings":
 		hud.show_settings(not hud.settings_panel.visible)
 		return
-	if Game.G.is_empty() or not Game.G.started or not hud.visible or Game.G.result != "":
+	if not _battle_live():
 		return
 	match action:
 		"pause":
 			Game.toggle_pause()
-		"journal":
-			hud.show_journal(not hud.journal_panel.visible)
+		"calendar":
+			_toggle_command("stores")
+		"works":
+			_toggle_command("works")
+		"deployment":
+			_toggle_command("company")
+		"watch":
+			Game.set_speed((Game.SPEEDS.find(Game.G.timeSpeed) + 1) % Game.SPEEDS.size())
 		"dispatches":
 			if hud.journal_panel.visible and hud.journal_panel.tab == "dispatches":
 				hud.show_journal(false)
 			else:
 				hud.show_journal(true, "dispatches" if Game.G.tour != null else "orders")
-		"guns":
-			hud.show_guns(not hud.guns_panel.visible)
-		"command":
-			hud.show_command(not hud.command_panel.visible)
 		"flare":
 			Game.artillery.order_very_light()
-		"mute":
-			Sound.settings.muted = not Sound.settings.muted
-			UserSettings.save()
-			Game.toast("Sound off" if Sound.settings.muted else "Sound on")
-		"speed":
-			Game.set_speed((Game.SPEEDS.find(Game.G.timeSpeed) + 1) % Game.SPEEDS.size())
-		"view":
-			_set_view("angled" if battlefield.rig.view == "top" else "top")
+
+
+## The calendar (C), works (R) and deployment (D) keys open their page of the
+## officers' tent, or close it if that page is already showing.
+func _toggle_command(page: String) -> void:
+	if hud.command_panel.visible and hud.command_panel.tab == page:
+		hud.show_command(false)
+	else:
+		hud.show_command(true, page)
 
 
 ## Escape closes the topmost menu, then clears the selection.
@@ -167,8 +180,6 @@ func _parse_capture_args() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--capture="):
 			_capture.path = arg.get_slice("=", 1)
-		elif arg.begins_with("--view="):
-			_capture.view = arg.get_slice("=", 1)
 		elif arg.begins_with("--after="):
 			_capture.after = float(arg.get_slice("=", 1))
 		elif arg.begins_with("--select="):
@@ -203,10 +214,10 @@ func _parse_capture_args() -> void:
 		return
 	var args := OS.get_cmdline_user_args()
 	if "--training" in args:
-		start_screen.view = _capture.get("view", "top")
+		start_screen.view = "angled"
 		_start_training()
 	elif not "--menu" in args:
-		_begin(_capture.get("view", "top"), "scripted" if "--scripted" in args else "classic", "line")
+		_begin("angled", "scripted" if "--scripted" in args else "classic", "line")
 	if _capture.has("day"):
 		_stage_campaign(_capture.day)
 	if "--settings" in args:

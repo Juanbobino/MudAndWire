@@ -1035,9 +1035,11 @@ func _test_settings() -> void:
 	UserSettings.path = "user://test-settings.tmp"
 	UserSettings.ensure_loaded()
 	UserSettings.reset_keys()
-	check(UserSettings.action_for(KEY_J) == "journal" and UserSettings.action_for(KEY_SPACE) == "raidGround", "default keys are bound")
+	check(UserSettings.action_for(KEY_TAB) == "journal" and UserSettings.action_for(KEY_C) == "calendar" \
+			and UserSettings.action_for(KEY_R) == "works" and UserSettings.action_for(KEY_T) == "watch" \
+			and UserSettings.action_for(KEY_D) == "deployment" and UserSettings.action_for(KEY_SPACE) == "raidGround", "default keys match the original")
 	UserSettings.set_binding("journal", KEY_C)
-	check(UserSettings.action_for(KEY_C) == "journal" and UserSettings.action_for(KEY_J) == "command", "rebinding a used key swaps the two")
+	check(UserSettings.action_for(KEY_C) == "journal" and UserSettings.action_for(KEY_TAB) == "calendar", "rebinding a used key swaps the two")
 	check(UserSettings.set_binding("pause", KEY_ESCAPE) != "", "Escape cannot be rebound")
 	UserSettings.reset_keys()
 	UserSettings.colour_mode = "deuteranopia"
@@ -1169,19 +1171,19 @@ func _test_radio() -> void:
 ## A browser has no system fonts to borrow from: every character the interface
 ## writes must be in the bundled fonts.
 func _test_glyphs() -> void:
-	UiTheme.add_symbol_fallback()
-	var font: Font = ThemeDB.fallback_font
 	var missing := ""
 	for path in _scripts("res://scripts"):
 		for ch in FileAccess.get_file_as_string(path):
 			var code := ch.unicode_at(0)
 			if code <= 126 or ch in missing:
 				continue
-			var ok := font.has_char(code)
-			for fallback in font.fallbacks:
-				ok = ok or fallback.has_char(code)
-			if not ok:
-				missing += ch
+			for font in UiTheme.all_fonts():
+				var ok: bool = font.has_char(code)
+				for fallback in font.fallbacks:
+					ok = ok or fallback.has_char(code)
+				if not ok:
+					missing += ch
+					break
 	check(missing == "", "every character in the interface is in the bundled fonts" + ("" if missing == "" else " (missing: %s)" % missing))
 
 

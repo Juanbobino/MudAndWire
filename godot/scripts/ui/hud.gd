@@ -4,7 +4,6 @@ extends Control
 ## the selection panel with move and assault orders, short notices and the
 ## end-of-battle report.
 
-signal view_requested(view: String)
 signal new_battle_requested
 ## The player chose a shell for the field gun ("he", "smoke" or "gas").
 signal aim_requested(kind: String)
@@ -36,7 +35,6 @@ var raid_label: Label
 var raid_down: Button
 var raid_abort: Button
 var pause_button: Button
-var view_button: Button
 var speed_buttons: Array[Button] = []
 var _toast_time := 0.0
 var _view := "top"
@@ -73,17 +71,14 @@ func _ready() -> void:
 		speed_buttons.append(b)
 	journal_button = Button.new()
 	journal_button.text = "Journal"
-	journal_button.tooltip_text = "Orders, dispatches, reports, the field book and saved games (J; O for dispatches)"
+	journal_button.tooltip_text = "Orders, dispatches, reports, the field book and saved games (Tab; O for dispatches)"
 	journal_button.pressed.connect(func(): show_journal(not journal_panel.visible))
 	controls.add_child(journal_button)
 	command_button = Button.new()
 	command_button.text = "Officers' tent"
-	command_button.tooltip_text = "Stores, trench works, the company and battalion (C)"
+	command_button.tooltip_text = "Stores and the calendar (C), trench works (R), deployment (D), intelligence and battalion"
 	command_button.pressed.connect(func(): show_command(not command_panel.visible))
 	controls.add_child(command_button)
-	view_button = Button.new()
-	view_button.pressed.connect(func(): view_requested.emit("angled" if _view == "top" else "top"))
-	controls.add_child(view_button)
 	pause_button = Button.new()
 	pause_button.pressed.connect(Game.toggle_pause)
 	controls.add_child(pause_button)
@@ -269,7 +264,6 @@ func _ready() -> void:
 
 func set_view(view: String) -> void:
 	_view = view
-	view_button.text = "View · 2.5D" if view == "angled" else "View · 2D"
 
 
 func _toast(text: String) -> void:
@@ -364,7 +358,7 @@ func company_remark(kind: String, id: int) -> void:
 	_refresh_selection()
 
 
-## Opens the company journal (J), or a page of it (O opens the dispatches).
+## Opens the company journal (Tab), or a page of it (O opens the dispatches).
 func show_journal(open := true, page := "") -> void:
 	if not open or Game.G.is_empty():
 		journal_panel.visible = false

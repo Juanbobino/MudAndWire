@@ -75,6 +75,13 @@ func _ready() -> void:
 			_refresh_keys())
 		grid.add_child(b)
 		_key_buttons[action] = b
+	for fixed in UserSettings.FIXED:
+		var label := Label.new()
+		label.text = fixed[0]
+		grid.add_child(label)
+		var key := UiTheme.muted(fixed[1])
+		key.add_theme_font_override("font", UiTheme.label_font())
+		grid.add_child(key)
 	var reset := Button.new()
 	reset.text = "Restore default keys"
 	reset.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN

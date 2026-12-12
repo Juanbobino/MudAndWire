@@ -7,20 +7,22 @@ extends RefCounted
 ## Where settings are kept (tests point it elsewhere).
 static var path := "user://settings.cfg"
 
-## MW_CONTROL_DEFS: actions with rebindable keys, in display order.
+## MW_CONTROL_DEFS: the original's actions and keys, in its display order.
+## "close" (Escape) and "multiSelect" (Shift) are shown but fixed.
 const CONTROLS := {
-	"journal": {"label": "Company journal", "key": KEY_J},
+	"journal": {"label": "Company Journal", "key": KEY_TAB},
+	"calendar": {"label": "Company calendar", "key": KEY_C},
+	"works": {"label": "Trench works", "key": KEY_R},
+	"watch": {"label": "Game speed", "key": KEY_T},
+	"deployment": {"label": "Troop deployment", "key": KEY_D},
 	"dispatches": {"label": "Campaign dispatches", "key": KEY_O},
-	"command": {"label": "Officers' tent", "key": KEY_C},
-	"guns": {"label": "Field guns", "key": KEY_G},
-	"flare": {"label": "Fire a Very light", "key": KEY_F},
-	"raidGround": {"label": "Raid: hold to stay down", "key": KEY_SPACE},
+	"raidGround": {"label": "Raid: go to ground / resume", "key": KEY_SPACE},
 	"pause": {"label": "Pause / resume", "key": KEY_P},
-	"speed": {"label": "Game speed", "key": KEY_T},
-	"view": {"label": "Switch 2D / 2.5D", "key": KEY_V},
-	"mute": {"label": "Sound on / off", "key": KEY_M},
+	"flare": {"label": "Fire a Very light", "key": KEY_F},
 	"settings": {"label": "Settings", "key": KEY_F10},
 }
+## Keys the original lists but does not let the player change.
+const FIXED := [["Close current menu / clear selection", "Escape"], ["Hold to select several soldiers", "Shift"]]
 
 ## Accent sets for colour-blind players (the original's data-color-mode
 ## palettes): friendly and enemy flag cloth.
@@ -52,7 +54,7 @@ static func ensure_loaded() -> void:
 	var mode: String = cfg.get_value("display", "colourMode", "off")
 	colour_mode = mode if COLOUR_MODES.has(mode) else "off"
 	for action in CONTROLS:
-		var code = cfg.get_value("keys", action, CONTROLS[action].key)
+		var code = cfg.get_value("controls", action, CONTROLS[action].key)
 		if code is int and code > 0:
 			bindings[action] = code
 
@@ -63,7 +65,7 @@ static func save() -> void:
 		cfg.set_value("sound", key, Sound.settings[key])
 	cfg.set_value("display", "colourMode", colour_mode)
 	for action in bindings:
-		cfg.set_value("keys", action, bindings[action])
+		cfg.set_value("controls", action, bindings[action])
 	cfg.save(path)
 
 
