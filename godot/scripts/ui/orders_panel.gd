@@ -351,6 +351,12 @@ func _refresh_object() -> void:
 			_title.text = "Field hospital"
 			_detail.text = "%d wounded · %d assigned to hospital · %d incoming stretcher parties" % [wounded.size(), in_care, carried]
 			key = str(["hospital", tab, wounded.map(func(s): return [s.id, s.role]), roundi(side.gasMasks)])
+		_:
+			if object.begins_with("dugout:"):
+				var t := int(object.get_slice(":", 1))
+				_title.text = "%s · shared dugout" % Game.tn(t)
+				_detail.text = "Low roof, damp boards and shared sleeping space."
+				key = str(["dugout", t, _dugout_sleepers(t).map(func(s): return [s.id, Game.duties.rest_description(s), roundi(s.fat)]), G.running])
 	if key == _key:
 		return
 	_key = key
@@ -362,6 +368,30 @@ func _refresh_object() -> void:
 			_hq()
 		"hospital":
 			_hospital()
+		_:
+			if object.begins_with("dugout:"):
+				_dugout(int(object.get_slice(":", 1)))
+
+
+func _dugout_sleepers(t: int) -> Array:
+	return Game.in_t(t, 0).filter(func(s): return s.get("rest") != null and s.rest.get("shelter", false))
+
+
+## The resting roster of a trench's dugout (mwDugoutPanel).
+func _dugout(t: int) -> void:
+	_para("Deeper rest reduces fatigue faster. Shelling, gas and alerts can still wake the men. Waking takes six seconds, followed by the walk back into the trench.")
+	var men := _dugout_sleepers(t)
+	if men.is_empty():
+		_para("No soldiers are resting here. Off-duty riflemen use this shelter during lulls.")
+		return
+	for s in men:
+		var id: int = s.id
+		_button("%s · %s · fatigue %d%%" % [Game.combat.label(s), Game.duties.rest_description(s), roundi(s.fat)],
+			func(): Game.set_selection([id]), false, _row())
+	_button("Wake resting party", func():
+		for s in _dugout_sleepers(t):
+			Game.duties.wake(s, "an order")
+		_key = "", not Game.G.running, _row())
 
 
 func _cannon() -> void:

@@ -13,6 +13,8 @@ const HOSPITAL := Vector2(-82, 425)
 var ground: Callable
 var gun_label: Label3D
 var hospital_label: Label3D
+## Rifle-ammunition crates in the held support lines, as models.
+var _crates: Array[Node3D] = []
 ## Dugout models by trench, rebuilt when the relief changes.
 var _dugouts: Dictionary = {}
 var _dugout_relief := false
@@ -103,6 +105,15 @@ func _field_gun(p: Vector2) -> void:
 ## A dugout entrance dug into the trench's rear wall (the original's
 ## trench-dugout, here built up): a timber door frame on the trench side, a
 ## dark doorway, and a roof of corrugated iron under sandbags.
+## The middle of a trench's dugout, on the map (for clicks).
+static func dugout_centre(t: int) -> Vector2:
+	var y := 333.0
+	var x := Game.trench_x_at(t, y)
+	var slope := (Game.trench_x_at(t, y + 1) - Game.trench_x_at(t, y - 1)) / 2.0
+	var rear := -1.0 if t < 3 else 1.0
+	return Vector2(x, y) + Vector2(1.0, -slope).normalized() * rear * 24.5
+
+
 func _dugout(t: int) -> Node3D:
 	var node := Node3D.new()
 	add_child(node)
@@ -147,6 +158,28 @@ func _dugout(t: int) -> Node3D:
 	return node
 
 
+## A rifle-ammunition crate (angledCrateArt): a plank box with a light lid,
+## dark rope-handle cleats and corner battens. 13.5 × 10 units, 7 high.
+func _crate() -> Node3D:
+	var node := Node3D.new()
+	add_child(node)
+	var part := func(size: Vector3, at: Vector3, colour: Color) -> void:
+		var mesh := BoxMesh.new()
+		mesh.size = size * S
+		var m := _mesh(mesh, colour, at * S)
+		m.reparent(node, false)
+	part.call(Vector3(13.5, 6.8, 9.8), Vector3(0, 3.4, 0), Color("#74502f"))
+	part.call(Vector3(13.9, 0.9, 10.2), Vector3(0, 7.1, 0), Color("#987046"))
+	for x in [-4.5, 0.0, 4.5]:
+		part.call(Vector3(0.35, 0.3, 10.0), Vector3(x + 2.2, 7.6, 0), Color("#5e4027"))
+	for x in [-6.8, 6.8]:
+		part.call(Vector3(0.7, 7.0, 10.3), Vector3(x, 3.5, 0), Color("#523620"))
+	part.call(Vector3(13.8, 1.0, 10.1), Vector3(0, 1.2, 0), Color("#523620"))
+	part.call(Vector3(13.8, 1.0, 10.1), Vector3(0, 5.6, 0), Color("#523620"))
+	part.call(Vector3(3.0, 1.2, 0.6), Vector3(0, 4.0, 5.1), Color("#3f2a19"))
+	return node
+
+
 func _crew(p: Vector2) -> void:
 	var f := SoldierView.frame("blue-stand")
 	var sprite := Sprite3D.new()
@@ -187,6 +220,17 @@ func refresh(top_view: bool) -> void:
 		if m.alive and m.side == 0 and m.role == "hospital":
 			beds += 1
 	hospital_label.text = "HOSPITAL · %d IN CARE" % beds
+	var n := 0
+	for t in [0, 1]:
+		var show: bool = Game.owner(t) == 0 and t < G.F
+		for c in Game.rifle_crate_positions(t):
+			if n >= _crates.size():
+				_crates.append(_crate())
+			var crate := _crates[n]
+			crate.visible = show
+			if show:
+				crate.position = TrenchTerrain.world(c.x, c.y, TrenchTerrain.relief_at(Vector2(c.x, c.y)) * TrenchTerrain.LIFT)
+			n += 1
 	if _dugout_relief != TrenchTerrain.with_sap:
 		_dugout_relief = TrenchTerrain.with_sap
 		for t in _dugouts.keys():

@@ -30,7 +30,10 @@ func _sprite() -> Sprite3D:
 	var s := Sprite3D.new()
 	s.texture = SoldierView.outlined(_texture, WIDTH / REGION.size.x)
 	s.pixel_size = S * WIDTH / REGION.size.x
-	s.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	# Upright in the east-west plane, so the barrel runs along the line of fire
+	# toward the opposite trench; stretched so it stands as tall as a figure.
+	s.billboard = BaseMaterial3D.BILLBOARD_DISABLED
+	s.scale = Vector3(1.0, 1.0 / cos(deg_to_rad(52.0)), 1.0)
 	s.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 	s.shaded = false
 	s.double_sided = true

@@ -443,6 +443,13 @@ func _click(at: Vector2, additive: bool) -> void:
 		if at.distance_to(rig.map_to_screen(place[0], 0.6 if rig.view == "top" else 0.5)) < 60.0 / rig.zoom:
 			command_clicked.emit(place[1])
 			return
+	for t in Game.G.trenches.size():
+		if Game.G.trenches[t].dugout and t <= Game.G.F:
+			var c := RearArea.dugout_centre(t)
+			var h := TrenchTerrain.relief_at(c) * TrenchTerrain.LIFT + 0.3
+			if at.distance_to(rig.camera.unproject_position(TrenchTerrain.world(c.x, c.y, h))) < 34.0 / rig.zoom:
+				command_clicked.emit("dugout:%d" % t)
+				return
 	var flag := _flag_at(at)
 	if flag and flag.own:
 		Game.select_trench(flag.trench)

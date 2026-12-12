@@ -1176,6 +1176,6 @@ static func ground_document(scale := 1.0, with_earth := false) -> String:
 		"<g mask=\"url(#trench-condition-mask)\"><g>", a.body, "</g>", trench_bags(sap), "</g>",
 		trench_upgrade_art(), mg_emplacements(), water_svg(), link_svg(), rifle_crate_alcoves(), craters(false),
 		wire_svg(b),
-		rear_art(), rifle_crates(), gun_wrecks(),
+		rear_art(), gun_wrecks(),
 		"</svg>",
 	])
