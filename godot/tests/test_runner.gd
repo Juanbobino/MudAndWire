@@ -49,6 +49,7 @@ func _ready() -> void:
 	_test_trench_life()
 	_test_remarks()
 	_test_radio()
+	_test_glyphs()
 	_test_soak()
 	print("%d checks, %d failed" % [_checks, _failures])
 	get_tree().quit(1 if _failures else 0)
@@ -1163,6 +1164,35 @@ func _test_radio() -> void:
 		during += Sound.radio_due(1.0)
 	check(during == "", "the set stays quiet during an assault")
 	G.attackPending = false
+
+
+## A browser has no system fonts to borrow from: every character the interface
+## writes must be in the bundled fonts.
+func _test_glyphs() -> void:
+	UiTheme.add_symbol_fallback()
+	var font: Font = ThemeDB.fallback_font
+	var missing := ""
+	for path in _scripts("res://scripts"):
+		for ch in FileAccess.get_file_as_string(path):
+			var code := ch.unicode_at(0)
+			if code <= 126 or ch in missing:
+				continue
+			var ok := font.has_char(code)
+			for fallback in font.fallbacks:
+				ok = ok or fallback.has_char(code)
+			if not ok:
+				missing += ch
+	check(missing == "", "every character in the interface is in the bundled fonts" + ("" if missing == "" else " (missing: %s)" % missing))
+
+
+func _scripts(dir: String) -> Array:
+	var out := []
+	for name in DirAccess.get_files_at(dir):
+		if name.ends_with(".gd"):
+			out.append(dir.path_join(name))
+	for sub in DirAccess.get_directories_at(dir):
+		out.append_array(_scripts(dir.path_join(sub)))
+	return out
 
 
 ## A long run with the enemy active: every duty must leave the roll consistent.

@@ -123,8 +123,9 @@ The original is about 20,000 lines across 54 modules in `src/`. The port proceed
 - Deployment offers the three postures; the original's custom shares per trench are not ported. Surplus men join the line as billets open or go to the depot for stores.
 - The journal's "attention" links (click a warning to mark the men concerned) and the draggable training panel are not ported.
 - In the browser, Godot plays sounds through Web Audio samples; stereo position may not be applied there as it is on the desktop.
+- In the browser the battle runs at a full 60 frames a second at normal speed but slows at ×8 on modest machines; the desktop build is the smoother way to play long sessions at high speed.
 - Field training has twelve lessons written for this port's controls; the original's longer lesson list (routes, relief, calendar, supplies, machine gun, gas, patrols, routine) is folded into them.
 - Colour accessibility changes the flag colours; the original also recolours its interface accents.
 - A saved game made by a later version of the port may not load in an earlier one; the save records its version and refuses an unknown one.
 - The central sap counts as built once the captured enemy front line is 75% consolidated; the original measures the sap's own digging.
-- The original's fonts (Special Elite, Old Standard TT, Cutive Mono) are not bundled; the interface uses Godot's default font.
+- The original's fonts (Special Elite, Old Standard TT, Cutive Mono) are not bundled; the interface uses Godot's default font, backed by a small subset of DejaVu Sans (`assets/fonts`, with its licence) for arrows and symbols the default font lacks.

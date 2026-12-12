@@ -28,7 +28,23 @@ static func _box(fill: Color, border: Color, radius := 4, pad := 10) -> StyleBox
 	return box
 
 
+## Arrows and the status bullet are missing from Godot's default font. The
+## desktop borrows them from system fonts; a browser has none, so a small
+## subset of DejaVu Sans (assets/fonts) backs up every font in the game.
+const SYMBOLS_FONT := "res://assets/fonts/DejaVuSans-Symbols.ttf"
+
+
+static func add_symbol_fallback() -> void:
+	var base: Font = ThemeDB.fallback_font
+	var symbols: Font = load(SYMBOLS_FONT)
+	if base != null and symbols != null and not base.fallbacks.has(symbols):
+		var fallbacks := base.fallbacks.duplicate()
+		fallbacks.append(symbols)
+		base.fallbacks = fallbacks
+
+
 static func build() -> Theme:
+	add_symbol_fallback()
 	var theme := Theme.new()
 	theme.default_font_size = 15
 	theme.set_color("font_color", "Label", TEXT)

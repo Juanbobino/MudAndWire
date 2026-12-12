@@ -15,6 +15,14 @@ var _load: Button
 var _message: Label
 
 
+## Behind the menu: dark, like the battlefield at night, rather than the empty scene.
+const BACKDROP := Color("#171914")
+
+
+func _draw() -> void:
+	draw_rect(Rect2(Vector2.ZERO, size), BACKDROP)
+
+
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	var panel := PanelContainer.new()
