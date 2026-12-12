@@ -1,0 +1,978 @@
+class_name Raids
+extends RefCounted
+## Night raids, the enemy's raids on our wire, the night watch, the captain's
+## intelligence and one-man reconnaissance patrols.
+## Ports friendly-raids.js and patrol-integration.js (raids), enemyRaidCheck()
+## and spotEnemyRaid() of enemy-actions.js, the enemy raids of night-watch.js,
+## captain-intelligence.js, recon-reports.js and planned-recon.js.
+
+## RAIDS: the three raid tasks.
+const RAIDS := {"scout": "Scout their line", "wire": "Cut their wire", "mg": "Bomb the machine gun"}
+const RAID_ORDER: Array[String] = ["scout", "wire", "mg"]
+## RAID_TASK_TIMING: seconds of work at the objective, and the grenade's flight and fuse.
+const TASK_TIME := {"scout": 20.0, "wire": 42.0, "mg": 12.0}
+const GRENADE_FLIGHT := 0.9
+const GRENADE_FUSE := 0.7
+## The raid crosses 86% of no man's land in 40 s.
+const REACH := 0.86
+const CROSSING := 40.0
+const INTEL_TIME := 900.0
+## Reports that tighten artillery scatter (MW_COMBAT.artillery).
+const AIRCRAFT_SCATTER := 0.65
+const SCOUTED_SCATTER := 0.7
+const RECON_RATIONS := 2.0
+
+var G: Dictionary:
+	get:
+		return Game.G
+
+
+func init_state() -> void:
+	G.raid = null
+	G.eraid = null
+	G.raidRecords = []
+	G.intel = 0.0
+	G.ai.raidCool = 1200.0
+	G.nightWatch.records = []
+	G.nightWatch.serial = 0
+	G.reconPlan = null
+	G.reconMission = null
+	G.captainKnowledge = {
+		"serial": 0, "reports": [], "notes": [], "forecasts": [], "lastForecastDay": 0,
+		"nextObservationAt": 0.0, "nextAircraftAt": 600.0, "shells": [], "lastWire": -1.0, "lastFront": -1,
+	}
+
+
+## Every frame.
+func step(dt: float) -> void:
+	raid_step(dt)
+	enemy_raid_step(dt)
+	recon_plan_step()
+	recon_return_step()
+	intel_step()
+
+
+static func raid_x(r: Dictionary) -> float:
+	return Config.XS[r.from] + (Config.XS[r.to] - Config.XS[r.from]) * r.pos
+
+
+# ---------- our night raids (friendly-raids.js, patrol-integration.js) ----------
+
+## Why the given men cannot raid now, or "".
+func raid_blocker(men: Array) -> String:
+	var fit: Array = men.filter(func(s): return s.role == "line" and not s.wounded)
+	if not G.running or G.result != "":
+		return "Resume the line first"
+	if G.raid != null:
+		return "A raid is already out"
+	if G.rotation != null or G.assault.any(func(a): return a != null) or G.attackPending:
+		return "Wait until the line is quiet"
+	if G.F < 0 or G.F >= 5:
+		return "There is no enemy line to raid"
+	if not Game.is_night():
+		return "Raids go out after dark"
+	if fit.size() < 2 or fit.size() > 4 or fit.size() != men.size() or fit.any(func(s): return s.t != G.F):
+		return "A raid needs 2–4 fit men from the forward trench"
+	return ""
+
+
+## Ports startRaid(): the selected men slip over the parapet.
+func start_raid(obj: String, men: Array) -> bool:
+	var why := raid_blocker(men)
+	if why != "" or not RAIDS.has(obj):
+		Game.toast(why if why != "" else "Choose a raid task")
+		return false
+	var ids: Array = men.map(func(s): return s.id)
+	var slot := {}
+	for i in ids.size():
+		slot[ids[i]] = i
+		var s: Dictionary = men[i]
+		Game.clear_billet_movement(s)
+		s.role = "raid"
+		s.job = null
+	G.timeSpeed = 1
+	Game.set_selection([])
+	G.raid = {
+		"ids": ids, "memberIds": ids.duplicate(), "slot": slot, "obj": obj, "from": G.F, "to": G.F + 1,
+		"phase": "out", "pos": 0.0, "alert": 0.0, "frozen": false, "held": false, "fast": false,
+		"spotted": false, "done": false, "aborted": false, "work": 0.0, "n": ids.size(), "bomb": null,
+		"noiseClock": 0.0, "reason": "", "dawnExposed": false, "scoutWarning": null,
+	}
+	raid_record(G.raid)
+	G.nextFlare = Game.rnd(5, 10)
+	Game.msg("%d men slip over the parapet. Objective: %s. Hold Space (or the Stay down button) to keep them flat; release to continue. Abort brings the party home." % [
+		ids.size(), RAIDS[obj].to_lower()])
+	return true
+
+
+## Ports raidRecord(): the patrol's entry in the raid book.
+func raid_record(r: Dictionary) -> Dictionary:
+	if not r.has("uid"):
+		G.nightWatch.serial += 1
+		r.uid = "raid-%d" % G.nightWatch.serial
+	for record in G.raidRecords:
+		if record.id == r.uid:
+			return record
+	var record := {
+		"id": r.uid, "task": r.obj, "from": r.from, "to": r.to, "sentDay": G.dayCount,
+		"strength": r.n, "participants": r.memberIds.map(func(id): return {"id": id, "name": Game.combat.label(Game.by_id(id))}),
+		"status": "Underway", "effects": [], "reports": [], "taskComplete": false, "finished": false,
+		"returned": 0, "wounded": 0, "killed": 0, "companyReward": 0,
+	}
+	G.raidRecords.append(record)
+	return record
+
+
+func set_grounded(on: bool) -> void:
+	if G.raid != null:
+		G.raid.held = on
+
+
+func abort_raid() -> void:
+	var r = G.raid
+	if r == null or r.phase == "back":
+		return
+	r.aborted = true
+	r.phase = "back"
+	r.reason = "Aborted by the captain"
+	Game.msg("The raid is called off. The party crawls back to the %s." % Game.tn(r.from))
+
+
+## Ports mwRaidNoiseRisk(): the chance each cut is heard.
+func noise_risk() -> float:
+	var shelling: bool = G.shells.any(func(s): return not s.get("gas", false) and not s.get("smoke", false)) \
+		or not G.blasts.is_empty() or not G.grenadeBursts.is_empty()
+	return 0.04 if shelling else (0.08 if Game.is_rain() else 0.13)
+
+
+## Ports mwRaidBombTarget(): the first serviceable gun of the target trench.
+func bomb_target(t: int) -> Dictionary:
+	for g in Game.combat.guns(t):
+		if not g.mgDestroyed:
+			var p := Game.combat.gun_position(t, g.index)
+			return {"x": p.x, "y": p.y, "index": g.index}
+	var p := Game.combat.gun_position(t, 0)
+	return {"x": p.x, "y": p.y, "index": 0}
+
+
+## Ports mwRaidThrow().
+func throw_bomb(r: Dictionary) -> void:
+	var target := bomb_target(r.to)
+	var origin := Vector2(raid_x(r), target.y)
+	for id in r.ids:
+		var s = Game.by_id(id)
+		if s != null and s.alive:
+			var p := Game.pos_of(s)
+			origin = Vector2(p.x, p.y)
+			break
+	r.bomb = {"at": G.seconds, "ox": origin.x, "oy": origin.y, "tx": target.x, "ty": target.y, "index": target.index, "exploded": false}
+
+
+func bomb_due(r: Dictionary) -> bool:
+	return r.bomb != null and not r.bomb.exploded and G.seconds - r.bomb.at >= GRENADE_FLIGHT + GRENADE_FUSE
+
+
+## Ports mwRaidBombBurst().
+func bomb_burst(r: Dictionary) -> void:
+	var b: Dictionary = r.bomb
+	b.exploded = true
+	Game.artillery.add_crater(b.tx, b.ty, {"grenade": true})
+	G.grenadeBursts.append({"x": b.tx, "y": b.ty, "at": G.seconds})
+	G.smoke.append({"x": b.tx, "y": b.ty, "age": 0.0, "wind": G.wind})
+	Game.grenade_burst.emit(b.tx, b.ty)
+	Game.sound_event.emit("grenade", b.tx, 0)
+
+
+## Ports mwRaidNoiseBurst(): the enemy gun sweeps toward a noise in the wire.
+func noise_burst(r: Dictionary) -> void:
+	var t: int = r.to
+	var T: Dictionary = G.trenches[t]
+	if not Game.combat.gun_active(t) or T.mgClock > 0:
+		return
+	var s = Game.by_id(Game.pick(r.ids))
+	if s == null:
+		return
+	var p := Game.pos_of(s)
+	T.mgAmmo = maxi(0, T.mgAmmo - 5)
+	T.mgClock = 6.0
+	var muzzle := Game.combat.gun_muzzle(t)
+	for i in 3:
+		Game.combat._gun_bullet(1, muzzle, Vector2(p.x, p.y), s.id, Game.rng.randf() < 0.08)
+
+
+## Ports completeRaid() as patrol-integration.js extends it.
+func complete_raid(r: Dictionary) -> void:
+	if r.done:
+		return
+	var T: Dictionary = G.trenches[r.to]
+	var record := raid_record(r)
+	r.done = true
+	r.phase = "back"
+	record.taskComplete = true
+	match r.obj:
+		"scout":
+			var n: int = Game.in_t(r.to, 1).size()
+			var stock := _enemy_stock()
+			record.reports = [
+				"Enemy %s: signs suggest %d–%d defenders. This is an estimate, not an occupancy count." % [Config.TN[r.to], maxi(0, n - 2), n + 2],
+				"Supply activity appears %s; full reserves were not seen." % _stock_word(stock),
+			]
+			var situation: Dictionary = enemy_situation()
+			if situation.signs:
+				r.scoutWarning = {
+					"source": "Night-raid scout", "reliability": "Probable",
+					"text": "Assembly was observed beyond the parapet; an assault may be preparing.",
+					"timing": "during the next watch" if situation.nearAttack else "within 2–3 days",
+					"minDays": 0 if situation.nearAttack else 1, "maxDays": 1 if situation.nearAttack else 3,
+					"key": "raid:" + record.id,
+				}
+				record.reports.append("Probable: %s Estimated timing: %s." % [r.scoutWarning.text, r.scoutWarning.timing])
+			else:
+				record.reports.append("No clear assembly was observed. This does not rule out an attack.")
+			record.effects.append("Observations gathered; intelligence must be brought back by a survivor before it can inform the company.")
+		"wire":
+			var before: float = T.wire
+			T.wire = maxf(0.0, before - 60)
+			Game.combat.sync_wire(r.to)
+			T.raidWireKnown = true
+			record.effects.append("Enemy wire reduced from %d%% to %d%% by the cutting patrol. The obstacle to the next assault is reduced until repaired." % [roundi(before), roundi(T.wire)])
+		"mg":
+			var index: int = r.bomb.index if r.bomb != null else 0
+			Game.combat.destroy_gun(r.to, index, true, "observed night-raid bombing")
+			T.raidGunKnown = true
+			var crew := Game.combat.gun_crew(r.to, index)
+			if not crew.is_empty():
+				Game.combat.casualty(crew[0], Config.XS[r.to], 258, "in the raid")
+			record.effects.append("A grenade destroyed the observed machine-gun emplacement. That gun is silent until rebuilt; other enemy guns may remain.")
+			r.alert = 100.0
+	G.sides[0].morale = clampf(G.sides[0].morale + 3, 0, 100)
+	record.companyReward = 3
+	Game.msg("Raid task completed: %s. %s The party must still return." % [RAIDS[r.obj], " ".join(record.effects)])
+
+
+func _enemy_stock() -> float:
+	var stock := 0.0
+	for t in 6:
+		if Game.owner(t) == 1:
+			stock += G.trenches[t].rifleStock / 10.0 + G.trenches[t].mgAmmo / 20.0
+	return stock
+
+
+static func _stock_word(stock: float) -> String:
+	return "strained" if stock < 25 else ("serviceable" if stock < 55 else "well stocked")
+
+
+## Ports finishRaid(): survivors return to the line and the record is closed.
+func finish_raid(r: Dictionary, reason := "returned") -> void:
+	var record := raid_record(r)
+	if record.finished:
+		return
+	var survivors: Array = []
+	var wounded := 0
+	for p in record.participants:
+		var s = Game.by_id(p.id)
+		if s != null and s.alive and s.wounded:
+			wounded += 1
+		elif s != null and s.alive and s.role == "raid":
+			survivors.append(s)
+	if r.obj == "scout" and r.done:
+		if survivors.is_empty():
+			record.reports = []
+			record.effects = record.effects.filter(func(e): return not e.begins_with("Observations gathered"))
+			record.effects.append("No scout survived the withdrawal to deliver the observations.")
+		else:
+			G.intel = G.seconds + INTEL_TIME
+			if r.scoutWarning != null:
+				intelligence(r.scoutWarning)
+			notes("Night-raid scout", record.reports)
+			record.effects.append("Survivors delivered the observations; recent scouting improves artillery aim for 900 seconds.")
+	var overflow: Array = []
+	for s in survivors:
+		s.role = "line"
+		s.t = clampi(r.from, 0, maxi(0, G.F))
+		s.job = null
+		s.fat = clampf(s.fat + 20, 0, 100)
+		s.idleNext = G.seconds + Game.rnd(12, 30)
+		if r.done:
+			s.morale = clampf(Game.soldier_morale(s) + 4, 0, 100)
+			if s.xp < 2 and Game.rng.randf() < 0.5:
+				s.xp += 1
+		var preferred: float = s.fixedSpot.y if s.fixedSpot is Dictionary else 258.0
+		if G.F >= 0 and not Game.place_in_friendly_trench(s, s.t, preferred):
+			s.role = "reserve"
+			s.t = -1
+			overflow.append(s.id)
+	Game.command.queue_surplus(overflow, "The returned raid party needs trench billets")
+	record.finished = true
+	record.returnDay = G.dayCount
+	record.returned = survivors.size()
+	record.wounded = wounded
+	record.killed = maxi(0, record.strength - survivors.size() - wounded)
+	record.spotted = r.spotted
+	record.reason = "Spotted during withdrawal; the task effect remains in place" if r.done and r.spotted and reason == "returned" else reason
+	record.status = ("Partial success" if survivors.size() < r.n else "Success") if r.done else ("Aborted" if r.aborted else "Failed")
+	record.effects.append("Company morale +3 on task completion; returning raiders gain +4 personal morale." if r.done \
+		else "No task effect or success reward. Casualty morale penalties still apply.")
+	G.raid = null
+	Game.msg("Raid debrief — %s: %s. %d/%d fit return; %d wounded; %d killed or missing. %s" % [
+		record.status, RAIDS[r.obj], record.returned, record.strength, record.wounded, record.killed, " ".join(record.effects)])
+	Game.toast("Raid debrief: " + record.status)
+
+
+## Ports raidStep() as patrol-integration.js replaces it: holding still lowers
+## exposure; flares, movement and noisy wire-cutting raise the enemy's alert.
+func raid_step(dt: float) -> void:
+	var r = G.raid
+	if r == null:
+		return
+	var record := raid_record(r)
+	if bomb_due(r):
+		bomb_burst(r)
+		complete_raid(r)
+	r.ids = r.ids.filter(func(id):
+		var s = Game.by_id(id)
+		return s != null and s.alive and not s.wounded and s.role == "raid")
+	if r.ids.is_empty():
+		if r.bomb != null and not r.bomb.exploded:
+			return
+		finish_raid(r, "No fit raider remains")
+		return
+	r.frozen = r.held and not r.fast
+	if r.from > G.F or r.to != r.from + 1:
+		r.reason = "The front changed during the patrol"
+		r.phase = "back"
+		r.fast = true
+		r.frozen = false
+	var lit: bool = r.ids.any(func(id):
+		var p := Game.pos_of(Game.by_id(id))
+		return Game.flare_light_at(p.x, p.y))
+	var gain: float = (0.32 if lit else 0.025) if r.frozen \
+		else (0.15 * r.ids.size() + (8.0 if lit else 0.0)) * (1.2 if r.phase == "work" and r.obj == "mg" else 1.0)
+	r.alert = clampf(r.alert + gain * (0.6 if Game.is_rain() else 1.0) * (1.0 - 0.4 * G.fog) \
+		* (0.4 if Game.combat.in_smoke(raid_x(r), 250) else 1.0) * dt, 0.0, 100.0)
+	if not Game.is_night() and not r.spotted:
+		r.alert = 100.0
+		r.reason = "Caught by daybreak"
+		r.dawnExposed = true
+		Game.msg("First light exposes the raiding party. They must run for home; intelligence returns only with survivors.")
+	if r.alert >= 100 and not r.spotted:
+		r.spotted = true
+		r.fast = true
+		r.frozen = false
+		Game.msg("The task is complete, but sentries discover the withdrawal. Its battlefield effect remains." if r.done \
+			else "Sentries discover the patrol before the task is finished. The men retreat under fire.")
+		Game.toast("Raiders spotted")
+		var chance: float = 0.45 if r.dawnExposed else (0.2 if r.done else 0.35)
+		for id in r.ids.duplicate():
+			if Game.rng.randf() < chance:
+				var s = Game.by_id(id)
+				if s != null:
+					var p := Game.pos_of(s)
+					Game.combat.casualty(s, p.x, p.y, "caught by first light on patrol" if r.dawnExposed else "when the raid was discovered")
+		r.phase = "back"
+	r.ids = r.ids.filter(func(id):
+		var s = Game.by_id(id)
+		return s != null and s.alive and not s.wounded and s.role == "raid")
+	if r.ids.is_empty():
+		finish_raid(r, "The party was lost under fire")
+		return
+	if r.frozen and not r.fast:
+		return
+	var speed: float = REACH / CROSSING * (0.8 if Game.is_rain() else 1.0)
+	match r.phase:
+		"out":
+			r.pos = minf(REACH, r.pos + speed * dt)
+			if r.pos >= REACH:
+				r.phase = "work"
+				r.noiseClock = 0.0
+				Game.msg("The raiders reach their objective. Work begins; keep them down while a flare burns.")
+		"work":
+			r.work += dt
+			if r.obj == "wire":
+				r.noiseClock += dt
+				if r.noiseClock >= 3.5:
+					r.noiseClock -= 3.5
+					if Game.rng.randf() < noise_risk():
+						r.alert = clampf(r.alert + 14, 0, 100)
+						Game.msg("Wire cutters snap against a stake. Enemy sentries listen toward the noise.")
+						if Game.rng.randf() < 0.5 and G.flare == null:
+							Game.artillery.launch_very_light(false, raid_x(r), 232.0)
+						else:
+							noise_burst(r)
+			if r.work >= TASK_TIME[r.obj] and not r.done:
+				if r.obj == "mg":
+					if r.bomb == null:
+						throw_bomb(r)
+						Game.msg("A raider throws a grenade into the machine-gun emplacement.")
+				else:
+					complete_raid(r)
+		"back":
+			r.pos = maxf(0.0, r.pos - speed * (3.0 if r.fast else 1.0) * dt)
+			if r.pos <= 0:
+				finish_raid(r, r.reason if r.reason != "" else "returned")
+	if record.finished:
+		return
+
+
+# ---------- enemy raids (enemy-actions.js, night-watch.js) ----------
+
+## Ports enemyRaidCheck(): on quiet nights a few enemy riflemen come for our wire,
+## a machine gun or a prisoner.
+func enemy_raid_check(step: float) -> void:
+	var A: Dictionary = G.ai
+	var ft: int = G.F + 1
+	A.raidCool -= step
+	if G.eraid != null or A.raidCool > 0 or not Game.is_night() or A.phase != "wait" or G.assault.any(func(a): return a != null) \
+			or G.attackPending or G.raid != null or G.F < 0 or ft > 5:
+		return
+	if Game.rng.randf() >= 0.0015 * step * (2.0 if G.fog > 0.3 else 1.0):
+		return
+	var pool: Array = Game.in_t(ft, 1).filter(func(s): return s.role == "line" and not s.wounded)
+	if pool.size() < 4:
+		return
+	start_enemy_raid(Game.shuffled(pool).slice(0, mini(3, pool.size() - 2)), Game.pick(["wire", "bomb", "snatch"]))
+	A.raidCool = Game.rnd(1800, 2700)
+
+
+func start_enemy_raid(men: Array, obj: String) -> void:
+	var slot := {}
+	for i in men.size():
+		slot[men[i].id] = i
+		men[i].role = "raid"
+		men[i].job = null
+	G.eraid = {
+		"ids": men.map(func(s): return s.id), "slot": slot, "obj": obj, "from": G.F + 1, "to": G.F,
+		"pos": 0.0, "phase": "out", "work": 0.0, "spotted": false, "done": false, "n": men.size(),
+		"bomb": null, "hinted": false, "revealedUntil": 0.0,
+	}
+	enemy_raid_record(G.eraid)
+
+
+func enemy_raid_record(r: Dictionary) -> Dictionary:
+	if not r.has("uid"):
+		G.nightWatch.serial += 1
+		r.uid = "enemy-raid-%d" % G.nightWatch.serial
+	for record in G.nightWatch.records:
+		if record.id == r.uid:
+			return record
+	var record := {"id": r.uid, "day": G.dayCount, "task": r.obj, "from": r.from, "to": r.to, "strength": r.n,
+		"effects": [], "visible": false, "finished": false, "status": "", "morningPending": false}
+	G.nightWatch.records.append(record)
+	return record
+
+
+## Ports enemyRaidVisible(): raiders show under a flare or just after being spotted.
+func enemy_raider_visible(s: Dictionary) -> bool:
+	var r = G.eraid
+	if r == null or not s.id in r.ids:
+		return false
+	var p := Game.pos_of(s)
+	return Game.flare_light_at(p.x, p.y) or (r.spotted and G.seconds < r.revealedUntil)
+
+
+## Ports spotEnemyRaid() as night-watch.js overrides it: a flare goes up and the
+## sentries open fire as the raiders run.
+func spot_enemy_raid(r: Dictionary) -> void:
+	if r.spotted:
+		return
+	r.spotted = true
+	r.phase = "back"
+	G.timeSpeed = 1
+	var t: int = r.to
+	var T: Dictionary = G.trenches[t]
+	var riflemen: Array = Game.in_t(t, 0).filter(func(s): return not s.wounded and s.role == "line" and s.rounds > 0)
+	var targets: Array = r.ids.map(Game.by_id).filter(func(s): return s != null and s.alive)
+	var gun_targets: Array = targets.filter(func(s): return Game.vision.gun_can_see(t, 0, s))
+	var gun_ready: bool = Game.combat.gun_active(t) and T.mgClock <= 0 and not gun_targets.is_empty()
+	var response := " Rifles and the machine gun open fire." if not riflemen.is_empty() and gun_ready \
+		else (" The machine gun opens fire." if gun_ready else (" Rifles open fire." if not riflemen.is_empty() else " No loaded weapons are ready."))
+	Game.msg("Sentries in your %s spot enemy raiders%s.%s" % [Game.tn(t), " slipping away" if r.done else " at the wire", response])
+	Game.toast("Enemy raiders spotted")
+	if G.flare == null:
+		Game.artillery.launch_very_light(true, raid_x(r), Game.rnd(200, 320))
+	r.revealedUntil = G.seconds + 2.5
+	enemy_raid_record(r).visible = true
+	for i in targets.size():
+		if i < riflemen.size():
+			Game.combat.fire_rifle_round(riflemen[i], targets[i])
+	if gun_ready:
+		T.mgAmmo -= 5
+		Game.vision.gun_fired(t, 0)
+		T.mgClock = 4.0
+		var target: Dictionary = Game.pick(gun_targets)
+		var p := Game.pos_of(target)
+		Game.combat._gun_bullet(0, Game.combat.gun_muzzle(t), Vector2(p.x, p.y), target.id, Game.rng.randf() < 0.45 * Game.combat.fog_hit())
+
+
+## Ports completeEnemyRaid() as patrol-integration.js extends it.
+func complete_enemy_raid(r: Dictionary) -> void:
+	if r.done:
+		return
+	if r.obj == "bomb" and r.bomb == null:
+		throw_bomb(r)
+		return
+	if r.obj == "bomb" and not bomb_due(r):
+		return
+	if r.bomb != null:
+		bomb_burst(r)
+	var t: int = r.to
+	var T: Dictionary = G.trenches[t]
+	var record := enemy_raid_record(r)
+	var p: Dictionary = G.sides[0]
+	r.done = true
+	r.phase = "back"
+	match r.obj:
+		"wire":
+			var before: float = T.wire
+			T.wire = maxf(0.0, before - 50)
+			Game.combat.sync_wire(t)
+			record.effects.append("Wire at the %s reduced from %d%% to %d%%." % [Game.tn(t), roundi(before), roundi(T.wire)])
+		"bomb":
+			T.cond = maxf(0.0, T.cond - 15)
+			Game.combat.destroy_gun(t, r.bomb.index, true, "enemy night-raid bombing")
+			record.effects.append("Parapet condition reduced by 15. The bomb destroyed a machine-gun emplacement; trench works can rebuild it.")
+			var front: Array = Game.in_t(t, 0).filter(func(s): return not s.wounded and s.role == "line")
+			if not front.is_empty() and Game.rng.randf() < 0.6:
+				var victim: Dictionary = Game.pick(front)
+				var pos := Game.pos_of(victim)
+				Game.combat.casualty(victim, pos.x, pos.y, "by a bomb thrown by enemy raiders")
+		_:
+			var victims: Array = Game.in_t(t, 0).filter(func(s): return not s.wounded and s.role == "line")
+			if victims.is_empty():
+				record.effects.append("The raiders found no available prisoner.")
+			else:
+				var victim: Dictionary = victims[0]
+				var name: String = Game.combat.label(victim)
+				record.prisoner = name
+				victim.alive = false
+				Game.combat.leave_party(victim)
+				G.selection.erase(victim.id)
+				G.dayLosses += 1
+				G.campaignLosses += 1
+				G.fallen.append("%s — missing, believed taken prisoner in an enemy raid" % name)
+				G.mail.push_front({"day": G.dayCount, "text": "%s is missing, believed taken prisoner. His family must be informed." % name})
+				record.effects.append("%s missing, believed taken prisoner. Company strength reduced by one." % name)
+	var loss: float = Game.combat.moral_loss(3)
+	p.morale = clampf(p.morale - loss, 0, 100)
+	record.effects.append("Company morale −%d; casualty penalties apply separately." % roundi(loss))
+	if r.spotted:
+		record.visible = true
+		Game.msg("Enemy night raid: " + " ".join(record.effects))
+
+
+## Ports endEnemyRaid(): survivors return to their trench; unseen raids are
+## reported in the morning.
+func end_enemy_raid(r: Dictionary, why: String) -> void:
+	var record := enemy_raid_record(r)
+	var home: int = G.F + 1
+	for id in r.ids:
+		var s = Game.by_id(id)
+		if s == null or not s.alive:
+			continue
+		if home > 5:
+			s.alive = false
+			continue
+		s.role = "line"
+		s.t = home
+		s.job = null
+		s.fixedSpot = null
+	record.finished = true
+	record.spotted = r.spotted
+	record.losses = maxi(0, record.strength - r.ids.filter(func(id): return Game.by_id(id) != null and Game.by_id(id).alive).size())
+	if r.done:
+		record.status = "Task completed under fire" if r.spotted else "Undetected raid"
+	else:
+		record.status = "Driven off" if r.spotted else ("Withdrew" if why == "abort" else "Repulsed")
+	if r.spotted and not r.done:
+		G.sides[0].morale = clampf(G.sides[0].morale + 2, 0, 100)
+		record.effects.append("Garrison morale +2 for driving the party off.")
+	if record.losses and r.spotted:
+		record.effects.append("%d enemy raiders were brought down during the withdrawal." % record.losses)
+	if record.effects.is_empty():
+		record.effects.append("No damage to the company was confirmed.")
+	record.visible = record.visible or r.spotted
+	record.morningPending = not record.visible
+	G.eraid = null
+	Game.settle_friendly_billets()
+	if record.visible:
+		Game.msg("Night-watch report: %s. %s" % [record.status, " ".join(record.effects)])
+
+
+## Ports enemyRaidStep(): the raiders creep in, work at the wire, and go home;
+## sentries, the observation post and flares may catch them.
+func enemy_raid_step(dt: float) -> void:
+	var r = G.eraid
+	if r == null:
+		return
+	if r.bomb != null and not r.bomb.exploded:
+		if bomb_due(r):
+			complete_enemy_raid(r)
+		elif not r.ids.any(func(id): return Game.by_id(id) != null and Game.by_id(id).alive):
+			return
+	r.ids = r.ids.filter(func(id):
+		var s = Game.by_id(id)
+		return s != null and s.alive and s.role == "raid")
+	if r.ids.is_empty():
+		end_enemy_raid(r, "lost")
+		return
+	if r.from != G.F + 1 or r.to != G.F:
+		end_enemy_raid(r, "abort")
+		return
+	var T: Dictionary = G.trenches[r.to]
+	var dazzled: bool = G.nightWatch.dazzledUntil > G.seconds
+	if not r.hinted and r.pos > (0.18 if T.op else 0.55):
+		r.hinted = true
+		if T.op or Game.rng.randf() < 0.6:
+			Game.msg("Observation post: low shapes moving near the wire. A patrol may be approaching." if T.op \
+				else "Sentry: noises in the wire. It may be a patrol; nothing is confirmed.")
+			Game.toast("Night watch · movement suspected")
+	var exposed: bool = r.ids.any(func(id):
+		var p := Game.pos_of(Game.by_id(id))
+		return Game.flare_light_at(p.x, p.y))
+	if not r.spotted:
+		if exposed or not Game.is_night():
+			spot_enemy_raid(r)
+		else:
+			var sentries: int = Game.in_t(r.to, 0).filter(func(s): return not s.wounded and s.role in ["line", "mg"]).size()
+			var chance: float = 0.0008 * mini(sentries, 8) * (2.0 if T.op else 1.0) * (0.2 if dazzled else 1.0) * (1.0 - 0.5 * G.fog) \
+				* (0.7 if Game.is_rain() else 1.0) * (1.6 if r.phase == "work" else 1.0)
+			if Game.rng.randf() < chance * dt:
+				spot_enemy_raid(r)
+	var speed: float = REACH / CROSSING * (0.8 if Game.is_rain() else 1.0)
+	match r.phase:
+		"out":
+			if not exposed:
+				r.pos += speed * (1.0 / (1.0 + T.wire / 100.0) if r.pos > 0.6 else 1.0) * dt
+			if r.pos >= REACH:
+				r.pos = REACH
+				r.phase = "work"
+		"work":
+			if not exposed:
+				r.work += dt
+			if r.work >= 14:
+				complete_enemy_raid(r)
+		_:
+			r.pos -= speed * (3.0 if r.spotted else 1.0) * dt
+			if r.pos <= 0:
+				end_enemy_raid(r, "home")
+
+
+## Ports nightWatchDawn(): raids nobody saw are found in the morning.
+func night_watch_dawn() -> void:
+	for record in G.nightWatch.records:
+		if record.morningPending:
+			record.morningPending = false
+			record.visible = true
+			record.reportDay = G.dayCount
+			Game.msg("Morning night-watch report: %s. %s" % [record.status, " ".join(record.effects)])
+
+
+## Where a raider is: abreast in no man's land.
+func raid_position(s: Dictionary) -> Dictionary:
+	if s.side == 0 and G.raid != null and s.id in G.raid.slot:
+		var r: Dictionary = G.raid
+		return {"x": raid_x(r), "y": 190.0 + r.slot[s.id] * 42.0, "walk": not r.frozen and r.phase != "work",
+			"flip": r.phase == "back", "frame": "prone" if r.frozen else ("ready" if r.phase == "work" else "")}
+	if s.side == 1 and G.eraid != null and s.id in G.eraid.slot:
+		var r: Dictionary = G.eraid
+		var lit: bool = G.flare != null and G.flare.get("lit", false)
+		return {"x": raid_x(r), "y": 170.0 + r.slot[s.id] * 62.0, "walk": r.phase != "work" and not lit,
+			"flip": r.phase == "back", "frame": "prone" if lit and r.phase == "out" else ""}
+	return {}
+
+
+# ---------- the captain's intelligence (captain-intelligence.js) ----------
+
+## Ports captainIntelligence(): a report enters the record (once per key).
+func intelligence(report: Dictionary) -> Dictionary:
+	var k: Dictionary = G.captainKnowledge
+	var key = report.get("key")
+	if key != null:
+		for prior in k.reports:
+			if prior.get("key") == key:
+				return prior
+	k.serial += 1
+	var entry := {
+		"id": k.serial, "reportedDay": G.dayCount, "source": report.source,
+		"reliability": report.get("reliability", "Rumour"), "text": report.text,
+		"timing": report.get("timing", "Timing unknown"), "minDays": report.get("minDays", 0),
+		"maxDays": report.get("maxDays", 3), "key": key,
+	}
+	entry.expiresDay = G.dayCount + maxi(1, entry.maxDays) + 1
+	k.reports.append(entry)
+	if k.reports.size() > 60:
+		k.reports = k.reports.slice(k.reports.size() - 60)
+	Game.msg("%s · %s: %s Estimated timing: %s." % [entry.source, entry.reliability, entry.text, entry.timing])
+	return entry
+
+
+## Ports captainEnemySituation(): signs of an assault in preparation.
+func enemy_situation() -> Dictionary:
+	var assembly: bool = G.ai.phase == "warned"
+	var near: bool = assembly or G.ai.timer <= 300
+	return {"assembly": assembly, "nearAttack": near, "signs": near}
+
+
+## Ports reportCaptainPreparations().
+func report_preparations(source: String, reliability := "Probable", key = null, allow_uncertain := false) -> Variant:
+	var situation: Dictionary = enemy_situation()
+	if not situation.signs and not allow_uncertain:
+		return null
+	var near: bool = situation.nearAttack
+	var level := reliability
+	if not situation.signs:
+		level = "Rumour"
+	elif not (situation.assembly and reliability == "Confirmed"):
+		level = "Probable" if reliability == "Confirmed" else reliability
+	return intelligence({
+		"source": source, "reliability": level,
+		"text": "Assembly and movement have been observed beyond the enemy parapet. An assault may be preparing." if situation.signs \
+			else "Heavier shelling may be registration fire. No assembly has been seen; an attack is possible but unconfirmed.",
+		"timing": "during the next watch" if near else "within 1–3 days",
+		"minDays": 0 if near else 1, "maxDays": 1 if near else 3, "key": key,
+	})
+
+
+## Ports captainNotes().
+func notes(source: String, reports: Array) -> void:
+	if reports.is_empty():
+		return
+	var k: Dictionary = G.captainKnowledge
+	k.notes.append({"day": G.dayCount, "source": source, "text": " ".join(reports)})
+	if k.notes.size() > 30:
+		k.notes = k.notes.slice(k.notes.size() - 30)
+
+
+## Ports captainForecasts(): an uncertain outlook for the next two days. It never
+## controls the real weather.
+func forecasts() -> Array:
+	var k: Dictionary = G.captainKnowledge
+	if k.lastForecastDay == G.dayCount:
+		return k.forecasts
+	k.lastForecastDay = G.dayCount
+	k.forecasts = []
+	for offset in [1, 2]:
+		var wet_signal := Game.rng.randf() < (0.68 if Game.is_rain() else 0.34)
+		var rain := (not wet_signal) if Game.rng.randf() < (0.22 if offset == 1 else 0.42) else wet_signal
+		k.forecasts.append({"day": G.dayCount + offset,
+			"text": ("Likely " if offset == 1 else "Possible ") + ("rain" if rain else "dry intervals"),
+			"confidence": "Short-range estimate; may be wrong" if offset == 1 else "Low confidence; may be wrong"})
+	return k.forecasts
+
+
+## Ports captainIntelStep(): the observation post, wire inspections and aerial observers.
+func intel_step() -> void:
+	if G.result != "":
+		return
+	var k: Dictionary = G.captainKnowledge
+	forecasts()
+	if G.seconds < k.nextObservationAt or G.F < 0:
+		return
+	k.nextObservationAt = G.seconds + 90.0
+	var front: Dictionary = G.trenches[G.F]
+	var watch: bool = Game.in_t(G.F, 0).any(func(s): return not s.wounded and s.role in ["line", "mg"])
+	if front.op and watch and enemy_situation().signs and Game.rng.randf() < 0.48:
+		report_preparations("Observation post", "Confirmed" if G.ai.phase == "warned" else "Probable", "op:%d" % G.dayCount)
+	var wire: float = front.wire
+	if k.lastWire >= 0 and k.lastFront == G.F and wire < k.lastWire - 1:
+		intelligence({"source": "Sentry inspection", "reliability": "Rumour",
+			"text": "Fresh gaps were found in the wire. Enemy patrols may have been preparing an approach.",
+			"timing": "during an upcoming night watch", "minDays": 0, "maxDays": 2, "key": "wire:%d" % G.dayCount})
+	k.lastWire = wire
+	k.lastFront = G.F
+	if G.seconds >= k.nextAircraftAt:
+		k.nextAircraftAt = G.seconds + 600.0 + Game.rng.randf() * 900.0
+		if not Game.is_night() and not Game.is_rain() and G.fog < 0.3 and enemy_situation().signs and Game.rng.randf() < 0.42:
+			report_preparations("Friendly aerial observer", "Probable", "aircraft:%d" % G.dayCount)
+
+
+## Ports captainObserveEnemyShell(): repeated shelling may be registration fire.
+func observe_enemy_shell(shell: Dictionary) -> void:
+	if shell.side != 1 or shell.get("gas", false):
+		return
+	var k: Dictionary = G.captainKnowledge
+	k.shells.append(G.seconds)
+	k.shells = k.shells.filter(func(at): return at >= G.seconds - 450)
+	if k.shells.size() >= 3 and Game.rng.randf() < 0.55:
+		report_preparations("Sentries: heavier shelling", "Rumour", "shelling:%d" % G.dayCount, true)
+
+
+func current_reports() -> Array:
+	return G.captainKnowledge.reports.filter(func(q): return G.dayCount <= q.expiresDay)
+
+
+## The scatter factor from fresh reports (mwArtilleryScatter): aerial
+## observation and recent scouting both tighten our fire.
+func scatter_factor() -> float:
+	var factor := 1.0
+	var reports: Array = current_reports()
+	if reports.any(func(q): return "aerial" in q.source.to_lower()):
+		factor *= AIRCRAFT_SCATTER
+	var scouted: bool = G.intel > G.seconds or reports.any(func(q):
+		var src: String = q.source.to_lower()
+		return "scout" in src or "recon" in src or "aerial" in src or "raid" in src)
+	if not scouted:
+		scouted = G.raidRecords.any(func(q): return q.task == "scout" and q.taskComplete and q.finished and q.returned > 0 \
+			and G.dayCount - q.get("returnDay", q.sentDay) <= 3)
+	if scouted:
+		factor *= SCOUTED_SCATTER
+	return factor
+
+
+# ---------- reconnaissance (recon-reports.js, planned-recon.js) ----------
+
+## Ports mwReconFit().
+func recon_fit(s: Variant) -> bool:
+	return s != null and s.alive and s.side == 0 and not s.wounded and (s.role == "line" or Duties.rest_role(s)) \
+		and s.fat < 70 and Game.soldier_morale(s) >= 20
+
+
+## The patrol's night watch: after 19:00 or before 05:00.
+func night_watch_ready() -> bool:
+	var m: float = G.dayMinute
+	return Game.is_night() and (m >= 1140 or m < 300)
+
+
+## Ports mwReconBusy().
+func recon_busy() -> bool:
+	return G.attackPending or G.assault.any(func(a): return a != null) or G.raid != null \
+		or (G.eraid != null and G.eraid.spotted)
+
+
+## The freshest fit man for a patrol, keeping the front line manned.
+func best_scout() -> Variant:
+	var men: Array = G.men.filter(func(s): return recon_fit(s) and s.t >= 0 and s.t <= G.F and s.role == "line")
+	men.sort_custom(func(a, b):
+		var front_a: bool = a.t == G.F
+		var front_b: bool = b.t == G.F
+		if front_a != front_b:
+			return front_b
+		return a.fat < b.fat)
+	return men[0] if not men.is_empty() else null
+
+
+func recon_blocker(s: Variant) -> String:
+	if not G.running or G.result != "":
+		return "Resume the line first"
+	if G.reconPlan != null or G.reconMission != null:
+		return "A patrol is already assigned"
+	if not recon_fit(s):
+		return "Needs a fit soldier (fatigue under 70, morale at least 20)"
+	if G.sides[0].rations < RECON_RATIONS:
+		return "Requires 2 rations for provisions"
+	return ""
+
+
+## Ports the recon order: the scout stays on duty until the night watch.
+func plan_recon(s: Variant) -> bool:
+	var why := recon_blocker(s)
+	if why != "":
+		Game.toast(why)
+		return false
+	G.reconPlan = {"soldierId": s.id, "soldierName": Game.combat.label(s), "day": G.dayCount, "status": ""}
+	Game.msg("%s is assigned to a night reconnaissance patrol. He leaves after dark with two rations and is due back at first light." % Game.combat.label(s))
+	recon_plan_step()
+	return true
+
+
+func cancel_recon(reason := "Cancelled by the captain") -> void:
+	if G.reconPlan == null:
+		return
+	Game.msg("Reconnaissance patrol cancelled: %s." % reason.to_lower())
+	G.reconPlan = null
+
+
+## Ports mwReconPlanStep(): waits for a quiet night watch, then the scout leaves.
+func recon_plan_step() -> void:
+	var p = G.reconPlan
+	if p == null or not G.running or G.result != "":
+		return
+	var scout = Game.by_id(p.soldierId)
+	if scout == null or not scout.alive or scout.wounded:
+		cancel_recon("The assigned scout is no longer fit for patrol")
+		return
+	if recon_busy():
+		p.status = "Held while fighting is underway."
+		return
+	if not night_watch_ready():
+		p.status = "Assigned for tonight. He remains on normal duties until the night watch (19:00)."
+		return
+	if not recon_fit(scout) or scout.role != "line" and not Duties.rest_role(scout):
+		p.status = "Waiting: the scout must be fit and free from other duties."
+		return
+	if G.sides[0].rations < RECON_RATIONS:
+		p.status = "Held: two rations must be kept for provisions. Nothing has been spent."
+		return
+	if Duties.rest_role(scout):
+		Game.duties.end_rest(scout)
+	dispatch_recon(scout)
+
+
+## Ports mwReconDispatchPlan(): out over the parapet until first light.
+func dispatch_recon(scout: Dictionary) -> void:
+	var due_day: int = G.dayCount + (1 if G.dayMinute >= 360 else 0)
+	G.reconMission = {
+		"soldierId": scout.id, "soldierName": Game.combat.label(scout), "sentDay": G.dayCount,
+		"home": scout.t, "homeY": scout.fixedSpot.y if scout.fixedSpot is Dictionary else 258.0,
+		"returnDay": due_day, "returnAt": due_day * 1440 + 360,
+	}
+	Game.clear_billet_movement(scout)
+	scout.fixedSpot = null
+	scout.role = "recon"
+	scout.job = null
+	scout.t = -1
+	G.selection.erase(scout.id)
+	Game.command.ration_change(-RECON_RATIONS)
+	G.reconPlan = null
+	Game.msg("Night reconnaissance dispatched: %s leaves on patrol. Expected %s at 06:00. Two rations issued." % [
+		Game.combat.label(scout), Command.date_text(due_day)])
+
+
+func recon_return_step() -> void:
+	var m = G.reconMission
+	if m != null and G.dayCount * 1440 + G.dayMinute >= m.returnAt:
+		resolve_recon()
+
+
+## Ports resolveRecon() as recon-reports.js overrides it: 10% full report, 30%
+## one part missing, 40% two missing, 20% the scout is lost.
+func resolve_recon(roll := -1.0) -> void:
+	var m: Dictionary = G.reconMission
+	var scout = Game.by_id(m.soldierId)
+	if roll < 0:
+		roll = Game.rng.randf()
+	G.reconMission = null
+	if roll >= 0.8:
+		if scout != null:
+			scout.alive = false
+			scout.role = "line"
+			Game.purge_dead()
+		G.dayLosses += 1
+		G.campaignLosses += 1
+		G.fallen.append(m.soldierName + " — missing on night reconnaissance, presumed killed or captured")
+		Game.msg("First-light patrol report: %s has not returned. No observations were delivered." % m.soldierName)
+		return
+	var missing := 0 if roll < 0.1 else (1 if roll < 0.4 else 2)
+	var excluded: Array = Game.shuffled(["troops", "supplies", "attack"]).slice(0, missing)
+	var reports: Array = []
+	if not "troops" in excluded:
+		var n: int = G.men.filter(func(s): return s.alive and s.side == 1).size()
+		reports.append("Enemy strength: signs suggest roughly %d–%d men, not an exact count." % [maxi(1, floori(n * 0.75)), ceili(n * 1.25)])
+	if not "supplies" in excluded:
+		reports.append("Enemy supplies appear %s from observed transport." % _stock_word(_enemy_stock()))
+	if not "attack" in excluded:
+		var intel = report_preparations("Night reconnaissance patrol", "Probable", "night-recon:%d:%d" % [G.dayCount, m.soldierId])
+		reports.append("Attack preparations: %s %s · %s." % [intel.text, intel.reliability, intel.timing] if intel != null \
+			else "No clear assembly observed. An attack remains possible.")
+	notes("Night reconnaissance · " + m.soldierName, reports)
+	G.intel = G.seconds + INTEL_TIME
+	if scout != null and scout.alive:
+		scout.role = "line"
+		scout.t = clampi(m.home, 0, maxi(0, G.F))
+		scout.job = null
+		scout.fat = clampf(scout.fat + 15, 0, 100)
+		if not Game.place_in_friendly_trench(scout, scout.t, m.homeY):
+			scout.role = "reserve"
+			scout.t = -1
+			Game.command.queue_surplus([scout.id], "The returning patrol needs an open billet")
+	Game.msg("First-light patrol report from %s: %s %d report%s missing." % [m.soldierName, " ".join(reports), missing, "" if missing == 1 else "s"])

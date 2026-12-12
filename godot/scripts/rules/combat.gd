@@ -1258,6 +1258,7 @@ func ai(step: float) -> void:
 	if G.F < 0 or ft > 5:
 		return
 	Game.artillery.enemy_gas_check(step)
+	Game.raids.enemy_raid_check(step)
 	A.shuffle -= step
 	if A.shuffle <= 0:
 		A.shuffle = 45.0
@@ -1290,10 +1291,10 @@ func ai(step: float) -> void:
 	A.timer -= step * (level.enemyRate if A.phase == "wait" else 1.0)
 	var ready := Game.in_t(ft, 1).filter(func(s): return s.role == "line" and not s.wounded)
 	if A.phase == "wait" and G.fog > 0.5 and A.timer > 6 and A.timer < 720 * level.enemyRate and ready.size() >= 4 \
-			and G.assault[0] == null and not G.attackPending:
+			and G.assault[0] == null and not G.attackPending and G.eraid == null:
 		A.timer = 6.0
 	if A.phase == "wait" and A.timer <= 6:
-		if ready.size() < level.enemyMin or G.assault[0] != null or G.attackPending:
+		if ready.size() < level.enemyMin or G.assault[0] != null or G.attackPending or G.eraid != null:
 			A.timer = 180.0
 			return
 		A.phase = "warned"
@@ -1307,6 +1308,8 @@ func ai(step: float) -> void:
 		if ready.size() < level.enemyMin:
 			A.phase = "wait"
 			A.timer = 240.0
+			if Game.raids.current_reports().any(func(q): return q.source != "Sentry inspection"):
+				Game.msg("The reported enemy preparations have not resulted in an assault this watch.")
 			return
 		var n := maxi(level.enemyMin, ceili(ready.size() * level.enemyShare))
 		launch(1, ready.slice(0, n).map(func(s): return s.id))

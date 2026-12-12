@@ -380,6 +380,7 @@ func campaign_morning() -> void:
 	G.dayArrivals = 0
 	G.dayLosses = 0
 	process_calendar_events(G.dayCount)
+	Game.raids.night_watch_dawn()
 
 
 ## Deliveries still to come, soonest first.

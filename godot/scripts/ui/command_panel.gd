@@ -3,13 +3,15 @@ extends PanelContainer
 ## The officers' tent: stores and deliveries, trench works, the company's
 ## posture, rotations and wounded, and support talks with battalion.
 ## Replaces the original's officers' tent pages (orders.js, deployment.js,
-## rotations-and-surplus.js, support-negotiations.js, supplies-and-calendar.js).
+## rotations-and-surplus.js, support-negotiations.js, supplies-and-calendar.js)
+## and the company journal's intelligence, raid and patrol records
+## (captain-intelligence.js, friendly-raids.js, night-watch.js, planned-recon.js).
 ##
 ## Buttons are rebuilt only when what they offer changes; figures that tick
 ## (rations, timers, progress) are refreshed in place, so clicks are never lost.
 
-const TABS: Array[String] = ["stores", "works", "company", "battalion"]
-const TAB_TITLES := {"stores": "Stores", "works": "Works", "company": "Company", "battalion": "Battalion"}
+const TABS: Array[String] = ["stores", "works", "company", "intel", "battalion"]
+const TAB_TITLES := {"stores": "Stores", "works": "Works", "company": "Company", "intel": "Intelligence", "battalion": "Battalion"}
 
 var tab := "stores"
 var work_trench := 0
@@ -309,6 +311,83 @@ func _build_company() -> void:
 		_heading("Waiting for billets")
 		_live_label(func(): return "%d men wait with the officers: the trenches are full. They join as soon as billets open." % C.surplus_men().size())
 		_button("Send them to the depot · +%d rations, +%d munitions" % [waiting, waiting * 2], C.surplus_trade)
+
+
+# ---------- intelligence ----------
+
+func _key_intel() -> String:
+	var G := Game.G
+	var k: Dictionary = G.captainKnowledge
+	return "%d|%d|%d|%d|%d|%d|%s|%s" % [G.dayCount, k.reports.size(), k.notes.size(), G.raidRecords.size(),
+		G.raidRecords.filter(func(r): return r.finished).size(),
+		G.nightWatch.records.filter(func(r): return r.visible).size(), G.reconPlan != null, G.reconMission != null]
+
+
+func _build_intel() -> void:
+	var G := Game.G
+	var R := Game.raids
+	_heading("Reconnaissance")
+	_live_label(func():
+		var p = Game.G.reconPlan
+		var m = Game.G.reconMission
+		if m != null:
+			return "%s is out on patrol, due back %s at first light (06:00)." % [m.soldierName, Command.date_text(m.returnDay)]
+		if p != null:
+			return "%s is detailed for tonight's patrol. %s" % [p.soldierName, p.status]
+		var aim := "Artillery aim is improved by fresh scouting for %ds." % ceili(Game.G.intel - Game.G.seconds) if Game.G.intel > Game.G.seconds else ""
+		return "No patrol assigned. Select one fit soldier and choose Send on recon; he leaves after dark with 2 rations. " + aim)
+	if G.reconPlan != null:
+		_button("Cancel the patrol", func(): R.cancel_recon())
+	else:
+		var scout = R.best_scout()
+		_button("Send %s on recon" % (Game.combat.label(scout) if scout != null else "a fit soldier"), func(): R.plan_recon(R.best_scout()),
+			R.recon_blocker(scout), "The freshest fit rifleman goes out tonight; reports are estimates and he may not return.")
+	_heading("Reported intelligence")
+	_body.add_child(_para("Reports describe what was observed. They do not reveal exact enemy schedules or guarantee an attack."))
+	var reports: Array = G.captainKnowledge.reports.slice(-8)
+	reports.reverse()
+	if reports.is_empty():
+		_body.add_child(_para("No enemy preparations have been reported."))
+	for q in reports:
+		var stale: bool = G.dayCount > q.expiresDay
+		_body.add_child(_para("%s · %s · day %d\n%s\nEstimated timing: %s" % [
+			("Outdated · " if stale else "") + q.reliability, q.source, q.reportedDay, q.text,
+			"original window has passed; obtain a fresh report." if stale else q.timing], not stale))
+	_heading("Weather outlook")
+	_body.add_child(_para("\n".join(R.forecasts().map(func(f): return "%s · %s (%s)" % [Command.date_text(f.day), f.text, f.confidence.to_lower()]))))
+	_heading("Raid book")
+	var raids: Array = G.raidRecords.slice(-5)
+	raids.reverse()
+	if raids.is_empty():
+		_body.add_child(_para("No raids sent. At night, select 2–4 fit riflemen in the front line to raid the enemy trench."))
+	for r in raids:
+		var head := "%s · %s · day %d" % [r.status, Raids.RAIDS[r.task], r.sentDay]
+		if r.finished:
+			head += " · %d/%d returned, %d wounded, %d killed or missing" % [r.returned, r.strength, r.wounded, r.killed]
+		_body.add_child(_para(head + "\n" + " ".join(r.effects + (r.reports if r.finished and r.returned > 0 else [])), true))
+	_heading("Night watch")
+	var watch: Array = G.nightWatch.records.filter(func(r): return r.visible and r.finished).slice(-5)
+	watch.reverse()
+	if watch.is_empty():
+		_body.add_child(_para("No enemy raids reported. An observation post and alert sentries spot raiders sooner."))
+	for r in watch:
+		_body.add_child(_para("Enemy raid · day %d · %s\n%s" % [r.day, r.status, " ".join(r.effects)], true))
+	var notes: Array = G.captainKnowledge.notes.slice(-6)
+	if not notes.is_empty():
+		_heading("Patrol notes")
+		notes.reverse()
+		for n in notes:
+			_body.add_child(_para("%s · day %d — %s" % [n.source, n.day, n.text]))
+
+
+func _para(text: String, bright := false) -> Label:
+	var label := Label.new() if bright else UiTheme.muted("", 13)
+	if bright:
+		label.add_theme_font_size_override("font_size", 13)
+	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	label.custom_minimum_size = Vector2(390, 0)
+	label.text = text
+	return label
 
 
 # ---------- battalion ----------

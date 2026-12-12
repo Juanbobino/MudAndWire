@@ -7,7 +7,8 @@ extends Node
 ##     [--attack] [--enemy-attack=SECONDS] [--when-firing]
 ##     [--hour=H] [--rain] [--flare] [--guns] [--shell=he|smoke|gas]
 ##     [--when-shelling] [--at-burst] [--burst-delay=SECONDS]
-##     [--duties] [--command=stores|works|company|battalion]
+##     [--duties] [--command=stores|works|company|intel|battalion]
+##     [--raid=scout|wire|mg] [--enemy-raid=wire|bomb|snatch] [--grounded]
 ## starts a battle (or stays on the start screen with --menu), waits, saves a
 ## screenshot and quits.
 
@@ -59,6 +60,14 @@ func _show_start() -> void:
 func _set_view(view: String) -> void:
 	battlefield.set_view(view)
 	hud.set_view(view)
+
+
+## Space held keeps a night raid flat on the ground (raidGround). Taken before
+## the interface so a focused button never swallows it.
+func _input(event: InputEvent) -> void:
+	if event is InputEventKey and event.keycode == KEY_SPACE and not Game.G.is_empty() and Game.G.raid != null:
+		Game.raids.set_grounded(event.pressed)
+		get_viewport().set_input_as_handled()
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
@@ -115,6 +124,10 @@ func _parse_capture_args() -> void:
 			_capture.shell = arg.get_slice("=", 1)
 		elif arg.begins_with("--command="):
 			_capture.command = arg.get_slice("=", 1)
+		elif arg.begins_with("--raid="):
+			_capture.raid = arg.get_slice("=", 1)
+		elif arg.begins_with("--enemy-raid="):
+			_capture.eraid = arg.get_slice("=", 1)
 	if not _capture.has("path"):
 		return
 	if not "--menu" in OS.get_cmdline_user_args():
@@ -146,6 +159,8 @@ func _parse_capture_args() -> void:
 		Game.artillery.cannon_at(Config.XS[3] - 10.0, 250.0, _capture.shell)
 	if "--duties" in OS.get_cmdline_user_args():
 		_stage_duties()
+	if _capture.has("raid") or _capture.has("eraid"):
+		_stage_raids()
 	if _capture.has("command"):
 		hud.show_command(true, _capture.command)
 	if _capture.has("speed"):
@@ -171,6 +186,32 @@ func _parse_capture_args() -> void:
 	image.save_png(_capture.path)
 	print("Saved capture to ", _capture.path)
 	get_tree().quit()
+
+
+## For captures: a night raid going out from the front line and/or an enemy
+## raid creeping toward it, with a few reports in the journal.
+func _stage_raids() -> void:
+	var G := Game.G
+	if not Game.is_night():
+		G.dayMinute = 23.0 * 60.0
+	G.ai.timer = 100000.0
+	G.nextShell = 100000.0
+	G.nextFlare = 4.0
+	if _capture.has("raid"):
+		var men: Array = Game.in_t(G.F, 0).filter(func(s): return s.role == "line").slice(0, 3)
+		Game.raids.start_raid(_capture.raid, men)
+		G.raid.pos = 0.55
+		G.raid.alert = 35.0
+		G.raid.held = "--grounded" in OS.get_cmdline_user_args()
+	if _capture.has("eraid"):
+		var pool: Array = Game.in_t(G.F + 1, 1).filter(func(s): return s.role == "line")
+		Game.raids.start_enemy_raid(pool.slice(0, mini(3, pool.size() - 1)), _capture.eraid)
+		G.eraid.pos = 0.7
+		Game.raids.spot_enemy_raid(G.eraid)
+	Game.raids.intelligence({"source": "Observation post", "reliability": "Probable",
+		"text": "Assembly and movement have been observed beyond the enemy parapet. An assault may be preparing.",
+		"timing": "within 1–3 days", "minDays": 1, "maxDays": 3})
+	Game.raids.notes("Night-raid scout", ["Enemy support trench: signs suggest 4–8 defenders.", "Supply activity appears serviceable."])
 
 
 ## For captures: a working party, a sleeper, wounded on the way to the aid post,

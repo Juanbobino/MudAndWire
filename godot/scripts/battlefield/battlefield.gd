@@ -160,7 +160,10 @@ func _process(delta: float) -> void:
 			_soldier_layer.add_child(view)
 			view.set_selected(s.id in Game.G.selection)
 		# Enemy soldiers show only while one of our men can see them (soldier-vision.js).
-		view.visible = (s.side == 0 or Game.vision.target_detected(0, s)) and not duty.get("hidden", false)
+		if s.side == 1 and s.role == "raid" and Game.G.eraid != null:
+			view.visible = Game.raids.enemy_raider_visible(s)
+		else:
+			view.visible = (s.side == 0 or Game.vision.target_detected(0, s)) and not duty.get("hidden", false)
 		if not view.visible:
 			continue
 		var pose: Dictionary = duty if not duty.is_empty() else Game.pos_of(s)

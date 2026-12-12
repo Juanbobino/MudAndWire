@@ -34,6 +34,7 @@ var combat := Combat.new()
 var artillery := Artillery.new()
 var duties := Duties.new()
 var command := Command.new()
+var raids := Raids.new()
 
 var _sid := 0
 var _name_pool: Array = []
@@ -191,6 +192,7 @@ func new_game(mode := "classic", difficulty := "line") -> void:
 	artillery.init_state()
 	duties.init_state()
 	command.init_state()
+	raids.init_state()
 	vision.reset()
 	G.started = true
 	G.running = true
@@ -707,6 +709,10 @@ func pos_of(s: Dictionary) -> Dictionary:
 		var duty := duties.pos_override(s)
 		if not duty.is_empty():
 			return duty
+	if s.role == "raid":
+		var raid: Dictionary = raids.raid_position(s)
+		if not raid.is_empty():
+			return raid
 	if s.wounded and s.injury != null and s.rescuedBy == null:
 		return {"x": s.injury.x, "y": s.injury.y, "walk": false, "flip": false}
 	if s.rescuedBy != null:
@@ -824,6 +830,7 @@ func tick(dt: float) -> void:
 	_advance_moves(dt)
 	duties.step(dt)
 	command.step(dt)
+	raids.step(dt)
 	if G.simAcc >= 0.2:
 		var step: float = G.simAcc
 		G.simAcc = 0.0

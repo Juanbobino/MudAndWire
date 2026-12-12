@@ -27,6 +27,10 @@ var selection_panel: PanelContainer
 var selection_title: Label
 var selection_detail: Label
 var move_buttons: HFlowContainer
+var raid_panel: PanelContainer
+var raid_label: Label
+var raid_down: Button
+var raid_abort: Button
 var pause_button: Button
 var view_button: Button
 var speed_buttons: Array[Button] = []
@@ -171,6 +175,35 @@ func _ready() -> void:
 	move_buttons.add_theme_constant_override("v_separation", 6)
 	sel.add_child(move_buttons)
 
+	# The night raid's own status bar (mwUpdateRaidHud).
+	raid_panel = PanelContainer.new()
+	raid_panel.custom_minimum_size = Vector2(440, 0)
+	raid_panel.visible = false
+	add_child(raid_panel)
+	raid_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	raid_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP, Control.PRESET_MODE_MINSIZE, 96)
+	# Left of centre, clear of the officers' tent on the right.
+	raid_panel.position.x -= 100
+	var raid_box := VBoxContainer.new()
+	raid_panel.add_child(raid_box)
+	raid_label = Label.new()
+	raid_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	raid_label.add_theme_font_size_override("font_size", 13)
+	raid_box.add_child(raid_label)
+	var raid_row := HBoxContainer.new()
+	raid_row.add_theme_constant_override("separation", 8)
+	raid_box.add_child(raid_row)
+	raid_down = Button.new()
+	raid_down.text = "Hold to stay down · Space"
+	raid_down.tooltip_text = "Hold the button or Space: the party lies flat and work pauses. Release to move and work."
+	raid_down.button_down.connect(func(): Game.raids.set_grounded(true))
+	raid_down.button_up.connect(func(): Game.raids.set_grounded(false))
+	raid_row.add_child(raid_down)
+	raid_abort = Button.new()
+	raid_abort.text = "Abort raid"
+	raid_abort.pressed.connect(Game.raids.abort_raid)
+	raid_row.add_child(raid_abort)
+
 	toast_label = Label.new()
 	toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
 	toast_label.grow_horizontal = Control.GROW_DIRECTION_BOTH
@@ -239,6 +272,7 @@ func _process(delta: float) -> void:
 	flare_button.tooltip_text = flare_blocker if flare_blocker != "" else "The forward sentry lights up no man's land (F). Costs one work munition; 45 s to reload."
 	if guns_panel.visible:
 		_refresh_guns()
+	_refresh_raid()
 	_toast_time = maxf(0.0, _toast_time - delta)
 	toast_label.modulate.a = clampf(_toast_time, 0.0, 1.0)
 	if not G.selection.is_empty():
@@ -374,6 +408,31 @@ func _refresh_selection() -> void:
 		move_buttons.add_child(UiTheme.muted("Select riflemen in one line to give move orders."))
 
 
+## Ports mwUpdateRaidHud(): task, enemy alert and what the party is doing.
+func _refresh_raid() -> void:
+	var r = Game.G.raid
+	raid_panel.visible = r != null
+	if r == null:
+		return
+	var total: float = Raids.TASK_TIME[r.obj]
+	var task := "Task complete" if r.done else ("%ds of work remaining" % ceili(maxf(0.0, total - r.work)) if r.phase == "work" \
+		else ("Approaching objective" if r.phase == "out" else "Withdrawing"))
+	var noise := " · noise risk %d%% per cut" % roundi(Game.raids.noise_risk() * 100) if r.obj == "wire" and r.phase == "work" else ""
+	raid_label.text = "NIGHT RAID · %s · %s%s\nEnemy alert %d%% %s · Task %d%%%s%s" % [
+		Raids.RAIDS[r.obj], "Spotted · running home" if r.spotted else task,
+		" · FLAT ON THE GROUND · task paused" if r.frozen else "",
+		roundi(r.alert), _bar(r.alert / 100.0), floori(minf(1.0, r.work / total) * 100), noise,
+		" · FLARE LIGHT" if Game.G.flare != null and Game.G.flare.get("lit", false) else ""]
+	raid_label.add_theme_color_override("font_color", UiTheme.ACCENT if r.alert >= 60 or r.spotted else UiTheme.TEXT)
+	raid_down.disabled = r.fast
+	raid_abort.disabled = r.phase == "back"
+
+
+static func _bar(f: float) -> String:
+	var n := clampi(roundi(f * 12), 0, 12)
+	return "▮".repeat(n) + "▯".repeat(12 - n)
+
+
 func _route_sound(i: int) -> bool:
 	var routes: Dictionary = Game.G.links[i].routes
 	return routes.top.hp >= 100 and routes.bottom.hp >= 100
@@ -383,7 +442,15 @@ func _route_sound(i: int) -> bool:
 func _duty_orders(men: Array) -> Array:
 	var G := Game.G
 	var D := Game.duties
+	var R := Game.raids
 	var out: Array = []
+	if men.size() == 1 and men[0].side == 0:
+		var s: Dictionary = men[0]
+		if G.reconPlan != null and G.reconPlan.soldierId == s.id:
+			out.append(["Cancel recon", func(): R.cancel_recon(), "", "He stays with the company tonight."])
+		elif s.role == "line" or Duties.rest_role(s):
+			out.append(["Send on recon", func(): R.plan_recon(s), R.recon_blocker(s),
+				"A one-man night patrol: leaves after dark with 2 rations, due back at first light (06:00). 10% full report · 30% one part missing · 40% two missing · 20% lost."])
 	if men.any(func(s): return s.role == "work" or Duties.rest_role(s)):
 		out.append(["Back to duty", D.order_back_to_line, "", "Working parties walk back; sleepers wake and return."])
 	var line: Array = men.filter(func(s): return s.role == "line" and not s.wounded)
@@ -401,6 +468,11 @@ func _duty_orders(men: Array) -> Array:
 			"The route forward is sound" if _route_sound(t) else "", "Repair the weaker communication trench toward the front."])
 	out.append(["Rest", D.order_rest, "" if D.rest_danger(line[0]) == "" else "Too dangerous to rest: " + D.rest_danger(line[0]),
 		"Stand the men down to sleep — in the dugout if the trench has one."])
+	if t == G.F and G.F < 5 and Game.is_night():
+		var why := R.raid_blocker(men)
+		for obj in Raids.RAID_ORDER:
+			out.append(["Raid: " + Raids.RAIDS[obj], func(): R.start_raid(obj, Game.selected_men()), why,
+				"%d s of work at the objective. Hold Space to lie flat under flares." % roundi(Raids.TASK_TIME[obj])])
 	if t == G.F and G.F < 5:
 		var down: bool = G.men.any(func(s): return s.alive and s.side == 0 and s.role == "down" and s.get("rescuedBy") == null)
 		out.append(["Stretcher party", D.order_stretcher, "" if down else "Nobody is lying out in no man's land",
@@ -430,4 +502,8 @@ func _role_note(s: Dictionary) -> String:
 			return " · stretcher bearer"
 		"rescue":
 			return " · out with a stretcher"
+		"raid":
+			return " · on a night raid"
+	if Game.G.reconPlan != null and Game.G.reconPlan.soldierId == s.id:
+		return " · detailed for tonight's recon patrol"
 	return ""

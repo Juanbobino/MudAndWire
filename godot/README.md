@@ -26,6 +26,9 @@ Or open `godot/project.godot` in the Godot editor and press **Run**.
 | Very light (at night) | **Fire a Very light**, or `F` |
 | Officers' tent: stores and deliveries, trench works, posture, rotations, wounded, battalion talks | **Officers' tent**, `C`, or click the tent (click the aid post for the company page) |
 | Rebuild a parapet, dig out a route, rest, send a stretcher party, call men back to duty | Select men in one line, then the buttons in the selection panel |
+| Night raid: scout their line, cut their wire, bomb the machine gun | At night, select 2–4 fit riflemen in the front line, then **Raid: …** in the selection panel |
+| Keep the raiders flat under a flare | Hold `Space`, or hold **Hold to stay down** in the raid bar; **Abort raid** brings them home |
+| Night reconnaissance patrol | Select one fit soldier, then **Send on recon**, or the **Intelligence** page of the officers' tent |
 | Sound on / off | `M` |
 | Clear selection | `Esc` |
 | Pause / resume | `P` |
@@ -39,7 +42,7 @@ Or open `godot/project.godot` in the Godot editor and press **Run**.
 godot --headless --path godot res://tests/test_runner.tscn
 ```
 
-The checks compare the ported rules with the original JavaScript: trench geometry, the starting company, billets, movement routes (to the same lengths and connection choice), arrival and trench capacity, soldier sight, fighting weight, crossing time, guns and wire, casualties, trench capture, full friendly and enemy assaults played through to the end, artillery scatter and shell classification, the field gun, trench, route, smoke and gas hits, craters, the battery wagon, weather, Very lights, the sound synthesis, the campaign calendar, rations and hunger, deliveries and replacements, trench works and route repairs, rest in the dugouts, hospital runs, rotations, battalion talks, deployment postures and stretcher parties, and a 40-minute soak with the enemy active. The command exits with code 1 if any check fails.
+The checks compare the ported rules with the original JavaScript: trench geometry, the starting company, billets, movement routes (to the same lengths and connection choice), arrival and trench capacity, soldier sight, fighting weight, crossing time, guns and wire, casualties, trench capture, full friendly and enemy assaults played through to the end, artillery scatter and shell classification, the field gun, trench, route, smoke and gas hits, craters, the battery wagon, weather, Very lights, the sound synthesis, the campaign calendar, rations and hunger, deliveries and replacements, trench works and route repairs, rest in the dugouts, hospital runs, rotations, battalion talks, deployment postures, stretcher parties, night raids (grounding, every task, discovery, abort and daybreak), enemy raids and the night watch, reconnaissance patrols, intelligence reports and the artillery bonus they give, and a 40-minute soak with the enemy active. The command exits with code 1 if any check fails.
 
 For visual checks, the game can start a battle, save a screenshot and quit:
 
@@ -47,7 +50,7 @@ For visual checks, the game can start a battle, save a screenshot and quit:
 godot --path godot -- --capture=/tmp/shot.png --view=angled --select=1 --move=2
 ```
 
-`--attack` orders the front line over the top at noon, `--enemy-attack=SECONDS` sets the enemy's assault timer, and `--when-firing` waits for bullets in the air before saving. `--hour=H` sets the time of day, `--rain` starts heavy rain, `--flare` fires a Very light, `--guns` opens the field-gun panel, `--shell=he|smoke|gas` fires the field gun at the enemy front line, `--when-shelling` waits for a shell in the air, `--at-burst` for it to land and `--burst-delay=SECONDS` a little longer. `--duties` stages a working party, a sleeper, wounded on their way to the aid post, a route repair and a stores party, and `--command=stores|works|company|battalion` opens that page of the officers' tent.
+`--attack` orders the front line over the top at noon, `--enemy-attack=SECONDS` sets the enemy's assault timer, and `--when-firing` waits for bullets in the air before saving. `--hour=H` sets the time of day, `--rain` starts heavy rain, `--flare` fires a Very light, `--guns` opens the field-gun panel, `--shell=he|smoke|gas` fires the field gun at the enemy front line, `--when-shelling` waits for a shell in the air, `--at-burst` for it to land and `--burst-delay=SECONDS` a little longer. `--duties` stages a working party, a sleeper, wounded on their way to the aid post, a route repair and a stores party, and `--command=stores|works|company|intel|battalion` opens that page of the officers' tent. `--raid=scout|wire|mg` sends three front-line men on a night raid (`--grounded` holds them flat), and `--enemy-raid=wire|bomb|snatch` sends an enemy raid that our sentries spot.
 
 ## How it is organised
 
@@ -58,6 +61,7 @@ godot --path godot -- --capture=/tmp/shot.png --view=angled --select=1 --move=2
 | `scripts/rules/vision.gd` | Soldier sight and cover (`soldier-vision.js`): trench banks, smoke, night and fog, detection |
 | `scripts/rules/combat.gd` | Rifles, machine guns, wire, grenades, casualties, assaults, trench fights, captures and the enemy's attack timer |
 | `scripts/rules/duties.gd` | Working parties and trench works, route repairs, rest in the dugouts, rotations, hospital runs, stretcher parties, each man's fatigue and morale |
+| `scripts/rules/raids.gd` | Night raids and the raid book, enemy raids and the night watch, the captain's intelligence reports and weather outlook, reconnaissance patrols |
 | `scripts/rules/command.gd` | Rations and hunger, the campaign calendar and morning report, deliveries and replacements, support talks with battalion, deployment postures, surplus men, stand-to and dawn mist |
 | `scripts/rules/artillery.gd` | Shells and their scatter, impacts on trenches, routes, wire and guns, craters, smoke and gas, the field gun and battery wagon, enemy bombardment and gas, Very lights, weather |
 | `scripts/autoload/sound.gd` | Battle sound: the original recordings plus the original's synthesised noises and tones, ambient beds, panning |
@@ -86,12 +90,13 @@ The original is about 20,000 lines across 54 modules in `src/`. The port proceed
 | 2. Combat | Rifle fire, soldier sight, machine guns, wire, grenades, enemy assaults and AI, wounds and casualties (`simulation`, `soldier-vision`, `emplacements-and-wire`, `grenades`, `assaults`, `enemy-actions`, `casualties-and-rotation`) | **Done** |
 | 3. Battlefield art and sound | Wire, crates, rear camp, hospital, field gun, lanterns, weather, flares, shells and gas, audio (`terrain-art`, `trench-and-map-rendering`, `ordnance-effects`, `artillery-and-gas`, `atmosphere-and-audio`, `night-watch`) | **Done** |
 | 4. Command | Trench works, supplies and calendar, deployment, rest and dugouts, rotations, hospital runs, support requests (`orders`, `supplies-and-calendar`, `deployment`, `rest-and-dugouts`, `rotations-and-surplus`, `routes-and-hospital`, `support-negotiations`) | **Done** |
-| 5. Intelligence and raids | Raids, patrols, reconnaissance, reports (`friendly-raids`, `patrol-integration`, `captain-intelligence`, `recon-reports`, `planned-recon`) | Next |
-| 6. Campaign | Scripted campaign, saves, company events, journal, field book, service records, closing report, tutorial, settings and accessibility (`scripted-campaign-and-saves`, `company-events`, `company-journal`, `field-book`, `journal-guides`, `service-record-and-closing`, `tutorial`, `settings`) | |
+| 5. Intelligence and raids | Raids, patrols, reconnaissance, reports (`friendly-raids`, `patrol-integration`, `captain-intelligence`, `recon-reports`, `planned-recon`, enemy raids in `enemy-actions` and `night-watch`) | **Done** |
+| 6. Campaign | Scripted campaign, saves, company events, journal, field book, service records, closing report, tutorial, settings and accessibility (`scripted-campaign-and-saves`, `company-events`, `company-journal`, `field-book`, `journal-guides`, `service-record-and-closing`, `tutorial`, `settings`) | Next |
 
 ### Known gaps
 
-- Raids come in phase 5, so Very lights only rise when the player fires one; the enemy's flares over raiders, and the scatter bonus from aerial and scouting reports, arrive with raids and reconnaissance.
+- A planned reconnaissance patrol leaves from where the scout stands; the original first relieves a front-line scout with a fresh man from the support line so the billet stays manned.
+- The thrown grenade of a raid is shown by its burst only, not its flight. Battalion's ordered patrols come with the battalion orders in phase 6, and intelligence about wider enemy operations comes with company events in phase 6.
 - Broken communication trenches are not drawn yet, and neither are the communication trenches behind the reserve line, although parties and wounded walk along them.
 - A hospital party whose route collapses waits where it stands until the route is repaired; the original walks back to the last junction and tries the other route.
 - Orders given to sleeping men are not queued until they wake: select them and use **Back to duty** first. Working parties wake sleepers when they are short of men.

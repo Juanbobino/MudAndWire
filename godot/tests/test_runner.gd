@@ -30,6 +30,11 @@ func _ready() -> void:
 	_test_support()
 	_test_deployment()
 	_test_stretcher()
+	_test_raid()
+	_test_raid_outcomes()
+	_test_enemy_raid()
+	_test_recon()
+	_test_intelligence()
 	_test_soak()
 	print("%d checks, %d failed" % [_checks, _failures])
 	get_tree().quit(1 if _failures else 0)
@@ -596,6 +601,205 @@ func _test_stretcher() -> void:
 	run_for(30.0, func(): return G.rescues.is_empty())
 	# The bearer, back in the trench, may well be the one who carries him on to the hospital.
 	check(bearer.role in ["line", "medic"] and w.role == "hospital", "they are brought in and the wounded man goes to hospital")
+
+
+func _night_game() -> Dictionary:
+	var G := _quiet_game()
+	G.dayMinute = 23.0 * 60.0
+	G.nextFlare = 100000.0
+	G.ai.raidCool = 100000.0
+	return G
+
+
+func _raiders(n := 3) -> Array:
+	return Game.in_t(Game.G.F, 0).filter(func(s): return s.role == "line" and not s.wounded).slice(0, n)
+
+
+func _test_raid() -> void:
+	var G := _quiet_game()
+	var R := Game.raids
+	check(R.raid_blocker(_raiders()) == "Raids go out after dark", "raids wait for dark")
+	G.dayMinute = 23.0 * 60.0
+	G.nextFlare = 100000.0
+	G.ai.raidCool = 100000.0
+	check(R.raid_blocker(_raiders(1)) != "", "one man cannot raid")
+	var men := _raiders()
+	var morale_before: float = G.sides[0].morale
+	check(R.start_raid("scout", men), "a scouting raid of three goes out")
+	G.nextFlare = 100000.0
+	check(men.all(func(s): return s.role == "raid") and G.raid.ids.size() == 3, "the raiders leave the line")
+	run_for(4.0)
+	var pos: float = G.raid.pos
+	check(pos > 0.05 and Game.pos_of(men[0]).walk, "they crawl out into no man's land")
+	R.set_grounded(true)
+	var alert: float = G.raid.alert
+	run_for(4.0)
+	check(is_equal_approx(G.raid.pos, pos) and G.raid.frozen, "held flat, they stop moving")
+	check(G.raid.alert - alert < 0.2, "lying still in the dark barely raises the alert")
+	R.set_grounded(false)
+	run_for(60.0, func(): return G.raid.phase == "work")
+	near(G.raid.pos, Raids.REACH, "they reach the enemy wire", 0.001)
+	run_for(30.0, func(): return G.raid.done)
+	check(G.raid.done and G.raid.phase == "back", "the scouting is done and they turn for home")
+	check(G.intel <= G.seconds, "observations only count once a survivor brings them back")
+	run_for(60.0, func(): return G.raid == null)
+	var record: Dictionary = G.raidRecords[-1]
+	check(G.raid == null and record.finished and record.status == "Success", "the party returns: success")
+	check(men.all(func(s): return s.role == "line" and s.t == G.F), "survivors return to the front line")
+	check(G.intel > G.seconds and not G.captainKnowledge.notes.is_empty(), "the scouting report reaches the company")
+	check(G.sides[0].morale > morale_before, "company morale rises")
+	check(R.scatter_factor() < 1.0, "fresh scouting tightens our artillery")
+
+
+func _test_raid_outcomes() -> void:
+	var G := _night_game()
+	var R := Game.raids
+	var t: int = G.F + 1
+	# Cutting their wire.
+	var before: float = G.trenches[t].wire
+	R.start_raid("wire", _raiders(2))
+	R.complete_raid(G.raid)
+	near(G.trenches[t].wire, maxf(0.0, before - 60), "the cutting patrol takes 60% off their wire")
+	R.finish_raid(G.raid)
+	# Bombing the machine gun: a grenade flies, then the gun is destroyed.
+	R.start_raid("mg", _raiders(2))
+	G.nextFlare = 100000.0
+	G.raid.pos = Raids.REACH
+	G.raid.phase = "work"
+	G.raid.work = 11.9
+	run_for(0.3)
+	check(G.raid.bomb != null and not G.raid.done, "a raider throws a grenade into the emplacement")
+	run_for(2.0)
+	check(G.raid.done and Game.combat.guns(t)[0].mgDestroyed, "the grenade destroys the machine gun")
+	check(G.raid.alert >= 100 and G.raid.spotted, "the explosion gives the party away")
+	run_for(40.0, func(): return G.raid == null)
+	check(G.raid == null, "the bombers run home")
+	# Discovery before the task is done.
+	R.start_raid("wire", _raiders(3))
+	G.nextFlare = 100000.0
+	G.raid.alert = 99.99
+	run_for(0.2)
+	check(G.raid == null or (G.raid.spotted and G.raid.phase == "back" and G.raid.fast), "sentries discover the patrol and it runs")
+	run_for(30.0, func(): return G.raid == null)
+	check(G.raidRecords[-1].status in ["Failed"], "a raid discovered before its task fails")
+	# Abort.
+	R.start_raid("scout", _raiders(2))
+	G.nextFlare = 100000.0
+	run_for(3.0)
+	R.abort_raid()
+	run_for(30.0, func(): return G.raid == null)
+	check(G.raidRecords[-1].status == "Aborted", "an aborted raid comes home with nothing")
+	# Caught by daylight.
+	R.start_raid("scout", _raiders(2))
+	G.dayMinute = 600.0
+	run_for(0.2)
+	check(G.raid == null or G.raid.spotted, "first light exposes a raid still out")
+	run_for(30.0, func(): return G.raid == null)
+
+
+func _test_enemy_raid() -> void:
+	var G := _night_game()
+	var R := Game.raids
+	var t: int = G.F
+	G.ai.raidCool = 0.0
+	R.enemy_raid_check(1000.0)
+	check(G.eraid == null, "a thin enemy front line (3 riflemen) cannot spare raiders")
+	for i in 3:
+		Game.mk(1, G.F + 1)
+	G.ai.raidCool = 0.0
+	R.enemy_raid_check(1000.0)
+	check(G.eraid != null and G.eraid.ids.size() >= 1, "on a quiet night the enemy sends raiders")
+	check(G.ai.raidCool >= 1800, "the enemy waits long before raiding again")
+	var raider = Game.by_id(G.eraid.ids[0])
+	check(not R.enemy_raider_visible(raider), "raiders in the dark are unseen")
+	# An undetected wire raid is only found in the morning.
+	G.eraid.obj = "wire"
+	var before: float = G.trenches[t].wire
+	R.complete_enemy_raid(G.eraid)
+	near(G.trenches[t].wire, maxf(0.0, before - 50), "they cut 50% from our wire")
+	R.end_enemy_raid(G.eraid, "home")
+	var record: Dictionary = G.nightWatch.records[-1]
+	check(G.eraid == null and record.status == "Undetected raid" and record.morningPending, "nobody saw them come or go")
+	check(raider.role == "line" and raider.t == G.F + 1, "the raiders are back in their trench")
+	R.night_watch_dawn()
+	check(record.visible and not record.morningPending, "the damage is reported at dawn")
+	# Spotted raiders are driven off under a flare.
+	var pool: Array = Game.in_t(G.F + 1, 1).filter(func(s): return s.role == "line")
+	R.start_enemy_raid(pool.slice(0, 2), "snatch")
+	G.eraid.pos = 0.7
+	var morale: float = G.sides[0].morale
+	R.spot_enemy_raid(G.eraid)
+	check(G.flare != null and G.eraid.phase == "back", "a flare goes up and the raiders run")
+	check(R.enemy_raider_visible(Game.by_id(G.eraid.ids[0])), "the raiders show in the light")
+	R.end_enemy_raid(G.eraid, "home")
+	check(G.nightWatch.records[-1].status == "Driven off" and G.sides[0].morale > morale, "driving them off steadies the garrison")
+	# A snatch party takes a prisoner.
+	pool = Game.in_t(G.F + 1, 1).filter(func(s): return s.role == "line")
+	R.start_enemy_raid(pool.slice(0, 2), "snatch")
+	var ours := Game.in_t(t, 0).size()
+	R.complete_enemy_raid(G.eraid)
+	check(Game.in_t(t, 0).size() == ours - 1 and G.fallen[-1].contains("prisoner"), "a sentry is taken prisoner")
+	R.end_enemy_raid(G.eraid, "home")
+	# A bomb raid destroys a machine gun after the grenade lands.
+	pool = Game.in_t(G.F + 1, 1).filter(func(s): return s.role == "line")
+	R.start_enemy_raid(pool.slice(0, 2), "bomb")
+	R.complete_enemy_raid(G.eraid)
+	check(G.eraid.bomb != null and not G.eraid.done, "an enemy raider throws a bomb")
+	G.seconds += 2.0
+	R.complete_enemy_raid(G.eraid)
+	check(G.eraid.done and Game.combat.guns(t)[0].mgDestroyed, "the bomb destroys our machine gun")
+	R.end_enemy_raid(G.eraid, "home")
+
+
+func _test_recon() -> void:
+	var G := _quiet_game()
+	var R := Game.raids
+	var scout: Dictionary = _raiders(1)[0]
+	var rations: float = G.sides[0].rations
+	check(R.plan_recon(scout), "a soldier is detailed for a night patrol")
+	check(scout.role == "line" and G.reconPlan != null, "he stays on duty until the night watch")
+	check(not R.plan_recon(_raiders(2)[1]), "only one patrol at a time")
+	G.dayMinute = 19.5 * 60.0
+	run_for(0.5)
+	check(scout.role == "recon" and scout.t == -1 and G.reconMission != null, "after dark he goes out")
+	near(G.sides[0].rations, rations - 2, "two rations go with him", 0.05)
+	check(G.reconMission.returnDay == G.dayCount + 1, "he is due back at first light")
+	R.resolve_recon(0.05)
+	check(G.reconMission == null and scout.role == "line" and scout.t >= 0, "he returns to the line")
+	check(G.captainKnowledge.notes[-1].text.contains("Enemy strength") and G.captainKnowledge.notes[-1].text.contains("supplies"), "a full report covers strength and supplies")
+	check(G.intel > G.seconds, "his report helps the guns")
+	# A patrol that does not return.
+	G.dayMinute = 23.0 * 60.0
+	R.plan_recon(scout)
+	check(scout.role == "recon", "a second patrol leaves at once at night")
+	var losses: int = G.campaignLosses
+	R.resolve_recon(0.95)
+	check(not scout.alive and G.campaignLosses == losses + 1, "a lost scout is presumed killed or captured")
+	# The patrol returns on its own at 06:00.
+	var other: Dictionary = _raiders(1)[0]
+	R.plan_recon(other)
+	G.dayMinute = 1439.0
+	run_for(300.0, func(): return G.reconMission == null)
+	check(G.reconMission == null and G.dayMinute >= 360.0, "the patrol reports at first light")
+
+
+func _test_intelligence() -> void:
+	var G := _quiet_game()
+	var R := Game.raids
+	check(R.report_preparations("Observation post") == null, "with no preparations nothing is reported")
+	G.ai.phase = "warned"
+	var report = R.report_preparations("Observation post", "Confirmed", "op:test")
+	check(report != null and report.reliability == "Confirmed", "an assembly seen from the post is confirmed")
+	check(R.report_preparations("Observation post", "Confirmed", "op:test") == report, "the same report is not repeated")
+	G.ai.phase = "wait"
+	G.ai.timer = 1000.0
+	var rumour = R.report_preparations("Sentries: heavier shelling", "Rumour", "shell:test", true)
+	check(rumour != null and rumour.reliability == "Rumour", "uncertain signs are only a rumour")
+	check(R.forecasts().size() == 2, "the outlook covers the next two days")
+	G.dayCount += 6
+	check(R.current_reports().is_empty(), "reports go stale")
+	R.intelligence({"source": "Friendly aerial observer", "reliability": "Probable", "text": "Movement seen.", "timing": "soon"})
+	check(is_equal_approx(R.scatter_factor(), Raids.AIRCRAFT_SCATTER * Raids.SCOUTED_SCATTER), "aerial observation tightens our fire")
 
 
 ## A long run with the enemy active: every duty must leave the roll consistent.

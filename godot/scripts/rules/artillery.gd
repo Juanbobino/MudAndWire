@@ -53,6 +53,8 @@ func scatter(x: float, y: float, side := 0) -> float:
 		+ (SCATTER.night if Game.is_night() else 0.0) + (100.0 - s.get("equipment", 100.0)) * SCATTER.equipment
 	if side:
 		r *= SCATTER.enemy
+	else:
+		r *= Game.raids.scatter_factor()
 	return clampf(r, SCATTER.min, SCATTER.max)
 
 
@@ -125,6 +127,7 @@ func _enemy_shell(tx: float, ty: float, extra := {}) -> Dictionary:
 ## Queues a shell in the air and tells the sound and effects layers.
 func fire(sh: Dictionary) -> void:
 	G.shells.append(sh)
+	Game.raids.observe_enemy_shell(sh)
 	Game.sound_event.emit("shell", sh.x, sh.side)
 
 
@@ -546,6 +549,16 @@ func flare_step(dt: float) -> void:
 		var f: Dictionary = G.flare
 		f.age += dt
 		f.lit = f.age >= FLARE_RISE and f.age < FLARE_END
+		var r = G.raid
+		if f.lit and r != null and not r.spotted and r.ids.any(func(id):
+				var p := Game.pos_of(Game.by_id(id))
+				return Game.flare_light_at(p.x, p.y)):
+			if not r.frozen and not f.get("friendlyWarned", false):
+				f.friendlyWarned = true
+				Game.msg("The flare lights your moving patrol. Hold Space to stay flat while it passes.")
+			elif r.frozen and not f.get("groundedWarned", false):
+				f.groundedWarned = true
+				Game.msg("Light sweeps over the grounded patrol. Staying still sharply lowers detection.")
 		if f.age >= FLARE_END:
 			G.flare = null
 		return
