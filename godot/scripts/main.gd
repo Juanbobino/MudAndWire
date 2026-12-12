@@ -11,7 +11,7 @@ extends Node
 ##     [--raid=scout|wire|mg] [--enemy-raid=wire|bomb|snatch] [--grounded]
 ##     [--scripted] [--day=N] [--journal=PAGE] [--guide=morale|rations] [--scene]
 ##     [--closing=article|memorial|record] [--settings] [--training]
-##     [--smoke] [--remark]
+##     [--smoke] [--remark] [--briefing] [--object=hq|hospital|cannon] [--tab=TAB] [--speed-menu] [--paused]
 ## starts a battle (or stays on the start screen with --menu), waits, saves a
 ## screenshot and quits.
 
@@ -51,7 +51,7 @@ func _ready() -> void:
 	battlefield.aim_changed.connect(hud.set_aiming)
 	battlefield.remark_requested.connect(hud.company_remark)
 	battlefield.guns_clicked.connect(hud.show_guns)
-	battlefield.command_clicked.connect(func(page): hud.show_command(true, page))
+	battlefield.command_clicked.connect(hud.show_object)
 	_parse_capture_args()
 
 
@@ -59,6 +59,8 @@ func _begin(view: String, mode: String, difficulty: String) -> void:
 	start_screen.visible = false
 	hud.visible = true
 	Game.new_game(mode, difficulty)
+	# The original opens the Orders of the Week as every battle begins.
+	Game.G.ui.briefing = true
 	_set_view(view)
 
 
@@ -139,7 +141,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		"deployment":
 			_toggle_command("company")
 		"watch":
-			Game.set_speed((Game.SPEEDS.find(Game.G.timeSpeed) + 1) % Game.SPEEDS.size())
+			hud.toggle_speed_menu()
 		"dispatches":
 			if hud.journal_panel.visible and hud.journal_panel.tab == "dispatches":
 				hud.show_journal(false)
@@ -166,12 +168,16 @@ func _escape() -> void:
 		return
 	elif battlefield.aiming != "":
 		battlefield.set_aim("")
+	elif hud.orders_paper.visible:
+		return
 	elif hud.journal_panel.visible:
 		hud.show_journal(false)
-	elif hud.guns_panel.visible:
-		hud.show_guns(false)
 	elif hud.command_panel.visible:
 		hud.show_command(false)
+	elif hud.speed_menu.visible:
+		hud.speed_menu.visible = false
+	elif hud.orders.visible:
+		hud.orders.close_panel()
 	else:
 		Game.set_selection([])
 
@@ -208,6 +214,10 @@ func _parse_capture_args() -> void:
 			_capture.day = int(arg.get_slice("=", 1))
 		elif arg.begins_with("--guide="):
 			_capture.guide = arg.get_slice("=", 1)
+		elif arg.begins_with("--object="):
+			_capture.object = arg.get_slice("=", 1)
+		elif arg.begins_with("--tab="):
+			_capture.tab = arg.get_slice("=", 1)
 		elif arg.begins_with("--closing="):
 			_capture.closing = arg.get_slice("=", 1)
 	if not _capture.has("path"):
@@ -218,6 +228,7 @@ func _parse_capture_args() -> void:
 		_start_training()
 	elif not "--menu" in args:
 		_begin("angled", "scripted" if "--scripted" in args else "classic", "line")
+		Game.G.ui.briefing = "--briefing" in args
 	if _capture.has("day"):
 		_stage_campaign(_capture.day)
 	if "--settings" in args:
@@ -275,6 +286,14 @@ func _parse_capture_args() -> void:
 		hud.show_command(true, _capture.command)
 	if _capture.has("speed"):
 		Game.set_speed(_capture.speed)
+	if _capture.has("object"):
+		hud.show_object(_capture.object)
+	if _capture.has("tab"):
+		hud.orders.tab = _capture.tab
+	if "--speed-menu" in OS.get_cmdline_user_args():
+		hud.toggle_speed_menu()
+	if "--paused" in OS.get_cmdline_user_args():
+		Game.toggle_pause()
 	await get_tree().create_timer(_capture.get("after", 2.0)).timeout
 	if "--when-firing" in OS.get_cmdline_user_args():
 		var waited := 0.0

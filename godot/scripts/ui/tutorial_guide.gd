@@ -11,15 +11,15 @@ signal finished
 const LESSONS := [
 	["company", "Your company", "Keep the company supplied, rested and able to hold its trenches. Your three lines are on the left; the enemy is across the wire. Click one soldier, then Shift-click another to select a group."],
 	["lines", "Select a line", "Click a friendly flag to select the fit riflemen in that line. From left to right your lines are the supply line, the second line and the front line."],
-	["movement", "Move through the trenches", "With men selected, right-click a neighbouring line, or use the ← / → buttons in the selection panel. They walk along the communication trenches. Each line holds ten men."],
-	["journal", "The company journal", "Press {journal} (or Journal, top right) for battalion and weekly orders, company reports, the post, the field book of every man, and the Guides: the rules of morale and rations, with the daily ration ledger. The battlefield clock is held while it is open."],
-	["command", "The officers' tent", "Click the tent in the rear (or press {calendar} for stores, {works} for works, {deployment} for deployment) for stores and deliveries, trench works, the company's posture and rotations, intelligence and talks with battalion."],
-	["time", "Time and pause", "Use ×2, ×4 or ×8 (or {watch}) to speed the day up; attacks drop back to ×1. Press {pause} to pause and again to resume."],
-	["works", "Prepare the position", "Open the Works page of the officers' tent and order a work on one of your trenches: repairs, upgrades, wire, a dugout, an observation post or drainage. Work costs stores and takes men out of the firing line."],
+	["movement", "Move through the trenches", "With men selected, right-click a neighbouring line, or open Move in the orders panel and choose a destination. They walk along the communication trenches. Each line holds ten men."],
+	["journal", "The company journal", "Press {journal} (or More, then Company Journal, in the orders panel) for battalion and weekly orders, company reports, the post, the field book of every man, and the Guides: the rules of morale and rations, with the daily ration ledger. The battlefield clock is held while it is open."],
+	["command", "The officers' tent", "Click the Officers' tent in the rear for reports, support from battalion and reconnaissance. {calendar} opens the calendar and stores, {works} the trench works and {deployment} the troop deployment."],
+	["time", "Time and pause", "Press {watch} for the game speed menu and choose ×2, ×4 or ×8; attacks drop back to ×1. Press {pause} to pause and again to resume."],
+	["works", "Prepare the position", "Press {works} (or select riflemen, then More and Trench works) and order a work on one of your trenches: repairs, upgrades, wire, a dugout, an observation post or drainage. Work costs stores and takes men out of the firing line."],
 	["hospital", "Care for the wounded", "A practice casualty is on his way to the aid post. The lightly wounded walk; the badly wounded need a stretcher bearer. Men lying out in no man's land need a stretcher party from the front line."],
-	["guns", "Call the field guns", "Click the cannons in the rear, choose high explosive, smoke or gas, then click a target. Each costs an artillery shell; a wagon brings more."],
-	["night", "Flares, raids and patrols", "After dark, a Very light ({flare}) lights no man's land. Select 2–4 fit riflemen in the front line for a night raid, and hold {raidGround} to keep them flat under a flare. One fit man can go out on reconnaissance."],
-	["assault", "Commit an assault", "Select fit riflemen in the front line and choose Over the top. The party forms up, then crosses; Sound the recall turns them back early in the crossing."],
+	["guns", "Call the field guns", "Click the cannons in the rear, choose Shell, Gas or Smoke, then click a target. Each costs an artillery shell; a wagon brings more."],
+	["night", "Flares, raids and patrols", "After dark, a Very light ({flare}) lights no man's land. Select 2–4 fit riflemen in the front line and choose More, then Night raid, and hold {raidGround} to keep them flat under a flare. One fit man can go out on reconnaissance."],
+	["assault", "Commit an assault", "Select fit riflemen in the front line, choose Assault, then Order assault. The party forms up, then crosses; More, then Recall assault, turns them back early in the crossing."],
 	["holding", "Hold what you take", "A captured line must be manned and supplied while it consolidates. Watch the approaches: keep loaded rifles, a manned gun and reserves ready. That is the end of field training."],
 ]
 
@@ -145,7 +145,7 @@ func observe(hud: Hud) -> void:
 		_seen.moved = true
 	if hud.journal_panel.visible:
 		_seen.journal = true
-	if hud.command_panel.visible:
+	if hud.command_panel.visible or hud.orders.object == "hq":
 		_seen.command = true
 	if G.timeSpeed > 1:
 		_seen.speed = true

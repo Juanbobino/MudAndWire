@@ -8,7 +8,7 @@ signal remark_requested(kind: String, id: int)
 signal view_changed(view: String)
 ## The player clicked the field guns in the rear.
 signal guns_clicked
-## The officers' tent or the aid post was clicked: the page to open.
+## The officers' tent ("hq") or the hospital was clicked.
 signal command_clicked(page: String)
 ## Aiming the field gun started ("he", "smoke", "gas") or ended ("").
 signal aim_changed(kind: String)
@@ -361,7 +361,7 @@ func _click(at: Vector2, additive: bool) -> void:
 	if at.distance_to(guns) < 60.0 / rig.zoom:
 		guns_clicked.emit()
 		return
-	for place in [[RearArea.OFFICERS, "stores"], [RearArea.HOSPITAL, "company"]]:
+	for place in [[RearArea.OFFICERS, "hq"], [RearArea.HOSPITAL, "hospital"]]:
 		if at.distance_to(rig.map_to_screen(place[0], 0.6 if rig.view == "top" else 0.5)) < 60.0 / rig.zoom:
 			command_clicked.emit(place[1])
 			return

@@ -28,29 +28,30 @@ The **Godot web build** workflow (`.github/workflows/godot-web.yml`) runs the ru
 
 | Action | Input |
 | --- | --- |
-| Select a soldier | Left-click (Shift-click to add or remove) |
+| Select a soldier | Left-click (hold `Shift` to add or remove) |
 | Select several | Left-drag a box |
 | Select a line's riflemen | Click a friendly flag |
-| Send the selection to a neighbouring line | Right-click that line, or use the buttons in the selection panel |
-| Assault the enemy line | Select front-line riflemen, then **Over the top** in the selection panel |
-| Turn an assault back | **Sound the recall** (top right, while the wave is less than 84% across) |
-| Field guns | Click the guns in the rear; choose **High explosive**, **Smoke** or **Gas**, then click the target (right-click or `Esc` cancels) |
-| Very light (at night) | **Fire a Very light**, or `F` |
-| Officers' tent: stores and the calendar, trench works, deployment, rotations, wounded, battalion talks | **Officers' tent** or click the tent; `C` calendar and stores, `R` trench works, `D` troop deployment |
-| Rebuild a parapet, dig out a route, rest, send a stretcher party, call men back to duty | Select men in one line, then the buttons in the selection panel |
-| Night raid: scout their line, cut their wire, bomb the machine gun | At night, select 2–4 fit riflemen in the front line, then **Raid: …** in the selection panel |
-| Keep the raiders flat under a flare | Hold `Space`, or hold **Hold to stay down** in the raid bar; **Abort raid** brings them home |
-| Night reconnaissance patrol | Select one fit soldier, then **Send on recon**, or the **Intelligence** page of the officers' tent |
-| Company journal: battalion and weekly orders, dispatches and conversations, reports and post, the field book, the morale and rations guides with the daily ration ledger, save and load | **Journal**, or `Tab` |
+| Orders for the selection | The orders panel at the foot of the screen: **Move**, **Assault**, **Rotate** and **More** |
+| Send the selection to a neighbouring line | Right-click that line, or **Move** and a destination |
+| Assault the enemy line | Select front-line riflemen, then **Assault** and **Order assault**; **More** › **Recall assault** turns the wave back early |
+| Repairs, rest, stretcher parties, night raids, reconnaissance, trench works | Select men, then **More** |
+| Field guns | Click the cannons in the rear; choose **Shell**, **Gas** or **Smoke**, then click the target (right-click, **Cancel** or `Esc` cancels) |
+| Officers' tent: reports, battalion support, reconnaissance, deployment, calendar | Click the tent in the rear |
+| Hospital: the wounded and gas masks | Click the aid post |
+| Very light (at night) | `F`, or **Very light** in the orders panel with front-line men selected |
+| Keep the raiders flat under a flare | Hold `Space`, or **Go to ground** in the raid bar; **Abort** brings them home |
+| Company journal | `Tab`, the journal label bottom left, or **More** › **Company Journal** |
+| Calendar and stores / trench works / troop deployment | `C` / `R` / `D` |
 | Campaign dispatches (scripted campaign) | `O` |
-| Settings: sound, background effects, colour accessibility, key bindings | **Settings** on the start screen or the journal's Game page, or `F10` |
+| Game speed | `T` opens the speed menu (×1–×8) |
+| Pause / resume, save and load | `P`, or **Pause** top right; the pause menu saves and loads |
+| Settings: sound, background effects, colour accessibility, key bindings | **Settings** on the start screen or top right while paused, or `F10` |
 | Close the open menu, then clear the selection | `Esc` |
-| Pause / resume | `P` |
-| Game speed | `T`, or the ×1–×8 buttons |
-| Select several soldiers | Hold `Shift` |
 | Zoom / pan | Mouse wheel / middle-drag |
 
-The keys are the original's. Every key above except `Esc` and `Shift` can be rebound in Settings. The game is played in the original's 2.5D view only. Settings are kept in `user://settings.cfg` and the one saved game in `user://mud-and-wire.save` (Godot's user data folder). **Field training** on the start screen is a guided practice battle; the battlefield clock is held while the journal is open.
+Each battle opens with the **Orders of the Week**, the battalion's dispatch for the week; acknowledge it to take command.
+
+The keys are the original's. Every key above except `Esc` and `Shift` can be rebound in Settings. The game is played in the original's 2.5D view only. Settings are kept in `user://settings.cfg` and the one saved game in `user://mud-and-wire.save` (Godot's user data folder). **Play Tutorial** on the start screen is a guided practice battle; the battlefield clock is held while the journal is open.
 
 ## Tests
 
@@ -92,7 +93,7 @@ godot --path godot -- --capture=/tmp/shot.png --select=1 --move=2
 | `scripts/battlefield/rear_area.gd` | Officers' tent, field guns and crews, aid post, rifle-ammunition crates |
 | `scripts/battlefield/atmosphere_overlay.gd` | Rain and overcast light, distant shellbursts, shells overhead, the spotter plane; schedules the ambient sounds |
 | `scripts/battlefield/battlefield.gd` | Scene assembly, lighting by time of day, hiding unseen enemies, selection and orders |
-| `scripts/ui/` | Start screen, battle interface, the officers' tent (`command_panel.gd`), the company journal (`journal_panel.gd`), closing report, field training, settings and their storage (`user_settings.gd`), the men's remarks (`company_remarks.gd`), shared theme |
+| `scripts/ui/` | Start screen, battle interface (`hud.gd`), the orders panel for troops, guns, the officers' tent and the hospital (`orders_panel.gd`), the Orders of the Week (`orders_paper.gd` on `paper_sheet.gd`), the officers' tent pages (`command_panel.gd`), the company journal (`journal_panel.gd`), closing report, tutorial, settings and their storage (`user_settings.gd`), the men's remarks (`company_remarks.gd`), shared theme with the original's colours (`ui_theme.gd`) |
 | `export_presets.cfg`, `tools/export_web.sh` | The web export |
 | `assets/audio/` | The original recordings, converted from AAC to WAV (mono, 22 kHz; the radio song at 11 kHz with the original's receiver filter applied) because Godot does not read AAC |
 | `tests/` | Headless rule checks |
@@ -123,7 +124,7 @@ The original is about 20,000 lines across 54 modules in `src/`. The port proceed
 - The journal's "attention" links (click a warning to mark the men concerned) and the draggable training panel are not ported.
 - In the browser, Godot plays sounds through Web Audio samples; stereo position may not be applied there as it is on the desktop.
 - In the browser the battle runs at a full 60 frames a second at normal speed but slows at ×8 on modest machines; the desktop build is the smoother way to play long sessions at high speed.
-- Field training has twelve lessons written for this port's controls; the original's longer lesson list (routes, relief, calendar, supplies, machine gun, gas, patrols, routine) is folded into them.
+- The tutorial has twelve lessons written for this port's controls; the original's longer lesson list (routes, relief, calendar, supplies, machine gun, gas, patrols, routine) is folded into them.
 - Colour accessibility changes the flag colours; the original also recolours its interface accents.
 - A saved game made by a later version of the port may not load in an earlier one; the save records its version and refuses an unknown one.
 - The central sap counts as built once the captured enemy front line is 75% consolidated; the original measures the sap's own digging.

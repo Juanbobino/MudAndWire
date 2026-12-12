@@ -1,160 +1,159 @@
 class_name Hud
 extends Control
-## Battle interface: status line, speed and view controls, the message feed,
-## the selection panel with move and assault orders, short notices and the
-## end-of-battle report.
+## Battle interface, laid out as the original's (scene-and-interface.js): the
+## status line top left with Pause beside it on the right, the game-speed menu,
+## the journal hint bottom left and the latest event bottom right, one orders
+## panel at the foot, the night-raid bar, the Orders of the Week, the pause
+## menu, short notices and the end-of-battle report.
 
 signal new_battle_requested
-## The player chose a shell for the field gun ("he", "smoke" or "gas").
+## The player chose a shell for the field gun ("he", "smoke" or "gas"), or "" to cancel.
 signal aim_requested(kind: String)
 
 var status: Label
-var combat_status: Label
-var recall_button: Button
-var flare_button: Button
-var guns_panel: PanelContainer
+var pause_button: Button
+var settings_button: Button
+var orders: OrdersPanel
+var orders_paper: OrdersPaper
 var command_panel: CommandPanel
-var command_button: Button
-var guns_detail: Label
-var gun_buttons: Array[Button] = []
-var feed: Label
-var toast_label: Label
-var selection_panel: PanelContainer
-var selection_title: Label
-var remark_label: Label
-var remarks := CompanyRemarks.new()
-var selection_detail: Label
-var move_buttons: HFlowContainer
-var raid_panel: PanelContainer
-var journal_button: Button
 var journal_panel: JournalPanel
 var settings_panel: SettingsPanel
 var closing_report: ClosingReport
 var tutorial: TutorialGuide
-var raid_label: Label
+var remarks := CompanyRemarks.new()
+var speed_menu: PanelContainer
+var pause_menu: PanelContainer
+var journal_hint: Label
+var battle_event: Label
+var toast_panel: PanelContainer
+var toast_label: Label
+var aim_hint: PanelContainer
+var aim_label: Label
+var raid_panel: PanelContainer
+var raid_label: RichTextLabel
 var raid_down: Button
 var raid_abort: Button
-var pause_button: Button
-var speed_buttons: Array[Button] = []
+var _speed_buttons: Array[Button] = []
+var _speed_note: Label
+var _speed_title: Label
+var _pause_title: Label
+var _pause_detail: Label
+var _pause_message: Label
+var _pause_load: Button
+var _pause_confirm: HBoxContainer
 var _toast_time := 0.0
-var _view := "top"
+var _view := "angled"
+var _aiming := ""
+
+
+## A dark chip like the original's corner labels (.battle-hud, .battle-event).
+static func _chip(fill: Color, border: Color, radius: int, pad_x: float, pad_y: float) -> PanelContainer:
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", UiTheme.box(fill, border, radius, pad_x, pad_y, 1 if border.a > 0 else 0))
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	return p
 
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 
-	var top := PanelContainer.new()
-	add_child(top)
-	top.set_anchors_and_offsets_preset(Control.PRESET_TOP_LEFT, Control.PRESET_MODE_MINSIZE, 12)
-	var status_box := VBoxContainer.new()
-	top.add_child(status_box)
-	status = Label.new()
-	status.add_theme_font_size_override("font_size", 13)
-	status_box.add_child(status)
-	combat_status = UiTheme.muted("")
-	combat_status.add_theme_font_size_override("font_size", 12)
-	status_box.add_child(combat_status)
+	# Status line (.live) and the header buttons.
+	var live := _chip(Color(23 / 255.0, 25 / 255.0, 20 / 255.0, 0.79), Color(0, 0, 0, 0), 4, 9, 6)
+	add_child(live)
+	live.position = Vector2(14, 15)
+	status = UiTheme.text_label("", 12, UiTheme.LIVE, null, false)
+	live.add_child(status)
+	var header := HBoxContainer.new()
+	header.add_theme_constant_override("separation", 6)
+	add_child(header)
+	header.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	header.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 14)
+	header.position.y = 12
+	settings_button = UiTheme.make_button("Settings", "small", func(): show_settings(true))
+	header.add_child(settings_button)
+	pause_button = UiTheme.make_button("Pause", "small", Game.toggle_pause)
+	header.add_child(pause_button)
 
-	var controls := HBoxContainer.new()
-	controls.add_theme_constant_override("separation", 6)
-	add_child(controls)
-	controls.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	controls.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 12)
-	for i in Game.SPEEDS.size():
-		var b := Button.new()
-		b.text = "×%d" % Game.SPEEDS[i]
-		b.toggle_mode = true
-		b.tooltip_text = "Game speed"
-		b.pressed.connect(func(): Game.set_speed(i))
-		controls.add_child(b)
-		speed_buttons.append(b)
-	journal_button = Button.new()
-	journal_button.text = "Journal"
-	journal_button.tooltip_text = "Orders, dispatches, reports, the field book and saved games (Tab; O for dispatches)"
-	journal_button.pressed.connect(func(): show_journal(not journal_panel.visible))
-	controls.add_child(journal_button)
-	command_button = Button.new()
-	command_button.text = "Officers' tent"
-	command_button.tooltip_text = "Stores and the calendar (C), trench works (R), deployment (D), intelligence and battalion"
-	command_button.pressed.connect(func(): show_command(not command_panel.visible))
-	controls.add_child(command_button)
-	pause_button = Button.new()
-	pause_button.pressed.connect(Game.toggle_pause)
-	controls.add_child(pause_button)
+	_build_speed_menu()
+	_build_pause_menu()
 
-	recall_button = Button.new()
-	recall_button.text = "Sound the recall"
-	recall_button.tooltip_text = "Turn the assault wave back to its own trench"
-	recall_button.visible = false
-	recall_button.pressed.connect(Game.combat.order_recall)
-	add_child(recall_button)
-	recall_button.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	recall_button.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 12)
-	recall_button.position.y += 44
+	# Bottom corners: the journal hint and the latest event.
+	var hint := _chip(UiTheme.CHIP, UiTheme.CHIP_BORDER, 6, 12, 8)
+	hint.mouse_filter = Control.MOUSE_FILTER_STOP
+	hint.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	hint.gui_input.connect(func(e):
+		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
+			show_journal(not journal_panel.visible))
+	add_child(hint)
+	hint.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	hint.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 14)
+	journal_hint = UiTheme.text_label("", 12, UiTheme.CHIP_TEXT, null, false)
+	hint.add_child(journal_hint)
+	var event := _chip(UiTheme.CHIP, UiTheme.CHIP_BORDER, 6, 12, 8)
+	event.custom_minimum_size = Vector2(0, 0)
+	add_child(event)
+	event.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	event.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	event.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT, Control.PRESET_MODE_MINSIZE, 14)
+	battle_event = UiTheme.text_label("", 12, UiTheme.CHIP_TEXT, null, false)
+	battle_event.text_overrun_behavior = TextServer.OVERRUN_TRIM_ELLIPSIS
+	battle_event.custom_minimum_size = Vector2(0, 0)
+	event.add_child(battle_event)
 
-	flare_button = Button.new()
-	flare_button.text = "Fire a Very light"
-	flare_button.tooltip_text = "The forward sentry lights up no man's land (F). Costs one work munition; 45 s to reload."
-	flare_button.visible = false
-	flare_button.pressed.connect(Game.artillery.order_very_light)
-	add_child(flare_button)
-	flare_button.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	flare_button.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 12)
-	flare_button.position.y += 88
+	orders = OrdersPanel.new(remarks)
+	add_child(orders)
+	orders.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	orders.grow_vertical = Control.GROW_DIRECTION_BEGIN
+	orders.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 14)
+	orders.journal_requested.connect(func(page): show_journal(true, page))
+	orders.command_requested.connect(func(page): show_command(true, page))
+	orders.aim_requested.connect(func(kind): aim_requested.emit(kind))
 
-	guns_panel = PanelContainer.new()
-	guns_panel.custom_minimum_size = Vector2(300, 0)
-	guns_panel.visible = false
-	add_child(guns_panel)
-	guns_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	guns_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	guns_panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_RIGHT, Control.PRESET_MODE_MINSIZE, 12)
-	var guns_box := VBoxContainer.new()
-	guns_box.add_theme_constant_override("separation", 6)
-	guns_panel.add_child(guns_box)
-	var guns_head := HBoxContainer.new()
-	guns_box.add_child(guns_head)
-	var guns_title := UiTheme.heading("FIELD GUNS")
-	guns_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	guns_head.add_child(guns_title)
-	var close := Button.new()
-	close.text = "×"
-	close.flat = true
-	close.pressed.connect(func(): guns_panel.visible = false)
-	guns_head.add_child(close)
-	guns_detail = UiTheme.muted("")
-	guns_detail.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	guns_box.add_child(guns_detail)
-	var shells := HBoxContainer.new()
-	shells.add_theme_constant_override("separation", 6)
-	guns_box.add_child(shells)
-	for choice in [["he", "High explosive", "Smashes parapets, wire and guns; kills men in the open."],
-			["smoke", "Smoke", "A grey screen that drifts on the wind; nobody can shoot straight through it."],
-			["gas", "Gas", "A cloud that drifts with the wind. Check which way it blows."]]:
-		var b := Button.new()
-		b.text = choice[1]
-		b.tooltip_text = choice[2]
-		b.toggle_mode = true
-		var kind: String = choice[0]
-		b.pressed.connect(func(): aim_requested.emit(kind))
-		b.set_meta("kind", kind)
-		shells.add_child(b)
-		gun_buttons.append(b)
+	# Aiming and raid bars (.aim-hint, .raid-hud).
+	aim_hint = _chip(Color(23 / 255.0, 25 / 255.0, 20 / 255.0, 0.91), Color("#c5ac66"), 5, 14, 9)
+	aim_hint.mouse_filter = Control.MOUSE_FILTER_STOP
+	aim_hint.visible = false
+	add_child(aim_hint)
+	var aim_row := HBoxContainer.new()
+	aim_row.add_theme_constant_override("separation", 8)
+	aim_hint.add_child(aim_row)
+	aim_label = UiTheme.text_label("", 14, Color("#f4e7be"), UiTheme.bold(), false)
+	aim_row.add_child(aim_label)
+	aim_row.add_child(UiTheme.make_button("Cancel", "small", func(): aim_requested.emit("")))
+	raid_panel = _chip(Color(23 / 255.0, 25 / 255.0, 20 / 255.0, 0.91), Color("#c5ac66"), 5, 14, 9)
+	raid_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	raid_panel.visible = false
+	add_child(raid_panel)
+	var raid_row := HBoxContainer.new()
+	raid_row.add_theme_constant_override("separation", 8)
+	raid_panel.add_child(raid_row)
+	raid_label = UiTheme.rich("", 13, Color("#f4e7be"))
+	raid_label.fit_content = true
+	raid_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	raid_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	raid_row.add_child(raid_label)
+	raid_down = UiTheme.make_button("Go to ground · Space", "small")
+	raid_down.tooltip_text = "Hold the button or Space: the party lies flat and work pauses. Release to move and work."
+	raid_down.button_down.connect(func(): Game.raids.set_grounded(true))
+	raid_down.button_up.connect(func(): Game.raids.set_grounded(false))
+	raid_row.add_child(raid_down)
+	raid_abort = UiTheme.make_button("Abort", "small", Game.raids.abort_raid)
+	raid_row.add_child(raid_abort)
 
 	command_panel = CommandPanel.new()
 	command_panel.visible = false
 	add_child(command_panel)
 	command_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	command_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 12)
-	command_panel.position.y += 132
+	command_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 14)
+	command_panel.position.y += 44
 
 	journal_panel = JournalPanel.new()
 	journal_panel.visible = false
 	add_child(journal_panel)
 	journal_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	journal_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 12)
-	journal_panel.position.y += 132
+	journal_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 14)
+	journal_panel.position.y += 44
 	journal_panel.settings_requested.connect(func(): show_settings(true))
 
 	tutorial = TutorialGuide.new()
@@ -163,79 +162,16 @@ func _ready() -> void:
 	tutorial.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP, Control.PRESET_MODE_MINSIZE, 12)
 	tutorial.position.y += 52
 
-	var feed_panel := PanelContainer.new()
-	feed_panel.custom_minimum_size = Vector2(360, 0)
-	add_child(feed_panel)
-	feed_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	feed_panel.set_anchors_and_offsets_preset(Control.PRESET_BOTTOM_LEFT, Control.PRESET_MODE_MINSIZE, 12)
-	feed = Label.new()
-	feed.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	# Keep the log short so it never hides the aid post and the rear routes.
-	feed.max_lines_visible = 6
-	feed.add_theme_font_size_override("font_size", 12)
-	feed.add_theme_color_override("font_color", UiTheme.MUTED)
-	feed_panel.add_child(feed)
+	# Notices (.toast): centred under the header.
+	toast_panel = _chip(Color("#23271ddd"), Color("#8e895f"), 5, 12, 8)
+	toast_panel.modulate.a = 0.0
+	add_child(toast_panel)
+	toast_label = UiTheme.text_label("", 14, UiTheme.TEXT, null, false)
+	toast_panel.add_child(toast_label)
 
-	selection_panel = PanelContainer.new()
-	selection_panel.custom_minimum_size = Vector2(440, 0)
-	add_child(selection_panel)
-	selection_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	selection_panel.grow_vertical = Control.GROW_DIRECTION_BEGIN
-	selection_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 12)
-	var sel := VBoxContainer.new()
-	selection_panel.add_child(sel)
-	selection_title = UiTheme.heading("")
-	sel.add_child(selection_title)
-	selection_detail = UiTheme.muted("")
-	sel.add_child(selection_detail)
-	remark_label = Label.new()
-	remark_label.add_theme_color_override("font_color", UiTheme.ACCENT)
-	remark_label.add_theme_font_size_override("font_size", 13)
-	remark_label.visible = false
-	sel.add_child(remark_label)
-	move_buttons = HFlowContainer.new()
-	move_buttons.add_theme_constant_override("h_separation", 8)
-	move_buttons.add_theme_constant_override("v_separation", 6)
-	sel.add_child(move_buttons)
-
-	# The night raid's own status bar (mwUpdateRaidHud).
-	raid_panel = PanelContainer.new()
-	raid_panel.custom_minimum_size = Vector2(440, 0)
-	raid_panel.visible = false
-	add_child(raid_panel)
-	raid_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	raid_panel.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP, Control.PRESET_MODE_MINSIZE, 96)
-	# Left of centre, clear of the officers' tent on the right.
-	raid_panel.position.x -= 100
-	var raid_box := VBoxContainer.new()
-	raid_panel.add_child(raid_box)
-	raid_label = Label.new()
-	raid_label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	raid_label.add_theme_font_size_override("font_size", 13)
-	raid_box.add_child(raid_label)
-	var raid_row := HBoxContainer.new()
-	raid_row.add_theme_constant_override("separation", 8)
-	raid_box.add_child(raid_row)
-	raid_down = Button.new()
-	raid_down.text = "Hold to stay down · Space"
-	raid_down.tooltip_text = "Hold the button or Space: the party lies flat and work pauses. Release to move and work."
-	raid_down.button_down.connect(func(): Game.raids.set_grounded(true))
-	raid_down.button_up.connect(func(): Game.raids.set_grounded(false))
-	raid_row.add_child(raid_down)
-	raid_abort = Button.new()
-	raid_abort.text = "Abort raid"
-	raid_abort.pressed.connect(Game.raids.abort_raid)
-	raid_row.add_child(raid_abort)
-
-	toast_label = Label.new()
-	toast_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	toast_label.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	toast_label.add_theme_color_override("font_color", UiTheme.ACCENT)
-	toast_label.add_theme_color_override("font_outline_color", Color.BLACK)
-	toast_label.add_theme_constant_override("outline_size", 6)
-	add_child(toast_label)
-	toast_label.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP, Control.PRESET_MODE_MINSIZE, 64)
-
+	orders_paper = OrdersPaper.new()
+	add_child(orders_paper)
+	orders_paper.acknowledged.connect(func(): Game.G.ui.briefing = false)
 
 	closing_report = ClosingReport.new()
 	add_child(closing_report)
@@ -254,12 +190,99 @@ func _ready() -> void:
 
 	Game.toast_requested.connect(_toast)
 	Game.game_over.connect(_game_over)
-	Game.selection_changed.connect(_refresh_selection)
-	Game.game_started.connect(_refresh_selection)
+	Game.selection_changed.connect(func(): orders.selection_changed())
 	Game.game_started.connect(func():
+		orders.object = ""
+		orders.tab = ""
+		speed_menu.visible = false
+		orders_paper.visible = false
 		closing_report.visible = false
 		if not Game.G.result.is_empty():
 			_game_over(Game.G.result, Game.G.won))
+
+
+## The game-speed menu (gameSpeedMarkup), opened with the watch key.
+func _build_speed_menu() -> void:
+	speed_menu = _chip(Color("#171914eb"), Color("#8b7953"), 5, 12, 12)
+	speed_menu.mouse_filter = Control.MOUSE_FILTER_STOP
+	speed_menu.custom_minimum_size = Vector2(250, 0)
+	speed_menu.visible = false
+	add_child(speed_menu)
+	speed_menu.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	speed_menu.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 14)
+	speed_menu.position.y = 55
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 9)
+	speed_menu.add_child(box)
+	var head := HBoxContainer.new()
+	box.add_child(head)
+	_speed_title = UiTheme.text_label("", 14, UiTheme.ORDERS_TEXT, null, false)
+	_speed_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(_speed_title)
+	head.add_child(UiTheme.make_button("Esc", "close", func(): speed_menu.visible = false))
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 6)
+	box.add_child(row)
+	for i in Game.SPEEDS.size():
+		var b := Button.new()
+		b.text = "×%d" % Game.SPEEDS[i]
+		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		b.pressed.connect(func(): Game.set_speed(i))
+		row.add_child(b)
+		_speed_buttons.append(b)
+	_speed_note = UiTheme.text_label("", 11, Color("#c6bea9"))
+	box.add_child(_speed_note)
+
+
+## The paused-game menu (pauseMenuMarkup): save and load.
+func _build_pause_menu() -> void:
+	pause_menu = _chip(Color("#29271ff5"), Color("#9a8055"), 0, 15, 15)
+	pause_menu.mouse_filter = Control.MOUSE_FILTER_STOP
+	pause_menu.custom_minimum_size = Vector2(340, 0)
+	pause_menu.visible = false
+	add_child(pause_menu)
+	pause_menu.grow_horizontal = Control.GROW_DIRECTION_BEGIN
+	pause_menu.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 14)
+	pause_menu.position.y = 55
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 8)
+	pause_menu.add_child(box)
+	_pause_title = UiTheme.text_label("", 10, UiTheme.GOLD, UiTheme.label_font(), false)
+	box.add_child(_pause_title)
+	_pause_detail = UiTheme.text_label("", 21, Color("#e9dfc7"), UiTheme.heading_font())
+	box.add_child(_pause_detail)
+	var note := UiTheme.text_label("", 12, Color("#e9dfc7"))
+	note.name = "Note"
+	box.add_child(note)
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 8)
+	box.add_child(row)
+	row.add_child(_pause_button("Save game", func(): _pause_say(Game.campaign.save_game())))
+	_pause_load = _pause_button("Load saved game", func(): _pause_confirm.visible = true)
+	row.add_child(_pause_load)
+	_pause_confirm = HBoxContainer.new()
+	_pause_confirm.add_theme_constant_override("separation", 8)
+	_pause_confirm.visible = false
+	box.add_child(_pause_confirm)
+	_pause_confirm.add_child(UiTheme.text_label("Replace this position with the saved game?", 12, Color("#e9dfc7")))
+	_pause_confirm.add_child(_pause_button("Load save", func():
+		_pause_confirm.visible = false
+		_pause_say(Game.campaign.load_game())))
+	_pause_confirm.add_child(_pause_button("Cancel", func(): _pause_confirm.visible = false))
+	_pause_message = UiTheme.text_label("", 12, Color("#e9dfc7"))
+	box.add_child(_pause_message)
+
+
+func _pause_button(text: String, action: Callable) -> Button:
+	var b := Button.new()
+	b.text = text
+	UiTheme._states(b, UiTheme.box(Color("#39372d"), Color("#777052"), 0, 10, 7), UiTheme.box(Color("#4a4839"), Color("#777052"), 0, 10, 7), Color("#eee3c9"), 12)
+	b.pressed.connect(action)
+	return b
+
+
+func _pause_say(text: String) -> void:
+	_pause_message.text = text
 
 
 func set_view(view: String) -> void:
@@ -275,79 +298,85 @@ func _process(delta: float) -> void:
 	if Game.G.is_empty():
 		return
 	var G := Game.G
-	var state := "LIVE BATTLE" if G.running else "PAUSED"
-	status.text = "● %s · %s · %s · DAY %d" % [state, String(G.weather).to_upper(), Game.clock_text(), G.dayCount]
-	pause_button.text = "Pause" if G.running else "Resume"
-	for i in speed_buttons.size():
-		speed_buttons[i].set_pressed_no_signal(Game.SPEEDS[i] == G.timeSpeed)
-	var lines := []
-	for entry in G.feed.slice(0, 4):
+	var on: bool = G.running
+	var weather := "HEAVY RAIN" if Game.is_rain() else ("MIST" if G.get("fog", 0.0) > 0.2 else "CLEAR")
+	status.text = "● %s%s · %s%s" % ["LIVE BATTLE" if on else "PAUSED",
+		" · ASSAULT IN PROGRESS" if G.assault[0] != null or G.assault[1] != null else "", weather, " · STAND-TO" if G.standTo else ""]
+	pause_button.text = "Pause" if on else "Resume"
+	settings_button.visible = not on
+	journal_hint.text = "%s · Company Journal" % UserSettings.key_label("journal")
+	var latest: String = "Select soldiers or a battlefield position to issue orders."
+	if not G.feed.is_empty():
+		var entry: Dictionary = G.feed[0]
 		var minute := int(entry.minute)
-		lines.append("%02d:%02d · %s" % [minute / 60, minute % 60, entry.text])
-	feed.text = "\n".join(lines)
-	combat_status.text = _combat_text()
-	recall_button.visible = Game.combat.can_recall() and G.result == ""
-	flare_button.visible = Game.is_night() and G.F >= 0 and G.F < 5 and G.result == ""
-	var flare_blocker: String = Game.artillery.flare_blocker()
-	flare_button.disabled = flare_blocker != ""
-	flare_button.tooltip_text = flare_blocker if flare_blocker != "" else "The forward sentry lights up no man's land (F). Costs one work munition; 45 s to reload."
-	if guns_panel.visible:
-		_refresh_guns()
+		latest = "%02d:%02d · %s" % [minute / 60, minute % 60, entry.text]
+	battle_event.text = latest
+	battle_event.custom_minimum_size.x = minf(battle_event.get_theme_font("font").get_string_size(latest, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 2, minf(520.0, size.x * 0.38))
+	_refresh_speed()
+	_refresh_pause()
 	_refresh_raid()
+	aim_hint.visible = _aiming != ""
+	if aim_hint.visible:
+		aim_label.text = {"he": "Click the battlefield to place the shell", "gas": "Click the battlefield to place the gas shell",
+			"smoke": "Click the battlefield to place the smoke screen"}.get(_aiming, "Click a target")
+		aim_hint.position = Vector2((size.x - aim_hint.size.x) / 2.0, 58)
 	_auto_open()
-	var notice := ""
-	if G.tour != null:
-		var unread := Game.campaign.unread()
-		notice = " · new orders" if G.tour.briefingUnread else (" · %d unread" % unread if unread else "")
-	elif G.hqOrder != null:
-		notice = " · order waiting"
-	if G.tour != null and G.hqOrder != null and notice == "":
-		notice = " · order waiting"
-	journal_button.text = "Journal" + (notice if G.result == "" else "")
+	orders.refresh()
+	# The panel hugs its contents at the foot of the screen, and the corner
+	# labels give way to it, as in the original.
+	if orders.visible:
+		orders.size = orders.get_combined_minimum_size()
+		orders.position = Vector2(round((size.x - orders.size.x) / 2.0), size.y - orders.size.y - 14)
+	journal_hint.get_parent().visible = not orders.visible
+	battle_event.get_parent().visible = not orders.visible
 	if tutorial.active:
 		tutorial.observe(self)
 	_toast_time = maxf(0.0, _toast_time - delta)
-	toast_label.modulate.a = clampf(_toast_time, 0.0, 1.0)
-	if not G.selection.is_empty():
-		_refresh_selection()
+	toast_panel.modulate.a = clampf(_toast_time / 0.3, 0.0, 1.0)
+	toast_panel.position = Vector2((size.x - toast_panel.size.x) / 2.0, 60)
 
 
-## One line on the fighting: who holds the front, company morale, and any assault.
-func _combat_text() -> String:
+func toggle_speed_menu() -> void:
+	speed_menu.visible = not speed_menu.visible
+
+
+func _refresh_speed() -> void:
+	if not speed_menu.visible:
+		return
 	var G := Game.G
-	var parts := ["Front: %s" % Game.tn(G.F).capitalize(), "Morale %d%%" % roundi(G.sides[0].morale)]
-	var ours = G.assault[0]
-	var theirs = G.assault[1]
-	if G.attackPending:
-		parts.append("Assault forming at the parapet")
-	elif ours != null:
-		if ours.engaged:
-			parts.append("Fighting in the %s" % Game.tn(ours.to))
-		elif ours.returning:
-			parts.append("Assault falling back")
-		else:
-			parts.append("Assault %d%% across" % roundi(ours.pos * 100))
-	if theirs != null:
-		parts.append("ENEMY IN YOUR TRENCH" if theirs.engaged else "ENEMY ASSAULT INCOMING")
-	elif G.ai.phase == "warned":
-		parts.append("Enemy preparing to attack")
-	elif G.sides[0].cool.attack > 0 and ours == null:
-		parts.append("Next assault in %ds" % ceili(G.sides[0].cool.attack))
-	parts.append("Rations %.1f days%s" % [Game.command.ration_days(), " · HUNGRY" if G.hunger > 0 else ""])
-	if G.standTo:
-		parts.append("STAND-TO")
-	if not G.gas.is_empty():
-		parts.append("GAS")
-	parts.append("Wind → enemy" if G.wind == 1 else "Wind → our line")
-	return " · ".join(parts)
+	var locked: bool = G.assault[0] != null or G.assault[1] != null or G.raid != null or G.attackPending
+	_speed_title.text = "Game speed  ×%d" % G.timeSpeed
+	for i in _speed_buttons.size():
+		var on: bool = Game.SPEEDS[i] == G.timeSpeed
+		UiTheme.style(_speed_buttons[i], "order_on" if on else "order")
+		_speed_buttons[i].disabled = locked
+	_speed_note.text = "Fighting in progress · speed held at ×1" if locked else "Attacks automatically return to ×1."
 
 
-## Opens the officers' tent (clicking the tent, or C) at a page.
+func _refresh_pause() -> void:
+	var G := Game.G
+	var show: bool = not G.running and G.started and G.result == "" and not tutorial.active and not journal_panel.visible \
+		and not command_panel.visible and not orders_paper.visible and not speed_menu.visible and not orders.visible \
+		and _aiming == "" and not settings_panel.visible
+	if show and not pause_menu.visible:
+		_pause_message.text = ""
+		_pause_confirm.visible = false
+	pause_menu.visible = show
+	if not show:
+		return
+	_pause_title.text = "PAUSED · DAY %d" % G.dayCount
+	_pause_detail.text = "%s · %s" % [Config.GAME_MODES[G.mode].label, Config.DIFFICULTY_LEVELS[G.difficulty].label]
+	(pause_menu.find_child("Note", true, false) as Label).text = "Authored tour · 30 days" if G.tour != null else "No end date · take every enemy trench to win"
+	_pause_load.visible = Game.campaign.has_save()
+
+
+## Opens the officers' tent pages at one of them.
 func show_command(open := true, page := "") -> void:
 	if not open:
 		command_panel.visible = false
 		return
 	journal_panel.visible = false
+	speed_menu.visible = false
 	command_panel.open(page if page != "" else command_panel.tab)
 
 
@@ -355,7 +384,6 @@ func show_command(open := true, page := "") -> void:
 ## when picked out with a click.
 func company_remark(kind: String, id: int) -> void:
 	remarks.choose(CompanyRemarks.target(kind, id))
-	_refresh_selection()
 
 
 ## Opens the company journal (Tab), or a page of it (O opens the dispatches).
@@ -364,6 +392,7 @@ func show_journal(open := true, page := "") -> void:
 		journal_panel.visible = false
 		return
 	command_panel.visible = false
+	speed_menu.visible = false
 	journal_panel.open(page if page != "" else journal_panel.tab)
 
 
@@ -371,215 +400,74 @@ func show_settings(open := true) -> void:
 	settings_panel.visible = open
 
 
-## Opens the Monday orders or a new company conversation once the line is quiet.
+## Shows the Orders of the Week, or a new company conversation, once the line is quiet.
 func _auto_open() -> void:
 	var G := Game.G
 	if G.result != "" or G.attackPending or G.assault[0] != null or G.assault[1] != null or G.raid != null or tutorial.active:
 		return
-	if G.ui.get("openScene", "") != "":
+	if G.ui.get("openScene", "") != "" and not orders_paper.visible:
 		var id: String = G.ui.openScene
 		G.ui.openScene = ""
 		command_panel.visible = false
 		journal_panel.open_scene(id)
-	elif G.ui.get("briefing", false):
-		G.ui.briefing = false
-		show_journal(true, "orders")
+	elif G.ui.get("briefing", false) and not orders_paper.visible:
+		journal_panel.visible = false
+		command_panel.visible = false
+		orders_paper.open()
 
 
-## Opens the field-gun orders (clicking the guns, or G).
+## Opens the field guns in the orders panel (clicking the guns).
 func show_guns(open := true) -> void:
-	guns_panel.visible = open
 	if open:
-		_refresh_guns()
+		orders.open_object("cannon")
+	elif orders.object == "cannon":
+		orders.close_panel()
 
 
-func _refresh_guns() -> void:
-	var G := Game.G
-	var s: Dictionary = G.sides[0]
-	var state := "Gun ready" if s.gunReload <= 0 else "Reloading · %ds" % ceili(s.gunReload)
-	guns_detail.text = "%d/%d shells · %s · shell wagon in %ds\n%s. Shells scatter around the aim point; range, rain, fog and darkness widen it." % [
-		s.shells, s.shellCapacity, state, ceili(Game.artillery.SHELL_INTERVAL - G.shellSupply),
-		"The wind blows toward the enemy" if G.wind == 1 else "The wind blows back toward our line"]
-	var blocker: String = Game.artillery.gun_blocker()
-	for b in gun_buttons:
-		b.disabled = blocker != ""
+## Opens the officers' tent ("hq") or the hospital in the orders panel.
+func show_object(kind: String) -> void:
+	orders.open_object(kind)
 
 
 ## Marks which shell is being aimed.
 func set_aiming(kind: String) -> void:
-	for b in gun_buttons:
-		b.set_pressed_no_signal(b.get_meta("kind") == kind)
+	_aiming = kind
+	orders.aiming = kind
+	orders._key = ""
 
 
-func _game_over(text: String, won: bool) -> void:
+func _game_over(_text: String, _won: bool) -> void:
 	journal_panel.visible = false
 	command_panel.visible = false
-	guns_panel.visible = false
+	orders_paper.visible = false
+	speed_menu.visible = false
+	orders.visible = false
 	closing_report.open(tutorial.active)
 	if tutorial.active:
 		tutorial.active = false
 		tutorial.visible = false
 
 
-func _refresh_selection() -> void:
-	var men := Game.selected_men()
-	selection_panel.visible = not men.is_empty()
-	if men.is_empty():
-		return
-	var trenches := {}
-	for s in men:
-		trenches[s.t] = true
-	var place: String = Game.tn(men[0].t).capitalize() if trenches.size() == 1 else "Several lines"
-	selection_title.text = place.to_upper()
-	var remark := remarks.text()
-	remark_label.text = remark
-	remark_label.visible = remark != ""
-	if men.size() == 1:
-		var s: Dictionary = men[0]
-		selection_detail.text = "%s %s · %s · %d/10 rounds · %d%% morale · %d%% fatigue%s" % [
-			Config.RANK[s.xp], s.name, Config.XPN[s.xp], s.rounds, roundi(Game.soldier_morale(s)),
-			roundi(s.fat), _role_note(s)]
-	else:
-		var rounds := 0
-		var morale := 0.0
-		var fatigue := 0.0
-		for s in men:
-			rounds += s.rounds
-			morale += Game.soldier_morale(s)
-			fatigue += s.fat
-		selection_detail.text = "%d selected · %d rounds · %d%% morale · %d%% fatigue" % [
-			men.size(), rounds, roundi(morale / men.size()), roundi(fatigue / men.size())]
-	var destinations := Game.move_destinations()
-	var front_line := men.any(func(s): return s.role == "line" and s.t == Game.G.F)
-	var blocker := Game.combat.attack_blocker() if front_line else ""
-	var duties := _duty_orders(men)
-	var key := "%s|%s|%s|%s" % [destinations, front_line, blocker, duties.map(func(d): return d[0] + d[2])]
-	if move_buttons.get_meta("key", "") == key:
-		return
-	move_buttons.set_meta("key", key)
-	for child in move_buttons.get_children():
-		child.queue_free()
-	for t in destinations:
-		var b := Button.new()
-		b.text = ("← " if t < men[0].t else "→ ") + Game.tn(t).capitalize()
-		b.pressed.connect(func(): Game.order_move(t))
-		move_buttons.add_child(b)
-	if front_line and Game.G.F < 5:
-		var attack := Button.new()
-		attack.text = "Over the top → " + Game.tn(Game.G.F + 1).capitalize()
-		attack.disabled = blocker != ""
-		attack.tooltip_text = blocker if blocker != "" else "Blow the whistle: the selected riflemen assault the enemy line."
-		attack.pressed.connect(Game.combat.order_attack)
-		move_buttons.add_child(attack)
-	for d in duties:
-		var b := Button.new()
-		b.text = d[0]
-		b.disabled = d[2] != ""
-		b.tooltip_text = d[2] if d[2] != "" else d[3]
-		b.pressed.connect(d[1])
-		move_buttons.add_child(b)
-	if destinations.is_empty() and not front_line and duties.is_empty():
-		move_buttons.add_child(UiTheme.muted("Select riflemen in one line to give move orders."))
-
-
-## Ports mwUpdateRaidHud(): task, enemy alert and what the party is doing.
+## The night raid's bar (the original's .raid-hud): objective, phase, alert and flares.
 func _refresh_raid() -> void:
 	var r = Game.G.raid
 	raid_panel.visible = r != null
 	if r == null:
 		return
 	var total: float = Raids.TASK_TIME[r.obj]
-	var task := "Task complete" if r.done else ("%ds of work remaining" % ceili(maxf(0.0, total - r.work)) if r.phase == "work" \
-		else ("Approaching objective" if r.phase == "out" else "Withdrawing"))
-	var noise := " · noise risk %d%% per cut" % roundi(Game.raids.noise_risk() * 100) if r.obj == "wire" and r.phase == "work" else ""
-	raid_label.text = "NIGHT RAID · %s · %s%s\nEnemy alert %d%% %s · Task %d%%%s%s" % [
-		Raids.RAIDS[r.obj], "Spotted · running home" if r.spotted else task,
-		" · FLAT ON THE GROUND · task paused" if r.frozen else "",
-		roundi(r.alert), _bar(r.alert / 100.0), floori(minf(1.0, r.work / total) * 100), noise,
-		" · FLARE LIGHT" if Game.G.flare != null and Game.G.flare.get("lit", false) else ""]
-	raid_label.add_theme_color_override("font_color", UiTheme.ACCENT if r.alert >= 60 or r.spotted else UiTheme.TEXT)
+	var phase := "spotted · running home" if r.spotted else ("approaching enemy wire" if r.phase == "out" \
+		else ("working · %ds remaining" % ceili(maxf(0.0, total - r.work)) if r.phase == "work" else "returning to own trench"))
+	var flare := ""
+	if Game.G.flare != null:
+		flare = " [b]%s[/b]" % ("FLARE UP" if Game.G.flare.get("lit", false) else "FLARE RISING")
+	raid_label.text = "[b]NIGHT RAID[/b] · %s · %s%s%s · enemy alert %d%% %s%s" % [Raids.RAIDS[r.obj], phase,
+		" · TASK COMPLETE" if r.done else "", " · [b]gone to ground[/b]" if r.frozen else "", roundi(r.alert), _bar(r.alert / 100.0), flare]
+	raid_down.text = ("Move on" if r.frozen else "Go to ground") + " · " + UserSettings.key_label("raidGround")
 	raid_down.disabled = r.fast
 	raid_abort.disabled = r.phase == "back"
+	raid_panel.position = Vector2((size.x - raid_panel.size.x) / 2.0, 58)
 
 
 static func _bar(f: float) -> String:
 	var n := clampi(roundi(f * 12), 0, 12)
 	return "▮".repeat(n) + "▯".repeat(12 - n)
-
-
-func _route_sound(i: int) -> bool:
-	var routes: Dictionary = Game.G.links[i].routes
-	return routes.top.hp >= 100 and routes.bottom.hp >= 100
-
-
-## Work, rest and stretcher orders for the selection: [label, action, blocker, tooltip].
-func _duty_orders(men: Array) -> Array:
-	var G := Game.G
-	var D := Game.duties
-	var R := Game.raids
-	var out: Array = []
-	if men.size() == 1 and men[0].side == 0:
-		var s: Dictionary = men[0]
-		if G.reconPlan != null and G.reconPlan.soldierId == s.id:
-			out.append(["Cancel recon", func(): R.cancel_recon(), "", "He stays with the company tonight."])
-		elif s.role == "line" or Duties.rest_role(s):
-			out.append(["Send on recon", func(): R.plan_recon(s), R.recon_blocker(s),
-				"A one-man night patrol: leaves after dark with 2 rations, due back at first light (06:00). 10% full report · 30% one part missing · 40% two missing · 20% lost."])
-	if men.any(func(s): return s.role == "work" or Duties.rest_role(s)):
-		out.append(["Back to duty", D.order_back_to_line, "", "Working parties walk back; sleepers wake and return."])
-	var line: Array = men.filter(func(s): return s.role == "line" and not s.wounded)
-	if line.is_empty() or line.any(func(s): return s.t != line[0].t):
-		return out
-	var t: int = line[0].t
-	var T: Dictionary = G.trenches[t]
-	out.append(["Rebuild parapet (%d%%)" % roundi(T.cond), func(): D.order_selection_work("parapet"),
-		"The parapet is sound" if T.cond >= 100 else "", "The party digs until the parapet is whole, out of the firing line."])
-	if t > 0:
-		out.append(["Dig route ←", func(): D.order_selection_work("linkRear"),
-			"The route to the rear is sound" if _route_sound(t - 1) else "", "Repair the weaker communication trench toward the rear."])
-	if t < G.F:
-		out.append(["Dig route →", func(): D.order_selection_work("linkFwd"),
-			"The route forward is sound" if _route_sound(t) else "", "Repair the weaker communication trench toward the front."])
-	out.append(["Rest", D.order_rest, "" if D.rest_danger(line[0]) == "" else "Too dangerous to rest: " + D.rest_danger(line[0]),
-		"Stand the men down to sleep — in the dugout if the trench has one."])
-	if t == G.F and G.F < 5 and Game.is_night():
-		var why := R.raid_blocker(men)
-		for obj in Raids.RAID_ORDER:
-			out.append(["Raid: " + Raids.RAIDS[obj], func(): R.start_raid(obj, Game.selected_men()), why,
-				"%d s of work at the objective. Hold Space to lie flat under flares." % roundi(Raids.TASK_TIME[obj])])
-	if t == G.F and G.F < 5:
-		var down: bool = G.men.any(func(s): return s.alive and s.side == 0 and s.role == "down" and s.get("rescuedBy") == null)
-		out.append(["Stretcher party", D.order_stretcher, "" if down else "Nobody is lying out in no man's land",
-			"Climb out and bring in the wounded. Dangerous in daylight."])
-	return out
-
-
-func _role_note(s: Dictionary) -> String:
-	if s.wounded:
-		return " · wounded"
-	match s.role:
-		"move":
-			return " · on the move"
-		"mg":
-			return " · machine gun crew"
-		"assault":
-			return " · in the assault"
-		"retreat":
-			return " · falling back"
-		"work":
-			return " · on a working party"
-		"sleep", "waking", "restTravel":
-			return " · " + Game.duties.rest_description(s).to_lower()
-		"rotation":
-			return " · on relief"
-		"medic":
-			return " · stretcher bearer"
-		"rescue":
-			return " · out with a stretcher"
-		"raid":
-			return " · on a night raid"
-		"tourRest":
-			return " · on a short detail off duty"
-	if Game.G.reconPlan != null and Game.G.reconPlan.soldierId == s.id:
-		return " · detailed for tonight's recon patrol"
-	return ""

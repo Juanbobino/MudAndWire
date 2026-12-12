@@ -1,0 +1,490 @@
+class_name OrdersPanel
+extends PanelContainer
+## The original's single orders panel at the foot of the battlefield
+## (selectionOrdersMarkup and battlefieldObjectPanelMarkup in
+## selection-orders.js). It shows the selected troops with Move, Assault,
+## Rotate and More, or a clicked battlefield object: the field guns, the
+## officers' tent or the hospital.
+
+signal journal_requested(page: String)
+signal command_requested(page: String)
+signal aim_requested(kind: String)
+
+## The clicked object: "", "cannon", "hq" or "hospital" (G.ui.radial.type).
+var object := ""
+## The open section (G.ui.ordersTab): "move", "assault", "raid", "more", ...
+var tab := ""
+## The shell being aimed, to mark its button.
+var aiming := ""
+var remarks: CompanyRemarks
+
+var _title: Label
+var _detail: Label
+var _state: Label
+var _note: PanelContainer
+var _note_who: Label
+var _note_line: Label
+var _nav: HBoxContainer
+var _body: VBoxContainer
+var _key := ""
+
+
+func _init(company_remarks: CompanyRemarks) -> void:
+	remarks = company_remarks
+	custom_minimum_size = Vector2(620, 0)
+	visible = false
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 10)
+	add_child(box)
+	var head := HBoxContainer.new()
+	box.add_child(head)
+	var titles := VBoxContainer.new()
+	titles.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	titles.add_theme_constant_override("separation", 2)
+	head.add_child(titles)
+	_title = UiTheme.text_label("", 15, UiTheme.ORDERS_TEXT, UiTheme.heading_font(), false)
+	titles.add_child(_title)
+	_detail = UiTheme.text_label("", 11, UiTheme.ORDERS_DETAIL)
+	titles.add_child(_detail)
+	var close := UiTheme.make_button("Esc", "close", close_panel)
+	close.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	close.tooltip_text = "Clear selection and close orders"
+	head.add_child(close)
+	_state = UiTheme.text_label("", 12, UiTheme.ACCENT)
+	box.add_child(_state)
+	# The mood note (company-mood-note): who spoke, and the line in quotes.
+	_note = PanelContainer.new()
+	var note_box := UiTheme.box(UiTheme.NOTE, UiTheme.NOTE_RULE, 0, 13, 9, 0)
+	note_box.border_width_left = 2
+	_note.add_theme_stylebox_override("panel", note_box)
+	box.add_child(_note)
+	var note_lines := VBoxContainer.new()
+	note_lines.add_theme_constant_override("separation", 3)
+	_note.add_child(note_lines)
+	_note_who = UiTheme.text_label("", 10, Color("#cfbf99"), UiTheme.label_font())
+	note_lines.add_child(_note_who)
+	_note_line = UiTheme.text_label("", 16, Color("#eee3c9"), UiTheme.heading_font())
+	note_lines.add_child(_note_line)
+	_nav = HBoxContainer.new()
+	_nav.add_theme_constant_override("separation", 8)
+	box.add_child(_nav)
+	_body = VBoxContainer.new()
+	_body.add_theme_constant_override("separation", 8)
+	box.add_child(_body)
+
+
+## Opens the panel for a battlefield object; the selection is cleared.
+func open_object(kind: String) -> void:
+	if not Game.G.selection.is_empty():
+		Game.set_selection([])
+	object = kind
+	tab = ""
+	_key = ""
+	refresh()
+
+
+## The selection changed: soldiers replace any object, and sections close.
+func selection_changed() -> void:
+	if not Game.G.selection.is_empty():
+		object = ""
+	tab = ""
+	_key = ""
+
+
+func close_panel() -> void:
+	if aiming != "":
+		aim_requested.emit("")
+	object = ""
+	tab = ""
+	if not Game.G.selection.is_empty():
+		Game.set_selection([])
+	visible = false
+
+
+func is_open() -> bool:
+	return visible
+
+
+func _toggle(section: String) -> void:
+	tab = "" if tab == section else section
+	_key = ""
+	refresh()
+
+
+func refresh() -> void:
+	var G := Game.G
+	if G.is_empty() or G.result != "":
+		visible = false
+		return
+	var men := Game.selected_men()
+	visible = object != "" or not men.is_empty()
+	if not visible:
+		return
+	if object != "":
+		_refresh_object()
+	else:
+		_refresh_selection(men)
+
+
+# ---------- selected troops (selectionOrdersMarkup) ----------
+
+func _trench_of(men: Array) -> int:
+	if men.is_empty():
+		return -1
+	var t: int = men[0].t
+	return t if men.all(func(s): return s.t == t) else -1
+
+
+static func section_nco(t: int) -> Variant:
+	if t < 0 or t > Game.G.F:
+		return null
+	var ncos: Array = Game.in_t(t, 0).filter(func(s): return not s.wounded and s.xp >= 1)
+	ncos.sort_custom(func(a, b): return a.xp > b.xp)
+	return ncos[0] if not ncos.is_empty() else null
+
+
+func _refresh_selection(men: Array) -> void:
+	var G := Game.G
+	var count := men.size()
+	var rounds := 0
+	var morale := 0.0
+	var fatigue := 0.0
+	for s in men:
+		rounds += s.rounds
+		morale += Game.soldier_morale(s)
+		fatigue += s.fat
+	var t := _trench_of(men)
+	_title.text = Game.tn(t).capitalize() if t >= 0 else "Selected soldiers"
+	var led := ""
+	if t >= 0 and t <= G.F:
+		var nco = section_nco(t)
+		led = " · Led by %s" % Game.combat.label(nco) if nco != null else " · No NCO here"
+	_detail.text = "%d selected · Ammo %d/%d · Morale %d%% · Fatigue %d%%%s" % [
+		count, rounds, count * 10, roundi(morale / maxi(1, count)), roundi(fatigue / maxi(1, count)), led]
+	var front: bool = t == G.F
+	var status := "Front-line rotation underway." if G.get("rotation") != null and front else _attack_state()
+	_state.text = status
+	_state.visible = status != ""
+	_show_note()
+
+	var line: Array = men.filter(func(s): return s.role == "line" and not s.wounded)
+	var one_line := not line.is_empty() and line.all(func(s): return s.t == line[0].t)
+	var move_ready: bool = G.running and one_line
+	var rotate_ready: bool = G.running and t >= 0 and t <= G.F and G.get("rotation") == null
+	var night := Game.is_night()
+	var key := str(["sel", tab, t, front, night, move_ready, rotate_ready, G.running, Game.artillery.flare_blocker(),
+		Game.combat.attack_blocker() if front else "", _more_key(men, t), Game.move_destinations()])
+	if key == _key:
+		return
+	_key = key
+	_clear()
+	if front and night:
+		var flare_why: String = Game.artillery.flare_blocker()
+		var flare := _nav_button("Very light", Game.artillery.order_very_light, flare_why != "")
+		flare.tooltip_text = flare_why if flare_why != "" else "1 work munition · 45s reload · %s" % UserSettings.key_label("flare")
+	_nav_button("Move", func(): _toggle("move"), not move_ready, tab == "move")
+	_nav_button("Assault", func(): _toggle("assault"), false, tab == "assault")
+	var rotate := _nav_button("Rotate", func(): command_requested.emit("company"), not rotate_ready)
+	rotate.tooltip_text = "Review an exchange with an adjacent friendly line"
+	_nav_button("More", func(): _toggle("more"), false, tab == "more" or tab == "raid")
+	match tab:
+		"move":
+			_move_section(men, t, move_ready)
+		"assault":
+			_assault_section(men, t)
+		"raid":
+			_raid_section(men)
+		"more":
+			_more_section(men, t)
+
+
+func _attack_state() -> String:
+	var G := Game.G
+	var ours = G.assault[0]
+	var theirs = G.assault[1]
+	if theirs != null:
+		return "The enemy is in the trench." if theirs.engaged else "Enemy assault incoming."
+	if G.attackPending:
+		return "The assault party is forming at the parapet."
+	if ours != null:
+		if ours.engaged:
+			return "Fighting in the %s." % Game.tn(ours.to)
+		return "The assault is falling back." if ours.returning else "Assault %d%% across no man's land." % roundi(ours.pos * 100)
+	if G.raid != null:
+		return "A raid is underway."
+	return ""
+
+
+func _move_section(men: Array, t: int, ready: bool) -> void:
+	var G := Game.G
+	if t < 0:
+		_para("Select riflemen in one trench first.")
+		return
+	var destinations: Array = [t - 1, t + 1].filter(func(d): return d >= 0 and d <= G.F)
+	if destinations.is_empty():
+		_para("No adjacent friendly trench is available.")
+		return
+	_para("Click an adjacent trench with the right mouse button, or choose a destination below.")
+	var row := _row()
+	for to in destinations:
+		var state := Game.link_state(mini(t, to))
+		var room: int = Config.CAP - Game.command.deployment_occupancy(to)
+		var why := "Route cut" if state == "cut" else ("Full" if room <= 0 else ("Damaged route" if state == "damaged" else "Route open"))
+		_button("%s · %s · %d places" % [Game.tn(to).capitalize(), why, maxi(0, room)], func(): Game.order_move(to), not ready or state == "cut", row)
+
+
+func _assault_section(men: Array, t: int) -> void:
+	var G := Game.G
+	var blocker: String = Game.combat.attack_blocker() if t == G.F else "Select riflemen in the front line."
+	if blocker != "":
+		_para(blocker)
+		return
+	var fit: Array = men.filter(func(s): return s.role == "line" and not s.wounded and Game.soldier_morale(s) > 20)
+	_para("%d riflemen against the %s." % [fit.size(), Game.tn(G.F + 1)], true)
+	_para("Men use their carried rounds. The party assembles at the parapet before crossing.", false, true)
+	var order := func():
+		if Game.combat.order_attack():
+			tab = ""
+			_key = ""
+	_button("Order assault", order, false, _row())
+
+
+func _raid_section(men: Array) -> void:
+	_para("Choose a night-raid objective.")
+	var why: String = Game.raids.raid_blocker(men)
+	var row := _row()
+	for obj in Raids.RAID_ORDER:
+		var b := _button(Raids.RAIDS[obj], func(): Game.raids.start_raid(obj, Game.selected_men()), why != "", row)
+		b.tooltip_text = why if why != "" else "%d s of work at the objective. Hold Space to lie flat under flares." % roundi(Raids.TASK_TIME[obj])
+
+
+func _more_key(men: Array, t: int) -> String:
+	var G := Game.G
+	var parts: Array = [Game.combat.can_recall(), men.size()]
+	if t >= 0 and t <= G.F:
+		parts.append(roundi(G.trenches[t].cond))
+	for s in men:
+		parts.append(s.role)
+	if G.reconPlan != null:
+		parts.append(G.reconPlan.soldierId)
+	return str(parts)
+
+
+func _route_sound(i: int) -> bool:
+	var routes: Dictionary = Game.G.links[i].routes
+	return routes.top.hp >= 100 and routes.bottom.hp >= 100
+
+
+func _route_hp(i: int) -> int:
+	var routes: Dictionary = Game.G.links[i].routes
+	return roundi(minf(routes.top.hp, routes.bottom.hp))
+
+
+func _more_section(men: Array, t: int) -> void:
+	var G := Game.G
+	var D := Game.duties
+	var R := Game.raids
+	var row := _row()
+	var line: Array = men.filter(func(s): return s.role == "line" and not s.wounded)
+	var one_line := not line.is_empty() and line.all(func(s): return s.t == line[0].t)
+	var front: bool = t == G.F
+	if men.any(func(s): return s.role == "work" or s.role == "mg" or Duties.rest_role(s)):
+		_button("Return to firing line", D.order_back_to_line, not G.running, row)
+	if one_line:
+		var T: Dictionary = G.trenches[t]
+		if T.cond < 100:
+			_button("Rebuild parapet · %d%% condition" % roundi(T.cond), func(): D.order_selection_work("parapet"), not G.running, row)
+		if t > 0 and not _route_sound(t - 1):
+			_button("Repair rear connection · %d%% condition" % _route_hp(t - 1), func(): D.order_selection_work("linkRear"), not G.running, row)
+		if t < G.F and not _route_sound(t):
+			_button("Repair forward connection · %d%% condition" % _route_hp(t), func(): D.order_selection_work("linkFwd"), not G.running, row)
+		var why_rest: String = D.rest_danger(line[0])
+		var rest := _button("Rest", D.order_rest, why_rest != "", row)
+		rest.tooltip_text = "Too dangerous to rest: " + why_rest if why_rest != "" else "Stand the men down to sleep, in the dugout if the trench has one."
+		if front:
+			var waiting: int = G.men.filter(func(s): return s.alive and s.side == 0 and s.role == "down" and s.get("rescuedBy") == null).size()
+			if waiting:
+				_button("Stretcher party · %d waiting" % waiting, D.order_stretcher, not G.running, row)
+	if Game.combat.can_recall():
+		_button("Recall assault", Game.combat.order_recall, not G.running, row)
+	if front and Game.is_night() and G.F < 5:
+		_button("Night raid", func(): _toggle("raid"), not G.running or R.raid_blocker(men) != "", row)
+	if men.size() == 1:
+		var s: Dictionary = men[0]
+		if G.reconPlan != null and G.reconPlan.soldierId == s.id:
+			_button("Cancel recon", func(): R.cancel_recon(), false, row)
+		elif s.role == "line" or Duties.rest_role(s):
+			var why: String = R.recon_blocker(s)
+			var b := _button("Send on recon", func(): R.plan_recon(s), why != "", row)
+			b.tooltip_text = why if why != "" else "A one-man night patrol: leaves after dark with 2 rations, due back at first light (06:00)."
+	if t >= 0 and t <= G.F:
+		_button("Trench works", func(): command_requested.emit("works"), false, row)
+	_button("Company Journal", func(): journal_requested.emit(""), false, row)
+	if front and not Game.is_night():
+		_para("Night raids become available after dark.", false, true)
+
+
+# ---------- battlefield objects (battlefieldObjectPanelMarkup) ----------
+
+func _refresh_object() -> void:
+	var G := Game.G
+	var side: Dictionary = G.sides[0]
+	_note.visible = false
+	_state.visible = false
+	var key := ""
+	match object:
+		"cannon":
+			_title.text = "Field artillery"
+			_detail.text = "%d/%d shells · %s · Shell wagon %ds" % [side.shells, side.shellCapacity,
+				"Reloading %ds" % ceili(side.gunReload) if side.gunReload > 0 else "Gun ready", ceili(Game.artillery.SHELL_INTERVAL - G.shellSupply)]
+			key = str(["cannon", tab, aiming, Game.artillery.gun_blocker()])
+		"hq":
+			var incoming := Game.command.pending_deliveries()
+			_title.text = "Officers’ tent"
+			_detail.text = "%d expected deliver%s · %s" % [incoming.size(), "y" if incoming.size() == 1 else "ies",
+				"Battalion order awaiting acknowledgement" if G.hqOrder != null else "Company reports and support"]
+			key = str(["hq", tab, G.hqOrder != null, incoming.size(), G.running, G.reconPlan != null])
+		"hospital":
+			var wounded: Array = G.men.filter(func(s): return s.alive and s.side == 0 and s.wounded)
+			var in_care: int = wounded.filter(func(s): return s.role == "hospital").size()
+			var carried: int = G.hospitalRuns.filter(func(r): return r.phase == "in").size()
+			_title.text = "Field hospital"
+			_detail.text = "%d wounded · %d assigned to hospital · %d incoming stretcher parties" % [wounded.size(), in_care, carried]
+			key = str(["hospital", tab, wounded.map(func(s): return [s.id, s.role]), roundi(side.gasMasks)])
+	if key == _key:
+		return
+	_key = key
+	_clear()
+	match object:
+		"cannon":
+			_cannon()
+		"hq":
+			_hq()
+		"hospital":
+			_hospital()
+
+
+func _cannon() -> void:
+	var G := Game.G
+	var side: Dictionary = G.sides[0]
+	var unavailable: bool = Game.artillery.gun_blocker() != ""
+	_nav_button("Shell", func(): aim_requested.emit("he"), unavailable, aiming == "he")
+	_nav_button("Gas", func(): aim_requested.emit("gas"), unavailable, aiming == "gas")
+	_nav_button("Smoke", func(): aim_requested.emit("smoke"), unavailable, aiming == "smoke")
+	_nav_button("More", func(): _toggle("more"), false, tab == "more")
+	if tab == "more":
+		_para("Each shot uses one artillery shell. Shells arrive automatically, one every %ds, up to %d." % [roundi(Game.artillery.SHELL_INTERVAL), side.shellCapacity])
+		_para("Choose a shell type, then click a target on the battlefield. Gas follows the wind shown by the flags. Smoke screens sight lines. Enemy casualties inside concealed trenches remain uncertain.")
+		_button("Company Journal", func(): journal_requested.emit(""), false, _row())
+	else:
+		_para("Choose a shell type, then click its target. One shell per shot. Check the flags before firing gas.")
+
+
+func _hq() -> void:
+	var G := Game.G
+	_nav_button("Support", func(): command_requested.emit("battalion"))
+	_nav_button("Reports", func(): _toggle("reports"), false, tab == "reports")
+	_nav_button("Recon away" if G.reconPlan != null else "Recon", func(): command_requested.emit("intel"))
+	_nav_button("More", func(): _toggle("more"), false, tab == "more")
+	if tab == "reports":
+		if G.hqOrder != null:
+			_para("Battalion order · " + ("Hold the sector and conserve strength." if G.hqOrder.type == "hold" else "Prepare a night patrol and keep the front alert."), true)
+			_button("Acknowledge battalion order", Game.campaign.acknowledge_order, not G.running, _row())
+		else:
+			_para("No battalion order is awaiting acknowledgement.")
+		for entry in G.feed:
+			if String(entry.text).contains("Morning report:"):
+				_para(entry.text)
+				break
+		var incoming := Game.command.pending_deliveries()
+		if incoming.is_empty():
+			_para("No support delivery is currently expected.")
+		for e in incoming:
+			var item: String = Game.command.supply_contents(e) if e.type == "ammunition" else "%d soldiers" % e.count
+			_para("• %s · expected %s%s" % [item, Command.date_text(e.day), " · " + String(e.reason) if e.get("reason", "") != "" else ""])
+		_hq_links()
+	elif tab == "more":
+		var row := _row()
+		_button("Troop deployment", func(): command_requested.emit("company"), false, row)
+		_button("Company Journal", func(): journal_requested.emit(""), false, row)
+		_hq_links(row)
+	else:
+		_para("A new battalion order is waiting in Reports." if G.hqOrder != null else "Open Reports for morning updates and expected deliveries. Support submits requests to battalion.")
+
+
+func _hq_links(row: Container = null) -> void:
+	if row == null:
+		row = _row()
+	_button("Company calendar", func(): command_requested.emit("stores"), false, row)
+	if Game.G.tour != null:
+		_button("Campaign dispatches", func(): journal_requested.emit("dispatches"), false, row)
+
+
+func _hospital() -> void:
+	var G := Game.G
+	var side: Dictionary = G.sides[0]
+	_nav_button("Recovery", func(): _toggle(""), false, tab == "")
+	_nav_button("Gas masks", func(): _toggle("masks"), false, tab == "masks")
+	_nav_button("Journal", func(): journal_requested.emit(""))
+	if tab == "masks":
+		_para("Gas masks are %d%% serviceable." % roundi(side.gasMasks))
+		_para("Replacement filters can arrive with an officers’ supply request.")
+		return
+	var wounded: Array = G.men.filter(func(s): return s.alive and s.side == 0 and s.wounded)
+	if wounded.is_empty():
+		_para("No wounded men are awaiting treatment.")
+	for s in wounded:
+		var note := "Awaiting a stretcher party on the battlefield" if s.role == "down" else ("Awaiting admission" if s.role == "hospital" else "Awaiting evacuation")
+		if s.get("evacWaiting", "") != "":
+			note = s.evacWaiting
+		if s.get("recoverAt") != null and s.role == "hospital":
+			note = "Recovering · %ds remaining at current recovery rate" % ceili(maxf(0.0, s.recoverAt - G.adminSeconds))
+		var r := UiTheme.rich("[b]%s[/b] · %s" % [Game.combat.label(s), note], 12, UiTheme.ORDERS_TEXT)
+		_body.add_child(r)
+	_para("Select front-line riflemen and open More to send a stretcher party for men lying out.", false, true)
+
+
+# ---------- helpers ----------
+
+func _show_note() -> void:
+	var text := remarks.text() if remarks != null else ""
+	_note.visible = text != ""
+	if text != "":
+		var parts := text.split("\n", true, 1)
+		_note_who.text = parts[0]
+		_note_line.text = parts[1] if parts.size() > 1 else ""
+
+
+func _clear() -> void:
+	for child in _nav.get_children() + _body.get_children():
+		child.queue_free()
+		child.get_parent().remove_child(child)
+	_body.visible = tab != "" or object != ""
+
+
+func _nav_button(text: String, action: Callable, disabled := false, active := false) -> Button:
+	var b := UiTheme.make_button(text, "order_on" if active else "order", action)
+	b.disabled = disabled
+	b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	_nav.add_child(b)
+	return b
+
+
+func _row() -> HFlowContainer:
+	var row := HFlowContainer.new()
+	row.add_theme_constant_override("h_separation", 8)
+	row.add_theme_constant_override("v_separation", 8)
+	_body.add_child(row)
+	return row
+
+
+func _button(text: String, action: Callable, disabled: bool, row: Container) -> Button:
+	var b := UiTheme.make_button(text, "order", action)
+	b.disabled = disabled
+	row.add_child(b)
+	return b
+
+
+func _para(text: String, strong := false, note := false) -> void:
+	var label := UiTheme.text_label(text, 11 if note else 12, UiTheme.ORDERS_DETAIL if note else UiTheme.ORDERS_TEXT, UiTheme.bold() if strong else null)
+	_body.add_child(label)

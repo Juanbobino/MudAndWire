@@ -431,8 +431,8 @@ func hq_step(dt: float) -> void:
 func receive_order(type: String) -> void:
 	G.hqPending = false
 	G.hqOrder = {"type": type, "deadline": G.seconds + 240.0}
-	Game.msg("Battalion order received: hold the sector and conserve your strength. Acknowledge it in the journal (J)." if type == "hold" \
-		else "Battalion order received: prepare a patrol and keep the front alert. Acknowledge it in the journal (J).")
+	Game.msg("Battalion order received: hold the sector and conserve your strength. Acknowledge it at the officers' tent." if type == "hold" \
+		else "Battalion order received: prepare a patrol and keep the front alert. Acknowledge it at the officers' tent.")
 	Game.toast("Battalion order · acknowledge in the journal")
 
 
