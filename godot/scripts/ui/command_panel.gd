@@ -1,71 +1,211 @@
 class_name CommandPanel
-extends PanelContainer
-## The officers' tent: stores and deliveries, trench works, the company's
-## posture, rotations and wounded, and support talks with battalion.
-## Replaces the original's officers' tent pages (orders.js, deployment.js,
-## rotations-and-surplus.js, support-negotiations.js, supplies-and-calendar.js)
-## and the company journal's intelligence, raid and patrol records
-## (captain-intelligence.js, friendly-raids.js, night-watch.js, planned-recon.js).
+extends Control
+## Company Command (commandMenuMarkup in company-journal.js): a full-screen
+## window with the command pages listed down the left (trench works R,
+## deployment D, calendar C, reconnaissance) and the open page on the right.
+## Battalion support talks open on the same window from the officers' tent.
 ##
 ## Buttons are rebuilt only when what they offer changes; figures that tick
 ## (rations, timers, progress) are refreshed in place, so clicks are never lost.
 
-const TABS: Array[String] = ["stores", "works", "company", "intel", "battalion"]
-const TAB_TITLES := {"stores": "Stores", "works": "Works", "company": "Company", "intel": "Intelligence", "battalion": "Battalion"}
+## The sidebar's pages, in the original's order (COMMAND_PAGES).
+const TABS: Array[String] = ["works", "company", "stores", "intel"]
+## label, note, key, kicker, title
+const PAGES := {
+	"works": ["Trench works", "Repairs and upgrades", "R", "FIELD ENGINEERS · COMPANY WORK ORDER", "TRENCH WORKS"],
+	"company": ["Deployment", "Company formations", "D", "OFFICERS’ TENT · COMPANY POSTURE", "Troop deployment"],
+	"stores": ["Calendar", "Deliveries and dates", "C", "CAMPAIGN DATE", ""],
+	"intel": ["Reconnaissance", "Patrol orders", "", "PATROL ORDERS", "Reconnaissance"],
+	"battalion": ["Battalion support", "Requests to battalion", "", "OFFICERS’ TENT · BATTALION", "Battalion support"],
+}
+const BG := Color(36 / 255.0, 35 / 255.0, 27 / 255.0, 0.96)
+const CONTENT := Color("#24271e")
+const CONTENT_BORDER := Color("#7a7151")
+const TEXT := Color("#ede5cf")
+const SOFT := Color("#ddd5bf")
+const DIM := Color("#bcb6a2")
+const GOLDEN := Color("#cbb979")
+const TITLE := Color("#f0e7d1")
+const SECTION := Color("#292b22")
+const SECTION_BORDER := Color("#5e5a42")
 
-## Subclasses (the journal) set their own pages and title in _init().
-var tabs: Array[String] = TABS
-var tab_titles: Dictionary = TAB_TITLES
-var panel_title := "Officers' tent"
-var tab := "stores"
+var tab := "works"
 var work_trench := 0
 var _body: VBoxContainer
-var _tab_buttons := {}
+var _scroll: ScrollContainer
+var _nav := {}
+var _clock_label: Label
 var _live: Array = []
 var _key := ""
 var _clock := 0.0
 
 
 func _ready() -> void:
-	custom_minimum_size = Vector2(430, 0)
+	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	mouse_filter = Control.MOUSE_FILTER_STOP
+	var bg := ColorRect.new()
+	bg.color = BG
+	add_child(bg)
+	bg.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	var margin := MarginContainer.new()
+	add_child(margin)
+	margin.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	for side in ["left", "right"]:
+		margin.add_theme_constant_override("margin_" + side, 20)
+	margin.add_theme_constant_override("margin_top", 38)
+	margin.add_theme_constant_override("margin_bottom", 38)
 	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 8)
-	add_child(box)
+	box.add_theme_constant_override("separation", 0)
+	margin.add_child(box)
+
 	var head := HBoxContainer.new()
 	box.add_child(head)
-	var title := UiTheme.heading(panel_title)
-	title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	head.add_child(title)
+	var titles := VBoxContainer.new()
+	titles.add_theme_constant_override("separation", 2)
+	titles.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(titles)
+	_clock_label = _spaced("", 11, Color("#d3bd86"), UiTheme.bold(), 1.5)
+	titles.add_child(_clock_label)
+	titles.add_child(UiTheme.text_label("Company Command", 40, Color("#f4e8c5"), UiTheme.heading_font()))
 	var close := Button.new()
-	close.text = "×"
-	close.flat = true
+	close.custom_minimum_size = Vector2(159, 36)
+	close.size_flags_vertical = Control.SIZE_SHRINK_END
+	UiTheme._states(close, UiTheme.box(Color("#393d2b"), Color("#777650"), 3, 10, 8), UiTheme.box(Color("#46492f"), Color("#8e895f"), 3, 10, 8), TEXT, 12, UiTheme.body())
 	close.pressed.connect(func(): visible = false)
 	head.add_child(close)
-	var tab_row := HBoxContainer.new()
-	tab_row.add_theme_constant_override("separation", 4)
-	box.add_child(tab_row)
-	for key in tabs:
-		var b := Button.new()
-		b.text = tab_titles[key]
-		b.toggle_mode = true
-		b.pressed.connect(func(): open(key))
-		tab_row.add_child(b)
-		_tab_buttons[key] = b
-	var scroll := ScrollContainer.new()
-	scroll.custom_minimum_size = Vector2(0, 430)
-	scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
-	box.add_child(scroll)
+	var inside := HBoxContainer.new()
+	inside.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	inside.anchor_right = 1
+	inside.anchor_bottom = 1
+	inside.offset_left = 10
+	inside.offset_right = -8
+	inside.add_theme_constant_override("separation", 8)
+	close.add_child(inside)
+	var words := UiTheme.text_label("Return to battlefield", 12, TEXT)
+	words.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	words.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	words.autowrap_mode = TextServer.AUTOWRAP_OFF
+	inside.add_child(words)
+	inside.add_child(_kbd("Esc"))
+	var line := ColorRect.new()
+	line.color = Color("#847959")
+	line.custom_minimum_size = Vector2(0, 1)
+	var gap := Control.new()
+	gap.custom_minimum_size = Vector2(0, 14)
+	box.add_child(gap)
+	box.add_child(line)
+	var gap2 := Control.new()
+	gap2.custom_minimum_size = Vector2(0, 18)
+	box.add_child(gap2)
+
+	var layout := HBoxContainer.new()
+	layout.size_flags_vertical = Control.SIZE_EXPAND_FILL
+	layout.add_theme_constant_override("separation", 18)
+	box.add_child(layout)
+	var nav := GridContainer.new()
+	nav.columns = 2
+	nav.custom_minimum_size = Vector2(345, 0)
+	nav.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+	nav.add_theme_constant_override("h_separation", 9)
+	nav.add_theme_constant_override("v_separation", 9)
+	layout.add_child(nav)
+	for key in TABS:
+		nav.add_child(_nav_button(key))
+	var content := PanelContainer.new()
+	content.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	content.add_theme_stylebox_override("panel", UiTheme.box(CONTENT, CONTENT_BORDER, 3, 0, 0))
+	layout.add_child(content)
+	_scroll = ScrollContainer.new()
+	_scroll.horizontal_scroll_mode = ScrollContainer.SCROLL_MODE_DISABLED
+	content.add_child(_scroll)
+	var pad := MarginContainer.new()
+	pad.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	for side in ["left", "right", "top", "bottom"]:
+		pad.add_theme_constant_override("margin_" + side, 28)
+	_scroll.add_child(pad)
 	_body = VBoxContainer.new()
 	_body.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	_body.add_theme_constant_override("separation", 6)
-	scroll.add_child(_body)
+	_body.add_theme_constant_override("separation", 8)
+	pad.add_child(_body)
 
 
-## Shows a page of the tent.
+func _spaced(text: String, size: int, colour: Color, f: Font, spacing: float) -> Label:
+	var label := UiTheme.text_label(text, size, colour)
+	label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	var v := FontVariation.new()
+	v.base_font = f
+	v.spacing_glyph = roundi(spacing)
+	label.add_theme_font_override("font", v)
+	return label
+
+
+func _kbd(key: String) -> PanelContainer:
+	var p := PanelContainer.new()
+	p.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	p.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	p.add_theme_stylebox_override("panel", UiTheme.box(Color(0, 0, 0, 0), Color(165 / 255.0, 154 / 255.0, 112 / 255.0, 0.42), 2, 4, 1))
+	var label := UiTheme.text_label(key, 10, Color.WHITE, UiTheme.bold())
+	label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	p.add_child(label)
+	return p
+
+
+func _nav_button(key: String) -> Button:
+	var page: Array = PAGES[key]
+	var b := Button.new()
+	b.custom_minimum_size = Vector2(166, 64)
+	b.pressed.connect(func(): open(key))
+	var inside := VBoxContainer.new()
+	inside.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	inside.anchor_right = 1
+	inside.anchor_bottom = 1
+	inside.offset_left = 11
+	inside.offset_top = 12
+	inside.offset_right = -8
+	inside.add_theme_constant_override("separation", 6)
+	b.add_child(inside)
+	var top := HBoxContainer.new()
+	top.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	inside.add_child(top)
+	var name := UiTheme.text_label(page[0], 13, Color("#f0e5c7"), UiTheme.bold())
+	name.autowrap_mode = TextServer.AUTOWRAP_OFF
+	name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	top.add_child(name)
+	var note := UiTheme.text_label(page[1], 11, Color("#d0c6a8"))
+	note.autowrap_mode = TextServer.AUTOWRAP_OFF
+	var bottom := HBoxContainer.new()
+	bottom.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	note.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	bottom.add_child(note)
+	if page[2] != "":
+		bottom.add_child(_kbd(page[2]))
+	inside.add_child(bottom)
+	_nav[key] = b
+	return b
+
+
+func _style_nav() -> void:
+	for key in _nav:
+		var current: bool = key == tab
+		var normal := UiTheme.box(Color("#51543b") if current else Color("#313326"), Color("#ccb67e") if current else Color("#635d43"), 3, 8, 8)
+		if current:
+			normal.border_width_left = 3
+			normal.border_color = Color("#e1ca92")
+		var hover := normal.duplicate()
+		hover.bg_color = Color("#51543b") if current else Color("#3b3d2d")
+		UiTheme._states(_nav[key], normal, hover, TEXT, 13, UiTheme.bold())
+
+
+## Shows a page of Company Command.
 func open(page: String) -> void:
+	if not PAGES.has(page):
+		page = "works"
+	if page != tab:
+		_scroll.scroll_vertical = 0
 	tab = page
 	visible = true
 	_key = ""
+	_style_nav()
 	_refresh()
 
 
@@ -80,32 +220,54 @@ func _process(delta: float) -> void:
 
 
 func _refresh() -> void:
-	for key in _tab_buttons:
-		_tab_buttons[key].set_pressed_no_signal(key == tab)
-	work_trench = clampi(work_trench, 0, maxi(0, Game.G.F))
+	var G := Game.G
+	var minute := int(G.dayMinute)
+	_clock_label.text = "DAY %d · %02d:%02d · %s" % [G.dayCount, minute / 60, minute % 60, "LINE LIVE" if G.running else "PAUSED"]
+	work_trench = clampi(work_trench, 0, maxi(0, G.F))
 	var key: String = tab + "|" + str(call("_key_" + tab))
 	if key != _key:
 		_key = key
 		for child in _body.get_children():
+			_body.remove_child(child)
 			child.queue_free()
 		_live.clear()
+		_page_heading()
 		call("_build_" + tab)
 	for entry in _live:
 		entry[0].text = entry[1].call()
 
 
+func _page_heading() -> void:
+	var page: Array = PAGES[tab]
+	_body.add_child(_spaced(page[3], 10, GOLDEN, UiTheme.bold(), 2))
+	var title: String = page[4]
+	if tab == "stores":
+		title = "DAY %d · %s" % [Game.G.dayCount, _long_date(Game.G.dayCount)]
+	_body.add_child(UiTheme.text_label(title, 26, TITLE, UiTheme.heading_font()))
+	var line := ColorRect.new()
+	line.color = Color("#555443")
+	line.custom_minimum_size = Vector2(0, 1)
+	_body.add_child(line)
+
+
+static func _long_date(day: int) -> String:
+	var parts := Command.date_text(day).split(" ")
+	var months := {"May": "May", "Jun": "June", "Jul": "July", "Aug": "August"}
+	return "%s, %s %s 1916" % [parts[0], parts[1], months.get(parts[2], parts[2])]
+
+
 # ---------- building blocks ----------
 
 func _heading(text: String) -> void:
-	var label := UiTheme.heading(text, 12)
-	_body.add_child(label)
+	var gap := Control.new()
+	gap.custom_minimum_size = Vector2(0, 4)
+	_body.add_child(gap)
+	_body.add_child(UiTheme.text_label(text, 15, TITLE, UiTheme.bold()))
 
 
 ## A label whose text is recomputed four times a second.
 func _live_label(text: Callable, muted := true) -> Label:
-	var label := UiTheme.muted("", 13) if muted else Label.new()
-	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	label.custom_minimum_size = Vector2(390, 0)
+	var label := _para("", not muted)
 	_body.add_child(label)
 	_live.append([label, text])
 	label.text = text.call()
@@ -126,6 +288,13 @@ func _button(text: String, action: Callable, blocker := "", tooltip := "", paren
 	return b
 
 
+## A choice among several (a trench, a posture): the current one is lit.
+func _choice(text: String, on: bool, action: Callable, tooltip: String, parent: Control) -> Button:
+	var b := _button(text, action, "", tooltip, parent)
+	UiTheme.style(b, "order_on" if on else "order")
+	return b
+
+
 func _row() -> HFlowContainer:
 	var row := HFlowContainer.new()
 	row.add_theme_constant_override("h_separation", 6)
@@ -135,7 +304,153 @@ func _row() -> HFlowContainer:
 
 
 static func _line_name(t: int) -> String:
-	return Game.tn(t).capitalize()
+	return Game.tn(t)
+
+
+# ---------- the calendar: weekly orders and the month ----------
+
+func _section(parent: Control = null) -> VBoxContainer:
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", UiTheme.box(SECTION, SECTION_BORDER, 6, 12, 12))
+	(parent if parent != null else _body).add_child(p)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 8)
+	p.add_child(box)
+	return box
+
+
+## The week's battalion objectives (weeklyOrdersMarkup).
+func _weekly_orders() -> void:
+	var G := Game.G
+	var w = G.week
+	if w == null:
+		return
+	var monday: int = G.dayCount - (Command.weekday(G.dayCount) + 6) % 7
+	var box := _section()
+	var head := HBoxContainer.new()
+	box.add_child(head)
+	var left := VBoxContainer.new()
+	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	head.add_child(left)
+	left.add_child(_spaced("BATTALION ORDERS · WEEK OF", 10, GOLDEN, UiTheme.bold(), 2))
+	left.add_child(UiTheme.text_label(PaperSheet.long_date(monday), 15, TITLE, UiTheme.bold()))
+	var note := UiTheme.text_label("New orders every Monday", 10, Color("#d5c58f"))
+	note.autowrap_mode = TextServer.AUTOWRAP_OFF
+	head.add_child(note)
+	var grid := GridContainer.new()
+	grid.columns = 3
+	grid.add_theme_constant_override("h_separation", 8)
+	grid.add_theme_constant_override("v_separation", 8)
+	box.add_child(grid)
+	for o in w.objectives:
+		var p := PanelContainer.new()
+		p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		p.custom_minimum_size = Vector2(240, 0)
+		p.add_theme_stylebox_override("panel", UiTheme.box(Color("#20221c"), Color("#494b3c"), 5, 9, 9))
+		grid.add_child(p)
+		var card := VBoxContainer.new()
+		card.add_theme_constant_override("separation", 6)
+		p.add_child(card)
+		var top := HBoxContainer.new()
+		card.add_child(top)
+		var name := UiTheme.text_label(o.title, 12, TITLE, UiTheme.heading_font())
+		name.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		top.add_child(name)
+		var state := "REWARDED" if o.status == "complete" else ("MISSED" if o.status == "failed" else "IN PROGRESS")
+		var tag := UiTheme.text_label(state, 9, Color("#e4d69e"), UiTheme.bold())
+		tag.autowrap_mode = TextServer.AUTOWRAP_OFF
+		tag.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
+		top.add_child(tag)
+		card.add_child(UiTheme.text_label(o.detail, 10, DIM))
+		card.add_child(UiTheme.text_label(Game.campaign.objective_progress(o), 10, Color("#e4d69e"), UiTheme.bold()))
+		var line := ColorRect.new()
+		line.color = Color("#3b3d32")
+		line.custom_minimum_size = Vector2(0, 1)
+		card.add_child(line)
+		var reward := HBoxContainer.new()
+		card.add_child(reward)
+		var small := _spaced("REWARD", 8, DIM, UiTheme.body(), 1)
+		small.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		reward.add_child(small)
+		var what := UiTheme.text_label(o.rewardText, 9, Color("#b9d08a"), UiTheme.bold())
+		what.horizontal_alignment = HORIZONTAL_ALIGNMENT_RIGHT
+		what.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		reward.add_child(what)
+
+
+## The month grid (campaign calendar): five weeks from the Monday before day 1.
+func _month() -> void:
+	var G := Game.G
+	var grid := GridContainer.new()
+	grid.columns = 7
+	grid.add_theme_constant_override("h_separation", 4)
+	grid.add_theme_constant_override("v_separation", 4)
+	_body.add_child(grid)
+	for name in ["MON", "TUE", "WED", "THU", "FRI", "SAT", "SUN"]:
+		var label := _spaced(name, 10, Color("#bcb39b"), UiTheme.bold(), 1)
+		label.custom_minimum_size = Vector2(0, 24)
+		label.vertical_alignment = VERTICAL_ALIGNMENT_BOTTOM
+		grid.add_child(label)
+	var forecasts := {}
+	for f in Game.raids.forecasts():
+		forecasts[f.day] = f
+	var first: int = 1 - (Command.weekday(1) + 6) % 7
+	var start: int = maxi(first, G.dayCount - (Command.weekday(G.dayCount) + 6) % 7 - 7)
+	for day in range(start, start + 35):
+		var today: bool = day == G.dayCount
+		var p := PanelContainer.new()
+		p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		p.custom_minimum_size = Vector2(0, 98)
+		var b := UiTheme.box(Color("#51492d") if today else Color("#303329"), Color("#e1c66f") if today else Color("#45483a"), 4, 8, 8)
+		if today:
+			b.set_border_width_all(2)
+		p.add_theme_stylebox_override("panel", b)
+		if day < 1 or day > Campaign.TOUR_DAYS + 1:
+			p.modulate = Color(1, 1, 1, 0.45)
+		grid.add_child(p)
+		var cell := VBoxContainer.new()
+		cell.add_theme_constant_override("separation", 3)
+		p.add_child(cell)
+		var top := HBoxContainer.new()
+		cell.add_child(top)
+		var date := UiTheme.text_label(Command.date_text(day).split(" ")[1], 14, TITLE, UiTheme.bold())
+		date.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		top.add_child(date)
+		if today:
+			top.add_child(_spaced("TODAY", 8, Color("#f2d77d"), UiTheme.bold(), 1))
+		if day >= 1:
+			cell.add_child(_spaced("DAY %d" % day, 9, Color("#b1aa92"), UiTheme.body(), 0))
+		for e in G.calendarEvents:
+			if e.day == day and e.status != "cancelled":
+				cell.add_child(_event_chip(e))
+		if forecasts.has(day):
+			var f: Label = UiTheme.text_label("%s · %s" % [forecasts[day].text, forecasts[day].confidence.to_lower()], 8, Color("#c5c9b1"), UiTheme.italic())
+			cell.add_child(f)
+
+
+func _event_chip(e: Dictionary) -> PanelContainer:
+	var text := ""
+	var colours := [Color("#425044"), Color("#d6e3bd")]
+	match e.type:
+		"arrival", "reinforcements":
+			text = "Expected: %d soldiers" % int(e.get("count", 0))
+		"ammunition":
+			text = "Supply wagon"
+		"relief":
+			text = "Relief of the company"
+		"patrolDue":
+			text = "Patrol report due"
+		"companyOperation":
+			text = ("Friendly" if e.get("kind", "") == "friendly" else "Enemy") + " regional offensive"
+			colours = [Color("#5c4430"), Color("#f0cb8a")]
+		_:
+			text = String(e.type).capitalize()
+	if e.status == "arrived" or e.status == "complete":
+		text += " · done"
+	var p := PanelContainer.new()
+	p.add_theme_stylebox_override("panel", UiTheme.box(colours[0], colours[0], 3, 3, 2))
+	p.add_child(UiTheme.text_label(text, 8, colours[1]))
+	return p
 
 
 # ---------- stores ----------
@@ -146,6 +461,8 @@ func _key_stores() -> String:
 
 func _build_stores() -> void:
 	var C := Game.command
+	_weekly_orders()
+	_month()
 	_heading("Rations")
 	_live_label(func(): return "%.1f rations · %s" % [Game.G.sides[0].rations, C.ration_forecast()], false)
 	_live_label(func():
@@ -176,7 +493,7 @@ func _build_stores() -> void:
 			var what: String = "Supply wagon: " + C.supply_contents(e) if e.type == "ammunition" else "%d replacements" % e.count
 			lines.append("%s · %s%s" % [Command.date_text(e.day), what, " (%s)" % e.reason if e.has("reason") else ""])
 		return "\n".join(lines) if not lines.is_empty() else "No deliveries are scheduled.")
-	_live_label(func(): return "Today is %s, day %d. Wagons arrive at dawn; request food, stores and men in the Battalion page." % [
+	_live_label(func(): return "Today is %s, day %d. Wagons arrive at dawn; request food, stores and men through Support at the officers' tent." % [
 		Command.date_text(Game.G.dayCount), Game.G.dayCount])
 
 
@@ -209,11 +526,10 @@ func _route_blocker(i: int, kind: String) -> String:
 func _build_works() -> void:
 	var D := Game.duties
 	var G := Game.G
+	_body.add_child(_para("Pick one of your trenches. Work takes time, spends stores, and takes the working party out of the firing line.", true))
 	var picker := _row()
 	for t in range(G.F + 1):
-		var b := _button(_line_name(t), func(): work_trench = t, "", "", picker)
-		b.toggle_mode = true
-		b.set_pressed_no_signal(t == work_trench)
+		_choice(_line_name(t), t == work_trench, func(): work_trench = t, "", picker)
 	_live_label(func():
 		var T: Dictionary = Game.G.trenches[work_trench]
 		return "Parapet %d%% · level %d · wire %d%% · water %d%%\nDugout %s · drainage %s · observation post %s · machine guns %d" % [
@@ -225,12 +541,22 @@ func _build_works() -> void:
 			return "No works underway here."
 		var progress := D.project_progress(work_trench)
 		return "Underway: %s · %s" % [Duties.WORKS[p.type].name, "party walking to the site" if progress < 0 else "%d%%" % roundi(progress * 100)])
-	_heading("Trench works")
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 8)
+	grid.add_theme_constant_override("v_separation", 8)
+	_body.add_child(grid)
 	for type in Duties.WORK_ORDER:
 		var W: Dictionary = Duties.WORKS[type]
-		var costs := "%d men · %d munitions%s · %ds" % [W.men, W.ammo, " · %d rations" % W.rations if W.rations else "", W.dur]
-		_button("%s — %s" % [W.name, costs], func(): D.start_trench_work(type, work_trench),
-			D.work_block(type, work_trench), W.note)
+		var card := _section(grid)
+		card.get_parent().size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		card.get_parent().custom_minimum_size = Vector2(300, 0)
+		card.add_child(UiTheme.text_label(W.name, 15, TITLE, UiTheme.bold()))
+		card.add_child(UiTheme.text_label(W.note, 11, DIM))
+		card.add_child(UiTheme.text_label("%d fit soldiers · %ds · %d work munitions%s" % [W.men, W.dur, W.ammo, " · %.1f rations" % W.rations if W.rations else ""], 11, Color("#d5c58f"), UiTheme.italic()))
+		var block := D.work_block(type, work_trench)
+		var order := _button(block if block != "" else "Order work", func(): D.start_trench_work(type, work_trench), block, "", card)
+		order.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	if G.F < 1:
 		return
 	_heading("Communication trenches")
@@ -265,9 +591,7 @@ func _build_company() -> void:
 	_heading("Posture")
 	var row := _row()
 	for key in Command.POSTURE_ORDER:
-		var b := _button(Command.POSTURES[key].title, func(): C.set_posture(key), "", Command.POSTURES[key].trade, row)
-		b.toggle_mode = true
-		b.set_pressed_no_signal(key == G.deploymentStrategy)
+		_choice(Command.POSTURES[key].title, key == G.deploymentStrategy, func(): C.set_posture(key), Command.POSTURES[key].trade, row)
 	_live_label(func():
 		var targets := C.deployment_targets()
 		var lines: Array = []
@@ -330,7 +654,8 @@ func _key_intel() -> String:
 func _build_intel() -> void:
 	var G := Game.G
 	var R := Game.raids
-	_heading("Reconnaissance")
+	_body.add_child(_para("Choose one fit rifleman to cross no man's land after dark. He reports at first light; the reports are estimates and he may not return."))
+	_heading("Tonight's patrol")
 	_live_label(func():
 		var p = Game.G.reconPlan
 		var m = Game.G.reconMission
@@ -385,12 +710,8 @@ func _build_intel() -> void:
 
 
 func _para(text: String, bright := false) -> Label:
-	var label := Label.new() if bright else UiTheme.muted("", 13)
-	if bright:
-		label.add_theme_font_size_override("font_size", 13)
-	label.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
-	label.custom_minimum_size = Vector2(390, 0)
-	label.text = text
+	var label := UiTheme.text_label(text, 14, SOFT if bright else DIM)
+	label.add_theme_constant_override("line_spacing", 3)
 	return label
 
 
@@ -416,7 +737,7 @@ func _build_battalion() -> void:
 	grid.columns = 2
 	_body.add_child(grid)
 	for field in [["rations", "Rations", Command.SUPPORT.maxRations], ["soldiers", "Replacement soldiers", Command.SUPPORT.maxSoldiers]]:
-		var name := UiTheme.muted(field[1])
+		var name := _para(field[1])
 		name.autowrap_mode = TextServer.AUTOWRAP_OFF
 		name.custom_minimum_size = Vector2(190, 0)
 		grid.add_child(name)

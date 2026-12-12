@@ -144,9 +144,6 @@ func _ready() -> void:
 	command_panel = CommandPanel.new()
 	command_panel.visible = false
 	add_child(command_panel)
-	command_panel.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	command_panel.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 14)
-	command_panel.position.y += 44
 
 	journal_panel = JournalPanel.new()
 	add_child(journal_panel)

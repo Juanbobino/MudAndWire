@@ -402,6 +402,7 @@ func _hq() -> void:
 		for e in incoming:
 			var item: String = Game.command.supply_contents(e) if e.type == "ammunition" else "%d soldiers" % e.count
 			_para("• %s · expected %s%s" % [item, Command.date_text(e.day), " · " + String(e.reason) if e.get("reason", "") != "" else ""])
+		_rats()
 		_hq_links()
 	elif tab == "more":
 		var row := _row()
@@ -410,6 +411,20 @@ func _hq() -> void:
 		_hq_links(row)
 	else:
 		_para("A new battalion order is waiting in Reports." if G.hqOrder != null else "Open Reports for morning updates and expected deliveries. Support submits requests to battalion.")
+
+
+## Rats in the stores (company-events.js): hunt them or accept the losses.
+func _rats() -> void:
+	var C := Game.campaign
+	if not C.rats_active():
+		return
+	var rats: Dictionary = Game.G.companyEvents.rats
+	_para("Rats in the stores · %.1f rations spoiled and %d morale lost so far." % [rats.foodLost, roundi(rats.moraleLost)], true)
+	var row := _row()
+	var hunt := _button("Order a rat hunt · 2 munitions · 120 s", C.order_rat_hunt, C.rat_hunt_blocker() != "", row)
+	hunt.tooltip_text = C.rat_hunt_blocker()
+	var accept := _button("Accept the losses", C.accept_rats, rats.accepted, row)
+	accept.tooltip_text = "Already accepted" if rats.accepted else "Company morale −1 now; losses continue."
 
 
 func _hq_links(row: Container = null) -> void:
@@ -430,6 +445,7 @@ func _hospital() -> void:
 		_para("Gas masks are %d%% serviceable." % roundi(side.gasMasks))
 		_para("Replacement filters can arrive with an officers’ supply request.")
 		return
+	_rats()
 	var wounded: Array = G.men.filter(func(s): return s.alive and s.side == 0 and s.wounded)
 	if wounded.is_empty():
 		_para("No wounded men are awaiting treatment.")
