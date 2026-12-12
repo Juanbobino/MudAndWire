@@ -257,6 +257,9 @@ func _parse_capture_args() -> void:
 		Game.select_trench(_capture.select)
 	if _capture.has("move"):
 		Game.order_move(_capture.move)
+	if "--dugouts" in OS.get_cmdline_user_args():
+		for t in [0, 1, 2]:
+			Game.G.trenches[t].dugout = true
 	if "--attack" in OS.get_cmdline_user_args():
 		Game.G.dayMinute = 720.0
 		Game.select_trench(Game.G.F)
@@ -310,6 +313,15 @@ func _parse_capture_args() -> void:
 				await get_tree().process_frame
 				waited += get_process_delta_time()
 			await get_tree().create_timer(_capture.get("burst", 0.12)).timeout
+	var series := 0
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--series="):
+			series = int(arg.get_slice("=", 1))
+	# A run of frames a quarter second apart, NAME_0.png, NAME_1.png, …
+	for i in series:
+		await RenderingServer.frame_post_draw
+		get_viewport().get_texture().get_image().save_png(_capture.path.get_basename() + "_%d.png" % i)
+		await get_tree().create_timer(0.25).timeout
 	await RenderingServer.frame_post_draw
 	var image := get_viewport().get_texture().get_image()
 	image.save_png(_capture.path)

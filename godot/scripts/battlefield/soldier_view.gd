@@ -64,6 +64,7 @@ static func _shared_meshes() -> void:
 	_shadow_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_shadow_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_shadow_material.albedo_color = Color(0.118, 0.102, 0.082, 0.42)
+	_shadow_material.no_depth_test = true
 	var torus := TorusMesh.new()
 	torus.inner_radius = 0.62
 	torus.outer_radius = 0.74
@@ -98,7 +99,10 @@ func _init(id: int) -> void:
 	sprite = Sprite3D.new()
 	sprite.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-	sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
+	# The original draws its figures over the ground picture, so trench walls
+	# never cut them; they are sorted back to front among themselves.
+	sprite.no_depth_test = true
+	sprite.render_priority = 1
 	sprite.shaded = false
 	sprite.double_sided = true
 	sprite.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -126,6 +130,8 @@ static func _cue_sprite(colour: Color, size: float) -> Sprite3D:
 	s.double_sided = true
 	s.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	s.pixel_size = S * size / 8.0
+	s.no_depth_test = true
+	s.render_priority = 1
 	s.modulate = colour
 	s.set_meta("colour", colour)
 	return s

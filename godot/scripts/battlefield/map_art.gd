@@ -1031,7 +1031,8 @@ static func ground_key() -> String:
 	for i in G.links.size():
 		parts.append("%d:%d" % [floori(route_hp(i, "top")), floori(route_hp(i, "bottom"))])
 	for t in 6:
-		parts.append(Game.combat.guns(t).size())
+		for gun in Game.combat.guns(t):
+			parts.append("%d%d%d" % [gun.index, int(gun.mgDestroyed), int(gun.get("mgObserved", false))])
 	parts.append(Game.stock_line(0))
 	parts.append(Game.stock_line(1))
 	for t in [0, 1]:
@@ -1122,16 +1123,27 @@ static func field_gun_art(x: float, y: float) -> String:
 		"<rect x=\"-7\" y=\"10\" width=\"4\" height=\"4\" fill=\"#a18a5a\" stroke=\"#403b2d\"/></g>"
 
 
-## The officers' tent, the guns and the hospital tent (rearAssets). Their
-## crews, labels and progress bars stay live in RearArea.
+## The officers' tent, the gun position and the hospital tent (rearAssets).
+## The field guns themselves, crews and labels are RearArea's.
 static func rear_art() -> String:
 	return "".join([
 		"<g transform=\"translate(-82 95)\">", angled_tent_art(false), "</g>",
 		"<g transform=\"translate(-88 260)\"><ellipse cx=\"4\" cy=\"13\" rx=\"53\" ry=\"31\" fill=\"#211d18\" opacity=\".42\"/>",
-		field_gun_art(-15, -17), field_gun_art(-5, 20),
 		"<rect x=\"-47\" y=\"24\" width=\"13\" height=\"11\" fill=\"#5d4a32\" stroke=\"#25231c\" stroke-width=\"2\"/><path d=\"M-44 27H-37M-44 31H-37\" stroke=\"#98754d\"/><path d=\"M42 -12h8v-6h-8z M43 -16h6\" fill=\"#4e5149\" stroke=\"#2d322f\"/></g>",
 		"<g transform=\"translate(-82 425)\">", angled_tent_art(true), "</g>",
 	])
+
+
+## Destroyed machine-gun emplacements we know of (mwGunWreck).
+static func gun_wrecks() -> String:
+	var out := PackedStringArray()
+	for t in 6:
+		for gun in Game.combat.guns(t):
+			if not gun.mgDestroyed or not (Game.owner(t) == 0 or gun.get("mgObserved", false)):
+				continue
+			var p: Dictionary = Game.combat.gun_position(t, gun.index)
+			out.append("<g transform=\"translate(%s %s)\"><ellipse rx=\"19\" ry=\"9\" fill=\"#27251f\"/><path d=\"M-14 5L-4 -7 8 3M-7 5L8 -6 17 -3M1 2L5 11M-10 3L-16 -6\" stroke=\"#211f1b\" stroke-width=\"4\"/><path d=\"M-11 2L-4 -4M4 0L13 -4\" stroke=\"#777266\" stroke-width=\"1.5\"/></g>" % [f2(p.x), f2(p.y)])
+	return "".join(out)
 
 
 ## Rifle-ammunition crates in the held support trenches (rifleStockCrates).
@@ -1164,6 +1176,6 @@ static func ground_document(scale := 1.0, with_earth := false) -> String:
 		"<g mask=\"url(#trench-condition-mask)\"><g>", a.body, "</g>", trench_bags(sap), "</g>",
 		trench_upgrade_art(), mg_emplacements(), water_svg(), link_svg(), rifle_crate_alcoves(), craters(false),
 		wire_svg(b),
-		rear_art(), rifle_crates(),
+		rear_art(), rifle_crates(), gun_wrecks(),
 		"</svg>",
 	])

@@ -13,12 +13,19 @@ const HOSPITAL := Vector2(-82, 425)
 var ground: Callable
 var gun_label: Label3D
 var hospital_label: Label3D
+## Dugout models by trench, rebuilt when the relief changes.
+var _dugouts: Dictionary = {}
+var _dugout_relief := false
 ## One label per trench for works underway (trenchManagementOverlay()).
 var _work_labels: Array[Label3D] = []
 
 
 func _ready() -> void:
-	# The tents, guns and crates are drawn into the ground picture (MapArt).
+	# The tents and crates are drawn into the ground picture (MapArt).
+	_field_gun(GUNS + Vector2(-15, -17))
+	_field_gun(GUNS + Vector2(-5, 20))
+	_box(GUNS + Vector2(-40, 30), Vector3(13, 9, 11), Color("#5d4a32"))
+	_box(GUNS + Vector2(-54, 28), Vector3(10, 8, 10), Color("#5d4a32"))
 	for c in [[OFFICERS, 45, 18], [GUNS, -43, -22], [GUNS, 28, 24], [HOSPITAL, -46, -10]]:
 		_crew(c[0] + Vector2(c[1], c[2]))
 	gun_label = _label(GUNS + Vector2(0, 39))
@@ -33,6 +40,111 @@ func _ready() -> void:
 
 func _at(p: Vector2, lift := 0.0) -> Vector3:
 	return TrenchTerrain.world(p.x, p.y, (ground.call(p) if ground.is_valid() else 0.0) + lift)
+
+
+static func _material(colour: Color) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = colour
+	m.roughness = 1.0
+	return m
+
+
+func _mesh(mesh: Mesh, colour: Color, at: Vector3, basis := Basis()) -> MeshInstance3D:
+	var node := MeshInstance3D.new()
+	node.mesh = mesh
+	node.material_override = _material(colour)
+	node.transform = Transform3D(basis, at)
+	add_child(node)
+	return node
+
+
+## A box sized in map units (width along x, height, depth along y).
+func _box(p: Vector2, size: Vector3, colour: Color) -> MeshInstance3D:
+	var mesh := BoxMesh.new()
+	mesh.size = size * S
+	return _mesh(mesh, colour, _at(p, size.y * S / 2.0))
+
+
+## A field gun facing the enemy (fieldGunArt): trail, wheels, shield and barrel.
+func _field_gun(p: Vector2) -> void:
+	var steel := Color("#4b4938")
+	var trail := BoxMesh.new()
+	trail.size = Vector3(34, 4, 5) * S
+	_mesh(trail, steel, _at(p + Vector2(-16, 4), 3.0 * S), Basis(Vector3.FORWARD, -0.18))
+	for side in [-1, 1]:
+		var wheel := CylinderMesh.new()
+		wheel.top_radius = 11.0 * S
+		wheel.bottom_radius = 11.0 * S
+		wheel.height = 2.5 * S
+		_mesh(wheel, Color("#3a3227"), _at(p + Vector2(0, side * 9), 11.0 * S), Basis(Vector3.RIGHT, PI / 2.0))
+		var hub := CylinderMesh.new()
+		hub.top_radius = 2.5 * S
+		hub.bottom_radius = 2.5 * S
+		hub.height = 3.2 * S
+		_mesh(hub, Color("#8a7a55"), _at(p + Vector2(0, side * 9), 11.0 * S), Basis(Vector3.RIGHT, PI / 2.0))
+	var axle := CylinderMesh.new()
+	axle.top_radius = 1.2 * S
+	axle.bottom_radius = 1.2 * S
+	axle.height = 18.0 * S
+	_mesh(axle, steel, _at(p, 11.0 * S), Basis(Vector3.RIGHT, PI / 2.0))
+	var shield := BoxMesh.new()
+	shield.size = Vector3(1.5, 16, 20) * S
+	_mesh(shield, Color("#63583e"), _at(p + Vector2(4, 0), 18.0 * S), Basis(Vector3.FORWARD, 0.12))
+	var cradle := BoxMesh.new()
+	cradle.size = Vector3(14, 6, 6) * S
+	_mesh(cradle, Color("#303027"), _at(p + Vector2(2, 0), 15.0 * S))
+	var barrel := CylinderMesh.new()
+	barrel.top_radius = 2.2 * S
+	barrel.bottom_radius = 3.0 * S
+	barrel.height = 40.0 * S
+	_mesh(barrel, Color("#676047"), _at(p + Vector2(24, 0), 17.0 * S), Basis(Vector3.FORWARD, -PI / 2.0 + 0.08))
+
+
+## A dugout entrance dug into the trench's rear wall (the original's
+## trench-dugout, here built up): a timber door frame on the trench side, a
+## dark doorway, and a roof of corrugated iron under sandbags.
+func _dugout(t: int) -> Node3D:
+	var node := Node3D.new()
+	add_child(node)
+	var y := 333.0
+	var x := Game.trench_x_at(t, y)
+	var slope := (Game.trench_x_at(t, y + 1) - Game.trench_x_at(t, y - 1)) / 2.0
+	var rear := -1.0 if t < 3 else 1.0
+	# Local frame: +x points from the dugout toward the trench, +y down the map.
+	# The trench runs along (slope, 1); its normal is (1, -slope).
+	var across := Vector2(1.0, -slope).normalized() * -rear
+	var along := Vector2(-across.y, across.x)
+	var centre := Vector2(x, y) + across * -24.5
+	var place := func(lx: float, ly: float) -> Vector2:
+		return centre + across * lx + along * ly
+	var floor_h := TrenchTerrain.relief_at(Vector2(x, y)) * TrenchTerrain.LIFT
+	var top_h := TrenchTerrain.relief_at(centre) * TrenchTerrain.LIFT
+	var yaw := -atan2(across.y, across.x)
+	var basis := Basis(Vector3.UP, yaw)
+	var piece := func(size: Vector3, at: Vector2, h: float, colour: Color, tilt := 0.0) -> MeshInstance3D:
+		var mesh := BoxMesh.new()
+		mesh.size = size * S
+		var m := _mesh(mesh, colour, TrenchTerrain.world(at.x, at.y, h), basis * Basis(Vector3.FORWARD, tilt))
+		m.reparent(node)
+		return m
+	# Earth bank and roof: a low mound over the shelter, its face cut back to the frame.
+	piece.call(Vector3(23, 5, 28), place.call(-1.5, 0), top_h + 2.0 * S, Color("#5a4a39"))
+	piece.call(Vector3(25, 1.2, 24), place.call(-0.5, 0), top_h + 5.0 * S, Color("#5e6355"), -0.08)
+	for row in 3:
+		for k in 4:
+			piece.call(Vector3(6.5, 3, 5), place.call(-9.0 + row * 7.0, -9.0 + k * 6.0 + (row % 2) * 2.0), top_h + 7.0 * S, Color("#8f7b5b") if (row + k) % 2 else Color("#7a6648"))
+	# The doorway, from the trench floor up to the lintel.
+	var door_h := top_h + 4.0 * S - floor_h
+	var door_at: Vector2 = place.call(7.0, 0)
+	piece.call(Vector3(1.0, door_h / S, 13), door_at, floor_h + door_h / 2.0, Color("#231e19"))
+	for side in [-1, 1]:
+		piece.call(Vector3(3, door_h / S, 3), place.call(8.0, side * 8.0), floor_h + door_h / 2.0, Color("#967552"))
+	piece.call(Vector3(4, 3, 20), place.call(8.0, 0), floor_h + door_h, Color("#7c5f42"))
+	# Steps down, and a blanket half drawn across the door.
+	for k in 3:
+		piece.call(Vector3(3, 1.2, 12), place.call(10.0 + k * 3.0, 0), floor_h + (2.5 - k) * 2.0 * S, Color("#5d503a"))
+	piece.call(Vector3(0.6, door_h / S * 0.85, 5), place.call(8.6, 4.0), floor_h + door_h * 0.45, Color("#48503b"))
+	return node
 
 
 func _crew(p: Vector2) -> void:
@@ -75,6 +187,18 @@ func refresh(top_view: bool) -> void:
 		if m.alive and m.side == 0 and m.role == "hospital":
 			beds += 1
 	hospital_label.text = "HOSPITAL · %d IN CARE" % beds
+	if _dugout_relief != TrenchTerrain.with_sap:
+		_dugout_relief = TrenchTerrain.with_sap
+		for t in _dugouts.keys():
+			_dugouts[t].queue_free()
+		_dugouts.clear()
+	for t in G.trenches.size():
+		var dug: bool = G.trenches[t].dugout
+		if dug and not _dugouts.has(t):
+			_dugouts[t] = _dugout(t)
+		elif not dug and _dugouts.has(t):
+			_dugouts[t].queue_free()
+			_dugouts.erase(t)
 	for t in _work_labels.size():
 		var label := _work_labels[t]
 		var p = G.trenches[t].get("project")

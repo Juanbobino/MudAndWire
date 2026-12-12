@@ -33,6 +33,7 @@ var selection_box: ColorRect
 var effects: CombatEffects
 var ordnance: OrdnanceEffects
 var rear: RearArea
+var machine_guns: MachineGuns
 var atmosphere: AtmosphereOverlay
 ## The field gun's shell while the player picks a target, or "".
 var aiming := ""
@@ -88,6 +89,9 @@ func _ready() -> void:
 	rear = RearArea.new()
 	rear.ground = _ground
 	add_child(rear)
+	machine_guns = MachineGuns.new()
+	machine_guns.ground = _ground
+	add_child(machine_guns)
 	_aim_ring = _ring(Color(0.95, 0.84, 0.48, 0.85))
 	_target_ring = _ring(Color(0.95, 0.84, 0.48, 0.45))
 	for t in Config.XS.size():
@@ -240,8 +244,8 @@ func _process(delta: float) -> void:
 			continue
 		var pose: Dictionary = duty if not duty.is_empty() else Game.pos_of(s)
 		var feet := Vector2(pose.x, pose.y + Config.FEET_OFFSET)
-		# Top-down: figures sit above the ground so trench walls never cut them.
-		var h := 0.6 if rig.view == "top" else _ground(feet)
+		# Lifted by the ground at the soldier's own point, as the original does.
+		var h := 0.6 if rig.view == "top" else _ground(Vector2(pose.x, pose.y))
 		view.position = TrenchTerrain.world(feet.x, feet.y, h)
 		# The ring circles the body: in the top-down view the figure extends up the screen.
 		view.ring.position.z = -Config.FEET_OFFSET * S if rig.view == "top" else 0.0
@@ -254,6 +258,7 @@ func _process(delta: float) -> void:
 	for t in flags.size():
 		flags[t].configure(Game.owner(t) == 0, Game.G.wind)
 	rear.refresh(rig.view == "top")
+	machine_guns.refresh(light)
 	_update_rings()
 	_update_daylight()
 	_update_ground(delta)
@@ -272,7 +277,7 @@ func _update_porters(delta: float, light: Color) -> void:
 			porters[p.key] = view
 			_soldier_layer.add_child(view)
 		var feet := Vector2(p.x, p.y + Config.FEET_OFFSET)
-		view.position = TrenchTerrain.world(feet.x, feet.y, 0.6 if rig.view == "top" else _ground(feet))
+		view.position = TrenchTerrain.world(feet.x, feet.y, 0.6 if rig.view == "top" else _ground(Vector2(p.x, p.y)))
 		view.ring.position.z = -Config.FEET_OFFSET * S if rig.view == "top" else 0.0
 		view.refresh(figure, {"walk": p.walk, "flip": false}, delta * (Game.G.timeSpeed if Game.G.running else 0), light)
 	for key in porters.keys():
@@ -347,9 +352,10 @@ func _update_daylight() -> void:
 	var day := Game.daylight()
 	# Rain overcast (rainLightLevels): a grey, flatter light.
 	var shade := atmosphere.rain_shade
-	sun.light_energy = lerpf(0.08, 1.1, smoothstep(0.1, 0.55, day)) * (1.0 - shade * 1.1)
+	# With the linear tone mapper a sunlit face should land near its own colour.
+	sun.light_energy = lerpf(0.06, 0.72, smoothstep(0.1, 0.55, day)) * (1.0 - shade * 1.1)
 	sun.light_color = Color("#9fb0d6").lerp(Color("#ffe7c4"), smoothstep(0.1, 0.5, day)).lerp(Color("#b9c2bf"), shade * 1.5)
-	environment.environment.ambient_light_energy = lerpf(0.25, 0.6, day) * (1.0 - shade * 0.35)
+	environment.environment.ambient_light_energy = lerpf(0.18, 0.42, day) * (1.0 - shade * 0.35)
 
 
 func _refresh_selection() -> void:
