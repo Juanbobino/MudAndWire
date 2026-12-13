@@ -92,6 +92,15 @@ func _ready() -> void:
 		_layers.append(node)
 
 
+## How much to dim mist against the light of the hour: lower through dusk
+## and by night, so it never glows brighter than the ground it lies on.
+static func dimming() -> float:
+	var h: float = Game.G.dayMinute / 60.0
+	var dusk := smoothstep(16.0, 18.0, h) if h >= 16.0 and h < 21.0 else 0.0
+	var night := clampf(Game.night_strength() * 1.6, 0.0, 1.0)
+	return 1.0 - 0.6 * maxf(dusk, night)
+
+
 static func _noise(frequency: float, octaves: int) -> NoiseTexture2D:
 	var n := FastNoiseLite.new()
 	n.noise_type = FastNoiseLite.TYPE_SIMPLEX_SMOOTH
@@ -124,7 +133,8 @@ func refresh(light: Color, delta: float) -> void:
 	var last: float = Config.XS[Config.XS.size() - 1]
 	var start: float = Config.XS[clampi(front, 0, Config.XS.size() - 1)] + BEHIND
 	var right: float = last + 320.0
-	var tint := Color(0.55, 0.53, 0.47) * light
+	# Dimmed with the day's light, so it does not glow at dusk or by night.
+	var tint := Color(0.55, 0.53, 0.47) * light * RearFog.dimming()
 	# A flare overhead lights up the ground under it (Game.flare_light_at).
 	var flare = G.flare
 	var lit: bool = flare != null and flare.get("lit", false)

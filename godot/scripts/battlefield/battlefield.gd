@@ -36,6 +36,7 @@ var rear: RearArea
 var props: TrenchProps
 var machine_guns: MachineGuns
 var rear_fog: RearFog
+var ground_mist: GroundMist
 var sight: SightOverlay
 var _hover: Label
 ## The widest the hover text runs before it wraps, in pixels.
@@ -103,6 +104,8 @@ func _ready() -> void:
 	add_child(props)
 	rear_fog = RearFog.new()
 	add_child(rear_fog)
+	ground_mist = GroundMist.new()
+	add_child(ground_mist)
 	machine_guns = MachineGuns.new()
 	machine_guns.ground = _ground
 	add_child(machine_guns)
@@ -299,6 +302,7 @@ func _process(delta: float) -> void:
 	rear.refresh(rig.view == "top")
 	machine_guns.refresh(light)
 	rear_fog.refresh(light, delta)
+	ground_mist.refresh(light)
 	props.refresh()
 	_update_rings()
 	_update_object_highlight()

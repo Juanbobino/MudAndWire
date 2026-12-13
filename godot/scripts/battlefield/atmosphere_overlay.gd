@@ -26,6 +26,7 @@ var _next_shell := 0.0
 var _next_plane := 0.0
 ## Seconds before an enemy assault when sounds from their rear begin.
 const REAR_WARNING := 240.0
+var _hate_day := -1
 var _next_rear_sound := 0.0
 var _next_creak := 0.0
 var _next_boot := 0.0
@@ -104,6 +105,16 @@ func _process(delta: float) -> void:
 		var phase := Game.day_phase()
 		var busy: bool = G.assault.any(func(a): return a != null) or G.attackPending
 		var rain := Game.is_rain()
+		# The evening hate: at dusk the guns all along the front open up for a
+		# minute or two on the back areas, as both sides did out of habit.
+		if G.dayMinute >= 18.0 * 60.0 and G.dayMinute < 18.5 * 60.0 and _hate_day != G.dayCount and bg:
+			_hate_day = G.dayCount
+			Game.msg("Dusk: the evening hate. Guns all along the front fire on the back areas for a while.")
+			for i in 12:
+				var side := -1 if _random.randf() < 0.35 else 1
+				var at := clock + i * 6.0 + _random.randf() * 4.0
+				flashes.append({"at": at, "side": side, "height": 0.04 + _random.randf() * 0.27})
+				thuds.append({"at": at + 1.0 + _random.randf() * 1.5, "pan": side * 0.8})
 		if phase == "DAWN" and _bugle_day != G.dayCount:
 			_bugle_day = G.dayCount
 			Sound.ambient("bugle")
@@ -112,7 +123,10 @@ func _process(delta: float) -> void:
 				var side := -1 if _random.randf() < 0.5 else 1
 				flashes.append({"at": clock, "side": side, "height": 0.04 + _random.randf() * 0.27})
 				thuds.append({"at": clock + 1.1 + _random.randf() * 1.7, "pan": side * 0.8})
-				_next_flash = clock + (8.0 if busy else 22.0) + _random.randf() * (13.0 if busy else 35.0)
+				# The midday lull: the guns along the front fall quieter.
+				var hour: float = G.dayMinute / 60.0
+				var lull := 1.8 if hour >= 11.0 and hour < 15.0 and not busy else 1.0
+				_next_flash = clock + ((8.0 if busy else 22.0) + _random.randf() * (13.0 if busy else 35.0)) * lull
 			if clock >= _next_shell:
 				shells.append({"at": clock, "height": 0.08 + _random.randf() * 0.27, "duration": 1.7})
 				Sound.ambient("overhead", 0.35)
@@ -148,7 +162,7 @@ func _process(delta: float) -> void:
 		if clock >= _next_creak:
 			Sound.ambient("creak", _random.randf() * 1.4 - 0.7)
 			_next_creak = clock + 18.0 + _random.randf() * 35.0
-	flashes = flashes.filter(func(e): return clock - e.at < 1.3)
+	flashes = flashes.filter(func(e): return clock - e.at < 1.3 or e.at > clock)
 	shells = shells.filter(func(e): return clock - e.at < e.duration)
 	planes = planes.filter(func(e): return clock - e.at < e.duration)
 	thuds = thuds.filter(func(e): return not e.get("done", false))
@@ -176,6 +190,8 @@ func _draw() -> void:
 	var night := clampf(Game.night_strength() / 0.68, 0.0, 1.0)
 	for flash in flashes:
 		var age: float = clock - flash.at
+		if age < 0.0:
+			continue
 		var fade := maxf(0.0, 1.0 - age / 1.3)
 		var x: float = 8.0 * k if flash.side < 0 else size.x - 8.0 * k
 		var y: float = size.y * flash.height
