@@ -280,6 +280,8 @@ func _button(text: String, action: Callable, blocker := "", tooltip := "", paren
 	b.disabled = blocker != ""
 	b.tooltip_text = blocker if blocker != "" else tooltip
 	b.alignment = HORIZONTAL_ALIGNMENT_LEFT
+	if parent == null:
+		b.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	b.pressed.connect(func():
 		action.call()
 		_key = ""

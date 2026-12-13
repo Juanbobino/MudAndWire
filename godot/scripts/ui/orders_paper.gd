@@ -21,7 +21,7 @@ func _build() -> void:
 	kicker("BRITISH EXPEDITIONARY FORCE · FIELD DISPATCH")
 	title("Orders of the week")
 	heading("Sector instructions · %s" % long_date(G.dayCount))
-	para("Captain, these orders come from battalion headquarters. You must abide by them at all costs; our victory is on the line. The weekly casualty ceiling counts confirmed deaths; wounded or missing men do not count. Assault and casualty orders may demand different choices. The casualty ceiling counts confirmed deaths; wounded men do not count. Assault orders and casualty limits may demand different choices.")
+	para("Captain, these orders come from battalion headquarters. You must abide by them at all costs; our victory is on the line. The weekly casualty ceiling counts confirmed deaths; wounded or missing men do not count. Assault and casualty orders may demand different choices.")
 	if G.tour != null:
 		_tour_orders()
 	_weekly_orders()

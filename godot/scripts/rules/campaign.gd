@@ -324,7 +324,7 @@ func objective_progress(o: Dictionary) -> String:
 		"repulse":
 			return "Enemy assaults stopped: %d / %d" % [mini(w.repelled, o.target), o.target]
 		"capture":
-			return "Assaults launched: %d · front line %s" % [w.attacks, Config.TN[maxi(0, G.F)]]
+			return "Assaults launched: %d · our foremost trench: %s" % [w.attacks, Config.TN[maxi(0, G.F)]]
 		"hold":
 			return "Days held: %d / %d" % [w.holdDays, o.days]
 		"upgrade":

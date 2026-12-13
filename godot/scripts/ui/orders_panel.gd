@@ -355,12 +355,12 @@ func _refresh_object() -> void:
 			if object.begins_with("stock:"):
 				var t := int(object.get_slice(":", 1))
 				var st := _stock(t)
-				_title.text = "Ammunition · " + Game.tn(t)
+				_title.text = "Ammunition · " + Game.tn(t).capitalize()
 				_detail.text = "%d rounds · %d hand grenades in this stock" % [st.stored + st.carried + st.belts, st.grenades]
 				key = str(["stock", t, st])
 			if object.begins_with("dugout:"):
 				var t := int(object.get_slice(":", 1))
-				_title.text = "%s · shared dugout" % Game.tn(t)
+				_title.text = "Dugout · %s" % Game.tn(t).capitalize()
 				_detail.text = "Low roof, damp boards and shared sleeping space."
 				key = str(["dugout", t, _dugout_sleepers(t).map(func(s): return [s.id, Game.duties.rest_description(s), roundi(s.fat)]), G.running])
 	if key == _key:

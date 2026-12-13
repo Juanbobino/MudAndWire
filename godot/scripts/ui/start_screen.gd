@@ -103,8 +103,9 @@ func refresh() -> void:
 		_saved.text = "Saved game: %s · %s" % [Config.GAME_MODES[g.mode].label, Config.DIFFICULTY_LEVELS[g.difficulty].label]
 	_message.text = ""
 	_message.visible = false
-	_keys.text = "[b]%s[/b] Company Journal · [b]%s[/b] Calendar · [b]%s[/b] Trench work · [b]%s[/b] Watch" % [
-		UserSettings.key_label("journal"), UserSettings.key_label("calendar"), UserSettings.key_label("works"), UserSettings.key_label("watch")]
+	_keys.text = "[b]%s[/b] Company Journal · [b]%s[/b] Calendar · [b]%s[/b] Trench works · [b]%s[/b] Deployment · [b]%s[/b] Game speed · [b]Space[/b] Pause" % [
+		UserSettings.key_label("journal"), UserSettings.key_label("calendar"), UserSettings.key_label("works"),
+		UserSettings.key_label("deployment"), UserSettings.key_label("watch")]
 
 
 func set_message(text: String) -> void:

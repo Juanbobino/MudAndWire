@@ -1087,6 +1087,37 @@ func _build_dispatches() -> void:
 		_body.add_child(_para("%s · %s\n%s" % [r.title, Command.date_text(r.day), r.text]))
 
 
+## One answer to a conversation: a bordered paper card, its effect beneath.
+func _scene_choice(title: String, effect: String, action: Callable) -> void:
+	var b := Button.new()
+	b.custom_minimum_size = Vector2(0, 62)
+	b.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	var normal := UiTheme.box(Color(1, 1, 1, 0.16), J_RULE, 1, 14, 10, 2)
+	var hover := UiTheme.box(Color(1, 1, 1, 0.32), J_INK, 1, 14, 10, 2)
+	for state in ["normal", "focus", "disabled"]:
+		b.add_theme_stylebox_override(state, normal)
+	for state in ["hover", "pressed", "hover_pressed"]:
+		b.add_theme_stylebox_override(state, hover)
+	var box := VBoxContainer.new()
+	box.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	box.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
+	box.offset_left = 14
+	box.offset_top = 9
+	box.offset_right = -14
+	box.add_theme_constant_override("separation", 3)
+	var head := _text(title, 15, J_INK, UiTheme.bold())
+	var foot := _text(effect, 13, J_MUTED, UiTheme.italic())
+	for l in [head, foot]:
+		l.mouse_filter = Control.MOUSE_FILTER_IGNORE
+		box.add_child(l)
+	b.add_child(box)
+	b.pressed.connect(func():
+		action.call()
+		_key = ""
+		_refresh())
+	_body.add_child(b)
+
+
 func _build_scene(sc: Dictionary) -> void:
 	var d: Array = Campaign.DIALOGUE[sc.id]
 	_heading(d[0])
@@ -1097,7 +1128,7 @@ func _build_scene(sc: Dictionary) -> void:
 	if sc.status == "unread":
 		for i in d[3].size():
 			var option: Array = d[3][i]
-			_button("%s\n%s" % [option[0], option[1]], func(): Game.campaign.resolve_scene(Game.campaign.scene(sc.id), i))
+			_scene_choice(option[0], option[1], func(): Game.campaign.resolve_scene(Game.campaign.scene(sc.id), i))
 	elif sc.choice != "":
 		_body.add_child(_para(sc.choice, true))
 		_body.add_child(_para(sc.result))

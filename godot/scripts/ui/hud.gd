@@ -234,7 +234,7 @@ func _build_speed_menu() -> void:
 func _build_pause_menu() -> void:
 	pause_menu = _chip(Color("#29271ff5"), Color("#9a8055"), 0, 15, 15)
 	pause_menu.mouse_filter = Control.MOUSE_FILTER_STOP
-	pause_menu.custom_minimum_size = Vector2(340, 0)
+	pause_menu.custom_minimum_size = Vector2(380, 0)
 	pause_menu.visible = false
 	add_child(pause_menu)
 	pause_menu.grow_horizontal = Control.GROW_DIRECTION_BEGIN
@@ -243,16 +243,18 @@ func _build_pause_menu() -> void:
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 8)
 	pause_menu.add_child(box)
-	_pause_title = UiTheme.text_label("", 10, UiTheme.GOLD, UiTheme.label_font(), false)
+	_pause_title = UiTheme.text_label("", 12, UiTheme.GOLD, UiTheme.label_font(), false)
 	box.add_child(_pause_title)
 	_pause_detail = UiTheme.text_label("", 21, Color("#e9dfc7"), UiTheme.heading_font())
 	box.add_child(_pause_detail)
-	var note := UiTheme.text_label("", 12, Color("#e9dfc7"))
+	var note := UiTheme.text_label("", 14, Color("#e9dfc7"))
 	note.name = "Note"
 	box.add_child(note)
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
 	box.add_child(row)
+	row.add_child(_pause_button("Resume", Game.toggle_pause, true))
+	row.add_child(_pause_button("Company Journal", func(): show_journal(true)))
 	row.add_child(_pause_button("Save game", func(): _pause_say(Game.campaign.save_game())))
 	_pause_load = _pause_button("Load saved game", func(): _pause_confirm.visible = true)
 	row.add_child(_pause_load)
@@ -265,20 +267,25 @@ func _build_pause_menu() -> void:
 		_pause_confirm.visible = false
 		_pause_say(Game.campaign.load_game())))
 	_pause_confirm.add_child(_pause_button("Cancel", func(): _pause_confirm.visible = false))
-	_pause_message = UiTheme.text_label("", 12, Color("#e9dfc7"))
+	_pause_message = UiTheme.text_label("", 14, Color("#e9dfc7"))
+	_pause_message.visible = false
 	box.add_child(_pause_message)
 
 
-func _pause_button(text: String, action: Callable) -> Button:
+func _pause_button(text: String, action: Callable, primary := false) -> Button:
 	var b := Button.new()
 	b.text = text
-	UiTheme._states(b, UiTheme.box(Color("#39372d"), Color("#777052"), 0, 10, 7), UiTheme.box(Color("#4a4839"), Color("#777052"), 0, 10, 7), Color("#eee3c9"), 12)
+	if primary:
+		UiTheme.style(b, "primary")
+	else:
+		UiTheme._states(b, UiTheme.box(Color("#39372d"), Color("#777052"), 0, 12, 8), UiTheme.box(Color("#4a4839"), Color("#777052"), 0, 12, 8), Color("#eee3c9"), 14)
 	b.pressed.connect(action)
 	return b
 
 
 func _pause_say(text: String) -> void:
 	_pause_message.text = text
+	_pause_message.visible = text != ""
 
 
 func set_view(view: String) -> void:
@@ -356,12 +363,12 @@ func _refresh_pause() -> void:
 		and not command_panel.visible and not orders_paper.visible and not speed_menu.visible and not orders.visible \
 		and _aiming == "" and not settings_panel.visible
 	if show and not pause_menu.visible:
-		_pause_message.text = ""
+		_pause_say("")
 		_pause_confirm.visible = false
 	pause_menu.visible = show
 	if not show:
 		return
-	_pause_title.text = "PAUSED · DAY %d" % G.dayCount
+	_pause_title.text = "PAUSED · DAY %d · %02d:%02d" % [G.dayCount, int(G.dayMinute) / 60 % 24, int(G.dayMinute) % 60]
 	_pause_detail.text = "%s · %s" % [Config.GAME_MODES[G.mode].label, Config.DIFFICULTY_LEVELS[G.difficulty].label]
 	(pause_menu.find_child("Note", true, false) as Label).text = "Authored tour · 30 days" if G.tour != null else "No end date · take every enemy trench to win"
 	_pause_load.visible = Game.campaign.has_save()
