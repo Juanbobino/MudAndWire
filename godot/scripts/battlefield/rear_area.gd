@@ -148,7 +148,7 @@ func _field_gun(p: Vector2) -> void:
 	_gun_part(muzzle, Color("#8f8461"), _at(p + Vector2(43, 0), 18.6 * S), Basis(Vector3.FORWARD, -PI / 2.0 + 0.08))
 
 
-## Lights up the chosen object in yellow: the battery ("cannon"), a dugout
+## Outlines the chosen object in yellow: the battery ("cannon"), a dugout
 ## ("dugout:T") or a trench's ammunition crates ("stock:T").
 func highlight(kind: String) -> void:
 	var lit: Array = []
@@ -169,13 +169,18 @@ func highlight(kind: String) -> void:
 	for node in all:
 		var m: StandardMaterial3D = node.material_override
 		var on: bool = node in lit
-		if m.emission_enabled != on:
-			m.emission_enabled = on
-			m.emission = HIGHLIGHT
-			m.emission_energy_multiplier = 0.4
+		var mode := BaseMaterial3D.STENCIL_MODE_OUTLINE if on else BaseMaterial3D.STENCIL_MODE_DISABLED
+		if m.stencil_mode != mode:
+			# A yellow edge traced round the object's outline, as a chosen
+			# soldier glows (SoldierView.outlined).
+			m.stencil_mode = mode
+			m.stencil_color = HIGHLIGHT
+			m.stencil_outline_thickness = OUTLINE
 
 
-const HIGHLIGHT := Color("#f2c94c")
+const HIGHLIGHT := Color("#f1d77a")
+## How thick the yellow edge is, in world units.
+const OUTLINE := 0.05
 var _crate_trench: Dictionary = {}
 
 

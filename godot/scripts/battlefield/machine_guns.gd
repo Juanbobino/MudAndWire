@@ -29,6 +29,8 @@ const HANDS_ABOVE := 12.5
 ## from the camera (LIFT / S × cot 52°).
 const SCREEN_TRADE := 1.624 * 0.7813
 const NUDGE := 0.06
+## How far the chosen gun's glow reaches beyond its outline, in picture texels.
+const GLOW_TEXELS := 12
 
 var ground: Callable
 var _sprites: Dictionary = {}
@@ -110,8 +112,40 @@ func _nudge() -> Vector3:
 	return camera.global_transform.basis.z * NUDGE
 
 
-## The gun whose orders are open ("mg:T:I") is tinted yellow.
+## The gun whose orders are open ("mg:T:I") glows yellow round its outline.
 var _lit := ""
+
+
+static var _glow_texture: Texture2D
+
+
+## The gun's picture with a soft yellow glow round its outline, as a chosen
+## soldier glows: its shape spread outward in yellow, strongest at the edge,
+## under the picture itself. Built once.
+func _glowing() -> Texture2D:
+	if _glow_texture != null:
+		return _glow_texture
+	var plain := SoldierView.outlined(_texture, WIDTH / REGION.size.x).get_image()
+	plain.convert(Image.FORMAT_RGBA8)
+	var w := plain.get_width()
+	var h := plain.get_height()
+	var reach := GLOW_TEXELS
+	var out := Image.create(w + reach * 2, h + reach * 2, false, Image.FORMAT_RGBA8)
+	var glow: Color = SoldierView.SELECT_COLOURS.off
+	for ring in [[reach, 0.35], [reach * 2 / 3, 0.6], [reach / 3, 1.0]]:
+		var mask := Image.create(w, h, false, Image.FORMAT_RGBA8)
+		for y in h:
+			for x in w:
+				if plain.get_pixel(x, y).a > 0.5:
+					mask.set_pixel(x, y, Color(glow, ring[1]))
+		var steps := 32
+		for k in steps:
+			var a := TAU * k / steps
+			var at := Vector2i(reach + roundi(cos(a) * ring[0]), reach + roundi(sin(a) * ring[0]))
+			out.blend_rect(mask, Rect2i(0, 0, w, h), at)
+	out.blend_rect(plain, Rect2i(0, 0, w, h), Vector2i(reach, reach))
+	_glow_texture = ImageTexture.create_from_image(out)
+	return _glow_texture
 
 
 func highlight(kind: String) -> void:
@@ -141,8 +175,11 @@ func refresh(light: Color) -> void:
 			s.flip_h = d < 0
 			var crewed: bool = Game.owner(t) == 1 or not Game.combat.gun_crew(t, gun.index).is_empty()
 			s.modulate = Color(light, 1.0 if crewed else 0.78)
-			if key == _lit.substr(3):
-				s.modulate = Color(light.lerp(Color("#ffd75a"), 0.55) * 1.25, 1.0)
+			# The chosen gun glows round its outline like a chosen soldier.
+			var lit := key == _lit.substr(3)
+			if s.get_meta("lit", false) != lit:
+				s.set_meta("lit", lit)
+				s.texture = _glowing() if lit else SoldierView.outlined(_texture, WIDTH / REGION.size.x)
 	for key in _sprites.keys():
 		if not seen.has(key):
 			_sprites[key].queue_free()

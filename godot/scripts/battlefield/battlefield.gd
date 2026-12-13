@@ -44,9 +44,8 @@ var atmosphere: AtmosphereOverlay
 var aiming := ""
 var _aim_ring: MeshInstance3D
 ## The object whose orders are open ("hq", "cannon", "dugout:T", "mg:T:I" …),
-## asked of the HUD each frame, and the yellow rings marking it.
+## asked of the HUD each frame.
 var object_shown: Callable
-var _object_rings: Array[MeshInstance3D] = []
 var _target_ring: MeshInstance3D
 
 var _fire_trenches: Array[PackedVector2Array] = []
@@ -105,8 +104,6 @@ func _ready() -> void:
 	machine_guns.ground = _ground
 	add_child(machine_guns)
 	_aim_ring = _ring(Color(0.95, 0.84, 0.48, 0.85))
-	for i in 2:
-		_object_rings.append(_ring(Color("#f2c94c")))
 	_target_ring = _ring(Color(0.95, 0.84, 0.48, 0.45))
 	for t in Config.XS.size():
 		var flag := TrenchFlag.new(t)
@@ -530,36 +527,61 @@ func _update_rings() -> void:
 		_target_ring.visible = false
 
 
-## Marks the chosen object plainly: a thick yellow ring on the ground round
-## it, and its models lit yellow (RearArea.highlight, MachineGuns.highlight).
+## Marks the chosen object plainly, as a chosen soldier is marked: a yellow
+## edge traced all the way round it. Models are outlined by RearArea and
+## MachineGuns; the tents, painted into the ground, get a yellow line round
+## their painted shape.
 func _update_object_highlight() -> void:
 	var kind: String = object_shown.call() if object_shown.is_valid() else ""
-	var marks := []
-	match kind.get_slice(":", 0):
-		"hq":
-			marks.append([RearArea.OFFICERS + Vector2(4, 5), 44.0])
-		"hospital":
-			marks.append([RearArea.HOSPITAL + Vector2(4, 5), 44.0])
-		"cannon":
-			marks.append([RearArea.GUNS + Vector2(4, 13), 52.0])
-		"dugout":
-			marks.append([RearArea.dugout_centre(int(kind.get_slice(":", 1))), 22.0])
-		"stock":
-			for c in Game.rifle_crate_positions(int(kind.get_slice(":", 1))):
-				marks.append([Vector2(c.x + 2.5, c.y), 13.0])
-		"mg":
-			var t := int(kind.get_slice(":", 1))
-			var i := int(kind.get_slice(":", 2))
-			marks.append([MachineGuns.stand_point(t, i), 17.0])
-	for k in _object_rings.size():
-		if k < marks.size():
-			_place_ring(_object_rings[k], marks[k][0], marks[k][1])
-			_object_rings[k].scale.y = 0.2
-			(_object_rings[k].mesh as TorusMesh).inner_radius = 0.9
-		else:
-			_object_rings[k].visible = false
+	for tent in ["hq", "hospital"]:
+		if not _tent_outlines.has(tent):
+			_tent_outlines[tent] = _tent_outline(RearArea.OFFICERS if tent == "hq" else RearArea.HOSPITAL)
+		_tent_outlines[tent].visible = kind == tent and rig.view != "top"
 	rear.highlight(kind)
 	machine_guns.highlight(kind)
+
+
+var _tent_outlines: Dictionary = {}
+
+
+## A yellow line round a tent as it is painted (MapArt.angled_tent_art): its
+## four ground corners and its ridge, raised toward the camera as painted.
+func _tent_outline(centre: Vector2) -> MeshInstance3D:
+	var w := 32.0
+	var d := 19.0
+	var h := 30.0
+	var rise := MapArt.camera_unproject(0, -h)
+	var points := PackedVector2Array([Vector2(-w, -d), Vector2(w, -d), Vector2(w, d), Vector2(-w, d),
+		Vector2(0, -d) + rise, Vector2(0, d) + rise])
+	var hull := Geometry2D.convex_hull(points)
+	var line: PackedVector2Array = Geometry2D.offset_polygon(hull, 1.2, Geometry2D.JOIN_ROUND)[0]
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var half := 1.1
+	for i in line.size():
+		var a: Vector2 = line[i]
+		var b: Vector2 = line[(i + 1) % line.size()]
+		var n := (b - a).normalized().orthogonal() * half
+		var quad := [a - n, b - n, b + n, a + n]
+		var v := []
+		for q in quad:
+			var m: Vector2 = centre + q
+			v.append(TrenchTerrain.world(m.x, m.y, _ground(m) + 0.05))
+		for k in [0, 1, 2, 0, 2, 3]:
+			st.add_vertex(v[k])
+	var node := MeshInstance3D.new()
+	node.mesh = st.commit()
+	var m := StandardMaterial3D.new()
+	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	m.albedo_color = SoldierView.SELECT_COLOURS.off
+	m.cull_mode = BaseMaterial3D.CULL_DISABLED
+	m.no_depth_test = true
+	m.render_priority = 2
+	node.material_override = m
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	node.visible = false
+	add_child(node)
+	return node
 
 
 ## Starts or stops aiming the field gun.
