@@ -357,6 +357,18 @@ func ambient(kind: String, pan := 0.0) -> void:
 		"creak":
 			_tone_event("ambient", 105.0, 67.0, 0.012, 0.9, "triangle", pan)
 			_noise_event("ambient", 0.008, 0.55, 160.0, pan)
+		"far_whistle":
+			# Muffled by distance and the fog: a thin, short officer's whistle.
+			_tone_event("ambient", 1180.0, 1240.0, 0.006, 0.32, "sine", pan)
+			_tone_event("ambient", 1240.0, 1150.0, 0.005, 0.28, "sine", pan, 0.36)
+		"far_digging":
+			for i in 3:
+				_noise_event("ambient", 0.014, 0.12, 380.0, pan, i * 0.62)
+				_tone_event("ambient", 140.0, 90.0, 0.006, 0.12, "triangle", pan, i * 0.62 + 0.02)
+		"far_engine":
+			# A lorry or a limber on the road behind their lines.
+			_tone_event("ambient", 52.0, 58.0, 0.012, 3.2, "triangle", pan)
+			_noise_event("ambient", 0.01, 3.0, 140.0, pan)
 		"bugle":
 			var notes := [261.63, 329.63, 392.0, 329.63, 392.0, 523.25]
 			for i in notes.size():

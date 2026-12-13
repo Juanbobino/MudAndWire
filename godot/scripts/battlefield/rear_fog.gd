@@ -8,7 +8,8 @@ extends Node3D
 ## thins it away for a while; it rolls back in when the reports go stale.
 ## It follows their front line both ways: taking their front trench pushes
 ## it back a line, and when they take one of ours it rolls forward over no
-## man's land and the trench they have left behind.
+## man's land and the trench they have left behind. A flare burning over it
+## lights a hole through it for as long as it hangs in the sky.
 
 const S := TrenchTerrain.S
 ## Heights of the layers (world units) and how much each one hides.
@@ -33,6 +34,10 @@ uniform float edge_x = 0.0;
 uniform float soft = 3.0;
 uniform float full_x = 10.0;
 uniform float thin = 0.22;
+// A lit flare burns a hole in the fog: its centre (world x, z) and radii.
+uniform vec2 flare = vec2(-999.0);
+uniform vec2 flare_r = vec2(8.5, 6.1);
+uniform float flare_on = 0.0;
 uniform float seed = 0.0;
 varying vec3 world;
 void vertex() {
@@ -49,12 +54,17 @@ void fragment() {
 	// Thin just behind their front line, thick over their rear.
 	float deep = clamp((world.x - edge_x) / max(0.01, full_x - edge_x), 0.0, 1.25);
 	edge *= mix(thin, 1.0, deep);
+	float d = length((world.xz - flare) / flare_r);
+	edge *= 1.0 - flare_on * 0.8 * (1.0 - smoothstep(0.35, 1.0, d));
 	ALBEDO = tint * (0.82 + 0.3 * b);
 	ALPHA = clamp(density * edge * (0.4 + 0.8 * body), 0.0, 1.0);
 }
 """
 
 var _layers: Array[MeshInstance3D] = []
+var _rumour_labels: Array[Label3D] = []
+var _flare := 0.0
+var _flare_at := Vector2(-999, -999)
 ## How thick the fog is drawn now (0 lifted … 1 full); -1 until the first
 ## frame, which takes the state as it is without rolling.
 var _shown := -1.0
@@ -110,10 +120,19 @@ func refresh(light: Color, delta: float) -> void:
 	visible = _shown > 0.001
 	if not visible:
 		return
+	_show_rumours(light)
 	var last: float = Config.XS[Config.XS.size() - 1]
 	var start: float = Config.XS[clampi(front, 0, Config.XS.size() - 1)] + BEHIND
 	var right: float = last + 320.0
 	var tint := Color(0.55, 0.53, 0.47) * light
+	# A flare overhead lights up the ground under it (Game.flare_light_at).
+	var flare = G.flare
+	var lit: bool = flare != null and flare.get("lit", false)
+	_flare = move_toward(_flare, 1.0 if lit else 0.0, delta / 0.6)
+	if lit:
+		_flare_at = Vector2(flare.x * S, flare.y * S)
+	var flare_at := _flare_at
+	var flare_on := _flare
 	for i in _layers.size():
 		var node := _layers[i]
 		var spec: Array = LAYERS[i]
@@ -126,3 +145,40 @@ func refresh(light: Color, delta: float) -> void:
 		m.set_shader_parameter("soft", FADE * S)
 		m.set_shader_parameter("full_x", (last + 20.0) * S)
 		m.set_shader_parameter("thin", THIN)
+		m.set_shader_parameter("flare", flare_at)
+		m.set_shader_parameter("flare_on", flare_on)
+
+
+## The last look's rumours (Raids.note_rear), pencilled over the fog where
+## they were made out: pale and uncertain, fading as the report ages.
+func _show_rumours(light: Color) -> void:
+	var rumours: Array = Game.G.get("rumours", [])
+	var start: float = Config.XS[clampi(Game.raids.fogged_from() - 1, 0, Config.XS.size() - 1)] + BEHIND
+	var shown := 0
+	for r in rumours:
+		var age: float = Game.G.seconds - float(r.at)
+		if age > Raids.RUMOUR_LIFE or float(r.x) < start + 10.0:
+			continue
+		if shown >= _rumour_labels.size():
+			var label := Label3D.new()
+			label.font_size = 34
+			label.pixel_size = 0.011
+			label.outline_size = 10
+			label.outline_modulate = Color("#171914")
+			label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+			label.no_depth_test = true
+			label.render_priority = 3
+			label.outline_render_priority = 2
+			add_child(label)
+			_rumour_labels.append(label)
+		var label := _rumour_labels[shown]
+		shown += 1
+		label.visible = true
+		label.text = r.kind
+		var p := Vector2(r.x, r.y)
+		label.position = TrenchTerrain.world(p.x, p.y, TrenchTerrain.relief_at(p) * TrenchTerrain.LIFT + 0.9)
+		var fade := (1.0 - age / Raids.RUMOUR_LIFE) * _shown
+		label.modulate = Color(Color("#e8dcb4") * light.lerp(Color.WHITE, 0.5), 0.8 * fade)
+		label.outline_modulate = Color(Color("#171914"), 0.7 * fade)
+	for i in range(shown, _rumour_labels.size()):
+		_rumour_labels[i].visible = false

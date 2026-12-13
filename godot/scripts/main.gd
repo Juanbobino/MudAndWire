@@ -334,6 +334,11 @@ func _parse_capture_args() -> void:
 			Game.G.dead.append({"x": 360.0 + i * 45.0, "y": 300.0 + i * 20.0, "side": i % 2, "witnessed": true, "id": 900 + i})
 	if "--rats" in OS.get_cmdline_user_args():
 		Game.campaign.start_rats()
+	if "--rumours" in OS.get_cmdline_user_args():
+		# An old look into the enemy rear: its rumours stand in the fog.
+		Game.raids.note_rear()
+		for r in Game.G.rumours:
+			r.at = Game.G.seconds - 600.0
 	if "--scouted" in OS.get_cmdline_user_args():
 		# Fresh scouting: the fog over the enemy rear lifted.
 		Game.G.intel = Game.G.seconds + Raids.INTEL_TIME

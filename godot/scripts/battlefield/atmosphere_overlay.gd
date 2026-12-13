@@ -24,6 +24,9 @@ var thuds: Array = []
 var _next_flash := 0.0
 var _next_shell := 0.0
 var _next_plane := 0.0
+## Seconds before an enemy assault when sounds from their rear begin.
+const REAR_WARNING := 240.0
+var _next_rear_sound := 0.0
 var _next_creak := 0.0
 var _next_boot := 0.0
 var _next_drop := 0.0
@@ -135,6 +138,13 @@ func _process(delta: float) -> void:
 		if rain and clock >= _next_drop:
 			Sound.ambient("drop", _random.randf() * 1.6 - 0.8)
 			_next_drop = clock + 0.18 + _random.randf() * 0.65
+		# Before an enemy assault, sounds carry from behind their lines: a
+		# whistle, digging, an engine. Heard, not seen, through the fog.
+		var coming: bool = G.ai.timer > 0.0 and G.ai.timer < REAR_WARNING and not busy \
+			and G.assault[1] == null
+		if coming and clock >= _next_rear_sound:
+			Sound.ambient(["far_whistle", "far_digging", "far_engine"][_random.randi() % 3], 0.55 + _random.randf() * 0.35)
+			_next_rear_sound = clock + 7.0 + _random.randf() * 9.0
 		if clock >= _next_creak:
 			Sound.ambient("creak", _random.randf() * 1.4 - 0.7)
 			_next_creak = clock + 18.0 + _random.randf() * 35.0

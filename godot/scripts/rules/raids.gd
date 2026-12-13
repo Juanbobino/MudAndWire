@@ -19,6 +19,10 @@ const CROSSING := 40.0
 const INTEL_TIME := 900.0
 ## How long an aerial observer's look keeps the enemy rear clear of fog.
 const AERIAL_LOOK := 300.0
+## How long a rumour from the enemy rear lingers, and the chance a look
+## brings back something that is not there.
+const RUMOUR_LIFE := 2400.0
+const FALSE_RUMOUR := 0.35
 ## Reports that tighten artillery scatter (MW_COMBAT.artillery).
 const AIRCRAFT_SCATTER := 0.65
 const SCOUTED_SCATTER := 0.7
@@ -285,6 +289,7 @@ func finish_raid(r: Dictionary, reason := "returned") -> void:
 			record.effects.append("No scout survived the withdrawal to deliver the observations.")
 		else:
 			G.intel = G.seconds + INTEL_TIME
+			note_rear()
 			if r.scoutWarning != null:
 				intelligence(r.scoutWarning)
 			notes("Night-raid scout", record.reports)
@@ -798,6 +803,7 @@ func intel_step() -> void:
 		k.nextAircraftAt = G.seconds + 600.0 + Game.rng.randf() * 900.0
 		if not Game.is_night() and not Game.is_rain() and G.fog < 0.3 and Game.rng.randf() < 0.42:
 			G.rearSeenUntil = G.seconds + AERIAL_LOOK
+			note_rear()
 			if enemy_situation().signs:
 				report_preparations("Friendly aerial observer", "Probable", "aircraft:%d" % G.dayCount)
 			Game.campaign.spot_enemy_operations("A friendly aerial observer")
@@ -820,6 +826,36 @@ func observe_enemy_shell(shell: Dictionary) -> void:
 ## clear look (G.rearSeenUntil).
 func rear_revealed() -> bool:
 	return G.intel > G.seconds or float(G.get("rearSeenUntil", -1.0)) > G.seconds
+
+
+## What the last look into the enemy rear made out, kept as rumours that
+## stand in the fog once it closes again (RearFog): guns and gatherings of
+## men, placed roughly, and now and then something that is not there. Each
+## fades over RUMOUR_LIFE seconds, and a fresh look replaces them all.
+func note_rear() -> void:
+	var rumours: Array = []
+	var first := fogged_from()
+	for t in range(first, Config.XS.size()):
+		if Game.owner(t) != 1:
+			continue
+		for gun in Game.combat.guns(t):
+			if gun.mgDestroyed:
+				continue
+			var at := Game.combat.gun_position(t, gun.index)
+			rumours.append({"kind": "MG?", "x": at.x + Game.rnd(-8, 8), "y": at.y + Game.rnd(-22, 22), "at": G.seconds})
+		var men: Array = G.men.filter(func(m): return m.alive and m.side == 1 and m.t == t)
+		if men.size() >= 3:
+			var y := 0.0
+			for m in men:
+				y += float(Game.pos_of(m).y)
+			y /= men.size()
+			rumours.append({"kind": "MEN? (%d)" % (roundi(men.size() / 5.0) * 5 if men.size() >= 5 else men.size()),
+				"x": Game.trench_x_at(t, y) + Game.rnd(-10, 10), "y": y + Game.rnd(-40, 40), "at": G.seconds})
+	if first < Config.XS.size() and Game.rng.randf() < FALSE_RUMOUR:
+		var t := Game.rng.randi_range(first, Config.XS.size() - 1)
+		var y := Game.rnd(90, 430)
+		rumours.append({"kind": "MG?", "x": Game.trench_x_at(t, y), "y": y, "at": G.seconds})
+	G.rumours = rumours
 
 
 ## The first enemy trench hidden in fog: everything beyond their front line,
@@ -1201,6 +1237,7 @@ func resolve_recon(roll := -1.0) -> void:
 	if G.tour != null:
 		G.tour.reconReturns.append(G.dayCount)
 	G.intel = G.seconds + INTEL_TIME
+	note_rear()
 	if scout != null and scout.alive:
 		scout.role = "line"
 		scout.t = clampi(m.home, 0, maxi(0, G.F))
