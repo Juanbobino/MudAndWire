@@ -11,6 +11,8 @@ extends Node3D
 const S := TrenchTerrain.S
 const LIFT := TrenchTerrain.LIFT
 ## The original's timber bays and board landings (y of each station).
+## How far a ladder's rails stand off the wall and parapet, in world units.
+const LADDER_CLEAR := 0.9 * LIFT
 const BAYS := [163.0, 225.0, 289.0, 389.0]
 
 const COLOURS := {
@@ -97,11 +99,18 @@ func _ladders(t: int) -> void:
 	for y in Combat.LADDER_ROWS:
 		var foot: Dictionary = TrenchTerrain.across(t, y, TrenchTerrain.STEP_OFFSET + 1.5)
 		var head: Dictionary = TrenchTerrain.across(t, y, 21.0)
-		var low := TrenchTerrain.STEP_HEIGHT * LIFT
-		var high := 9.0 * LIFT
+		var along := Vector2(sin(foot.angle), cos(foot.angle)) # down the trench line
+		# Standing on the fire step and resting on the parapet, the ladder lies
+		# clear of the wall the whole way up: wherever the ground along either
+		# rail would come through it, the head is raised until it does not.
+		var low := maxf(TrenchTerrain.STEP_HEIGHT * LIFT, _ground_under(foot.p, along) + 0.3 * LIFT)
+		var high := maxf(9.0 * LIFT, _ground_under(head.p, along) + LADDER_CLEAR)
+		for k in range(1, 25):
+			var f := k / 24.0
+			var need := _ground_under(foot.p.lerp(head.p, f), along) + LADDER_CLEAR
+			high = maxf(high, low + (need - low) / f)
 		var a := TrenchTerrain.world(foot.p.x, foot.p.y, low)
 		var b := TrenchTerrain.world(head.p.x, head.p.y, high)
-		var along := Vector2(sin(foot.angle), cos(foot.angle)) # down the trench line
 		var length := a.distance_to(b) / S
 		var tilt := atan2((b - a).y, Vector2(b.x - a.x, b.z - a.z).length())
 		var facing := TrenchTerrain.facing(t)
@@ -112,6 +121,14 @@ func _ladders(t: int) -> void:
 			var f := (k + 0.6) / 7.6
 			var p: Vector2 = foot.p.lerp(head.p, f)
 			_add("rung", Vector3(9.0, 1.1, 1.1), p, lerpf(low, high, f), foot.angle)
+
+
+## The highest ground under a ladder's two rails and its middle at p.
+func _ground_under(p: Vector2, along: Vector2) -> float:
+	var top := -INF
+	for side in [-4.8, 0.0, 4.8]:
+		top = maxf(top, TrenchTerrain.relief_at(p + along * side) * LIFT)
+	return top
 
 
 ## Two courses of sandbags along the enemy-side lip, leaving the connections,
