@@ -281,6 +281,17 @@ func _assault_section(men: Array, t: int) -> void:
 	var fit: Array = men.filter(func(s): return Duties.on_duty(s) and Game.soldier_morale(s) > 20)
 	_para("%d riflemen against the %s." % [fit.size(), Game.tn(G.F + 1)], true)
 	_para("Men use their carried rounds. The party assembles at the parapet before crossing.", false, true)
+	# How the party goes over: everyone at once, or a first wave with the
+	# rest held in the trench to follow.
+	var waves: int = G.get("attackWaves", 1)
+	var plan_row := _row()
+	for n in [1, 2]:
+		var pick := func():
+			G.attackWaves = n
+			_key = ""
+		_button(("✓ " if waves == n else "") + ("All at once" if n == 1 else "Two waves"), pick, false, plan_row)
+	_para("Everyone climbs together: the most men reach the wire at once." if waves == 1 \
+		else "Half go first; the rest wait under cover and follow %d s later, once the enemy fire has turned on the first wave." % roundi(Combat.WAVE_GAP), false, true)
 	var order := func():
 		if Game.combat.order_attack():
 			tab = ""

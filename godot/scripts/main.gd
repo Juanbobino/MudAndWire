@@ -304,6 +304,13 @@ func _parse_capture_args() -> void:
 				e.alive = false
 		Game.G.trenches[3].captured = true
 		Game.G.F = 3
+	if "--pinned" in OS.get_cmdline_user_args():
+		# The front line under machine-gun fire: heads down.
+		for m in Game.in_t(Game.G.F, 0):
+			m.pinnedUntil = 1e9
+	if "--waves" in OS.get_cmdline_user_args():
+		# The next assault goes over in two waves.
+		Game.G.attackWaves = 2
 	if "--lost" in OS.get_cmdline_user_args():
 		# Our front line taken by the enemy: its garrison gone, our front back a line.
 		for m in Game.G.men:

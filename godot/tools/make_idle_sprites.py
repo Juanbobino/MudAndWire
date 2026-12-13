@@ -8,7 +8,8 @@ original sheets for men out of the fighting, and for climbing the ladders.
            the sling taken off, a hand of cards held up and one laid down);
 - climb0-7: going up a trench ladder side-on, hands and feet on the rungs in
            turn, the rifle slung across the back;
-- climbgrip: at the ladder's foot, hands up on the rungs, boots on the floor.
+- climbgrip: at the ladder's foot, bent over it with hands on the top rungs;
+- cower:   pinned down, crouched against the trench wall, hands on the helmet.
 
 Everything is painted pixel by pixel at the sheets' own resolution with the
 outline, cloth, shade and light colours of each side, so the new frames sit
@@ -266,6 +267,73 @@ def climb_frame(sheet, team, spec, phase, grip=False):
     return c
 
 
+def cower_frame(sheet, team, spec):
+    """Pinned down in the trench: crouched low against the wall, bent over,
+    both hands clamped on the helmet."""
+    vb, m = spec["walk"]
+    base, _ = crop(sheet, vb)
+    k = (vb[3] / 4) / m[3]
+    pad_top, pad_x = 10, 30
+    c = Canvas(base.width + 2 * pad_x, base.height + pad_top, (-m[0] * k + pad_x, -m[1] * k + pad_top), k)
+    body = Canvas(c.img.width, c.img.height, c.origin, k)
+    body.paste(base, vb, m)
+    remove_rifle(body.img, {**team, "head_rows": team["head_rows"] + pad_top - 8})
+    hip_row = round(body.px((0, 3.4))[1])
+    for y in range(hip_row, body.img.height):
+        for x in range(body.img.width):
+            body.img.putpixel((x, y), (0, 0, 0, 0))
+    drop = COWER_DROP
+    lean = math.radians(COWER_LEAN)
+    pivot = (spec["hip"] + 0.6, 3.4)
+
+    def placed(u):
+        # Bent forward about the hip, then lowered into the crouch.
+        dx, dy = u[0] - pivot[0], u[1] - pivot[1]
+        return (pivot[0] + dx * math.cos(lean) - dy * math.sin(lean),
+                pivot[1] + dx * math.sin(lean) + dy * math.cos(lean) + drop)
+
+    hip = (spec["hip"] + 0.6, 2.4 + drop)
+    shoulder = placed((1.4, -9.4))
+    P = c.px
+    hands = {False: placed((-0.6, -17.6)), True: placed((2.6, -17.0))}
+    feet = {False: (-3.2, 17.0), True: (3.4, 17.0)}
+
+    def leg(near):
+        colour = team["cloth"] if near else team["shade"]
+        foot = feet[near]
+        knee = _joint(hip, foot, 7.6, 7.6, -1.0)
+        paint_segment(c.img, P(hip), P(knee), 4.6, colour, team["outline"])
+        paint_segment(c.img, P(knee), P(foot), 4.0, colour, team["outline"])
+        f = P(foot)
+        paint_segment(c.img, (f[0] - 2.4, f[1]), (f[0] + 3.6, f[1]), 3.2, spec["boot"], team["outline"])
+
+    def arm(near):
+        colour = team["cloth"] if near else team["shade"]
+        hand = hands[near]
+        elbow = _joint(shoulder, hand, 5.4, 5.4, -1.0)
+        paint_segment(c.img, P(shoulder), P(elbow), 3.6, colour, team["outline"])
+        paint_segment(c.img, P(elbow), P(hand), 3.2, colour, team["outline"])
+        h = P(hand)
+        paint_segment(c.img, (h[0] - 1.0, h[1]), (h[0] + 1.0, h[1]), 2.8, team["skin"], team["outline"])
+
+    arm(False)
+    leg(False)
+    torso = Image.new("RGBA", c.img.size, (0, 0, 0, 0))
+    row = round(P((0, 2.6))[1])
+    back = min(x for x in range(body.img.width) if body.img.getpixel((x, row))[3] > 110)
+    sloped_rifle(torso, (back + 4.0, row), math.radians(72), 34.0)
+    torso.alpha_composite(body.img)
+    torso = torso.rotate(-math.degrees(lean), resample=Image.NEAREST, center=P(pivot))
+    c.img.alpha_composite(torso, (0, round(drop * k)))
+    leg(True)
+    arm(True)
+    return c
+
+
+COWER_DROP = 7.0    # how far the crouch lowers the body (sprite units)
+COWER_LEAN = 30.0   # degrees bent forward over the knees
+
+
 ## Climbing on the 45-degree ladder (sprite units: centre 0, feet at +17).
 BOOT_X = 0.5        # where the boot rail meets the level of his feet
 RAIL_GAP = 6.5      # the hand rail, this far above the boot rail on screen
@@ -289,6 +357,7 @@ def main():
         for i in range(CLIMB_PHASES):
             frames.append(("%s-climb%d" % (team_key, i), climb_frame(sheet, team, spec, i)))
         frames.append(("%s-climbgrip" % team_key, climb_frame(sheet, team, spec, 0, grip=True)))
+        frames.append(("%s-cower" % team_key, cower_frame(sheet, team, spec)))
     width = sum(c.img.width for _, c in frames) + 2 * len(frames)
     height = max(c.img.height for _, c in frames)
     out = Image.new("RGBA", (width, height), (0, 0, 0, 0))

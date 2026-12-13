@@ -65,7 +65,7 @@ static func frame(key: String) -> Dictionary:
 		return _frames[key]
 	var kind := key.get_slice("-", 1)
 	var sheet_key := "gunner" if kind == "gunner" else ("march" if kind.begins_with("march") \
-		else ("idle" if kind == "ease" or kind.begins_with("cards") or kind.begins_with("climb") else key.get_slice("-", 0)))
+		else ("idle" if kind == "ease" or kind == "cower" or kind.begins_with("cards") or kind.begins_with("climb") else key.get_slice("-", 0)))
 	var sheet: String = Config.SOLDIER_SHEETS[sheet_key]
 	var vb: Array = Config.FRAME_VIEWBOX[key]
 	var m: Array = Config.FRAME_METRICS[key]
@@ -543,6 +543,8 @@ func refresh(s: Dictionary, pose: Dictionary, delta: float, light: Color) -> voi
 		key = colour + "-ready"
 	elif pose_frame in ["ease", "look"]:
 		key = colour + "-ease"
+	elif pose_frame == "cower":
+		key = colour + "-cower"
 	_track_gait(Vector2(pose.x, pose.y), pose.walk)
 	# Both sheets face right; the enemy is mirrored, and walkers turn to face their way.
 	var flip: bool = (s.side == 1) != bool(pose.flip)

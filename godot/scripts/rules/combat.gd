@@ -108,6 +108,8 @@ func weight(s: Dictionary) -> float:
 	w *= 1.0 if s.fat < 35 else (0.85 if s.fat < 70 else 0.6)
 	if s.shaken > 0:
 		w *= 0.75
+	if pinned(s):
+		w *= 0.85
 	if s.role == "work":
 		w *= 0.5
 	return w
@@ -489,6 +491,7 @@ func bullet_step(dt: float) -> void:
 		b.y = b.ty
 		b.done = true
 		G.impacts.append({"x": b.tx, "y": b.ty, "age": 0.0, "kind": "rifle" if b.rifle else "mg"})
+		pin_near(b.tx, b.ty, b.side, PIN_TIME if not b.rifle else (1.2 if Game.rng.randf() < 0.25 else 0.0))
 		if not b.hit or not b.id:
 			continue
 		var target = Game.by_id(b.id)
@@ -506,6 +509,25 @@ func bullet_step(dt: float) -> void:
 	for p in G.impacts:
 		p.age += dt
 	G.impacts = G.impacts.filter(func(p): return p.age < 0.38)
+
+
+## Rounds striking close by pin men in their trench: for a moment they keep
+## their heads down instead of standing to the parapet, and shoot less well.
+## A machine gun's burst pins (PIN_TIME); a rifle round now and then makes a
+## man duck for a second.
+func pin_near(x: float, y: float, firing_side: int, time: float) -> void:
+	if time <= 0.0:
+		return
+	for s in G.men:
+		if not s.alive or s.wounded or s.side == firing_side or s.role != "line" or s.t < 0:
+			continue
+		var p := Game.pos_of(s)
+		if absf(p.x - x) < PIN_REACH and absf(p.y - y) < PIN_REACH * 1.6:
+			s.pinnedUntil = G.seconds + time
+
+
+static func pinned(s: Dictionary) -> bool:
+	return float(s.get("pinnedUntil", -1.0)) > Game.G.seconds
 
 
 # ---------- casualties (casualties-and-rotation.js) ----------
@@ -605,6 +627,12 @@ const LADDER_GAP := 1.6
 const LADDER_CLIMB := 1.4
 ## Seconds a man stands gripping the ladder before he climbs.
 const LADDER_GRIP := 0.5
+## How long a second wave waits in the trench after the first goes over.
+const WAVE_GAP := 10.0
+## How long a machine-gun burst keeps men's heads down, and how close
+## (map units) it must strike.
+const PIN_TIME := 2.5
+const PIN_REACH := 26.0
 
 
 ## The ladder plan for a party going over the top from trench t: the men are
@@ -629,6 +657,7 @@ func ladder_plan(t: int, ids: Array, starts: Dictionary) -> Dictionary:
 		queues[c[2]].append(c[1])
 		placed[c[1]] = true
 	var plan := {}
+	var waves: int = G.get("attackWaves", 1)
 	for ladder in queues:
 		var queue: Array = queues[ladder]
 		queue.sort_custom(func(a, b): return absf(start_y.call(a) - ladder) < absf(start_y.call(b) - ladder))
@@ -636,7 +665,15 @@ func ladder_plan(t: int, ids: Array, starts: Dictionary) -> Dictionary:
 			# The queue runs back along the step on the side the men came from.
 			var behind := 1.0 if start_y.call(queue[k]) >= ladder else -1.0
 			plan[queue[k]] = {"ladder": ladder, "col": 0.0, "row": k, "behind": behind,
-				"delay": k * LADDER_GAP}
+				"delay": k * LADDER_GAP, "wave": 1}
+	if waves == 2 and plan.size() >= 2:
+		# The back half of the party, taken from the ends of the queues, waits
+		# WAVE_GAP more under cover and follows the first wave over.
+		var order: Array = plan.keys()
+		order.sort_custom(func(a, b): return plan[a].row > plan[b].row or (plan[a].row == plan[b].row and plan[a].ladder > plan[b].ladder))
+		for i in plan.size() / 2:
+			plan[order[i]].delay += WAVE_GAP
+			plan[order[i]].wave = 2
 	return plan
 
 

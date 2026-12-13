@@ -453,6 +453,11 @@ func _presented(s: Dictionary, pose: Dictionary) -> Dictionary:
 	if absf(pose.x - Game.trench_x_at(s.t, pose.y)) > 6.0 or pose.get("frame", "") == "cards":
 		return pose
 	var G := Game.G
+	if Combat.pinned(s) and absf(pose.x - Game.trench_x_at(s.t, pose.y)) <= 6.0:
+		# Pinned: crouched low against the wall, off the fire step.
+		var low := pose.duplicate()
+		low.frame = "cower"
+		return low
 	var threat = G.assault[1 - s.side]
 	var defending: bool = threat != null and threat.to == s.t and not threat.engaged
 	var fired: bool = _at_the_lip(s)
