@@ -12,21 +12,17 @@ Compared on 13 December 2026, from `mud-and-wire.html`, whose code is the 58 fil
 
 | | Count |
 |---|---|
-| ✅ Present | 130 |
-| 🟡 Partial / different | 16 |
-| ❌ Missing | 23 |
-| ⛔ Removed on purpose | 2 |
+| ✅ Present | 155 |
+| 🟡 Partial / different | 11 |
+| ❌ Missing | 2 |
+| ⛔ Removed on purpose | 3 |
 
-The missing and partial features are spread across the game rather than grouped in one system. The biggest gaps are:
+**Update, 13 December 2026.** Everything you asked for is now back, except the three you left out: the status labels over trenches (#33), the mask service at the hospital (#72, and #143, which depends on it), and the assault crossing assessment notes (#54). Old browser saves (#167) are marked as removed, as you said they are not needed.
 
-1. **Machine-gun panel** (#57–61): you cannot man, unman or rotate the crew of your own machine guns.
-2. **Sleeping men** (#93–95): you cannot pick men in the dugout, wake only some of them, or give orders that wait until they wake.
-3. **Recon relief** (#110): the scout no longer swaps places with a support rifleman before he leaves.
-4. **Status labels over trenches** (#33): CONTESTED, PINNED, DIGGING IN, CUT OFF, WORKS, and the raid findings.
-5. **Sight overlay** (#40): "Show sight" for a selected soldier.
-6. **Journal warnings that point to the men concerned** (#132).
-7. **Training** (#160–165): the Captain Mercer conversation, the practice enemy attack, several lessons, and dragging the lesson panel.
-8. **The scripted campaign's enemy-collapse victory** (#152).
+What is still missing or partial:
+
+- #33 status labels over trenches, #54 crossing assessment notes, #72 and #143 mask service: left out at your request.
+- #6, #8, #11, #106, #121, #125, #127, #133, #170: small differences listed in the table.
 
 ---
 
@@ -43,7 +39,7 @@ The missing and partial features are spread across the game rather than grouped 
 | 7 | Colour accessibility modes (deuteranopia, protanopia, tritanopia) | ✅ | | |
 | 8 | Shape markers on the battlefield, so the side that owns a trench never depends on colour alone | 🟡 | Godot changes the flag colours; the separate shape markers drawn by `accessibilityBattlefieldMarkup` are not drawn | |
 | 9 | Rebindable keys; a key already in use is swapped | ✅ | | |
-| 10 | "Reset all settings" button (sound, colours and keys) | ❌ | Godot only has "Restore default keys" | |
+| 10 | "Reset all settings" button (sound, colours and keys) | ✅ | Added: "Reset all settings" beside "Restore default keys" | |
 | 11 | Rebindable multi-select key (hold to select several) | 🟡 | Fixed to Shift in Godot | |
 | 12 | The game pauses while settings are open, and settings are kept between sessions | ✅ | | |
 | 13 | Save and load (one slot) with a load confirmation | ✅ | | |
@@ -72,14 +68,14 @@ The missing and partial features are spread across the game rather than grouped 
 | 31 | Rain streaks, rain lighting, fog and mist | ✅ | | |
 | 32 | Flags on every trench showing who owns it; clicking a flag selects its garrison | ✅ | | |
 | 33 | **Status labels over each trench**: CONTESTED, PINNED, DIGGING IN n%, CUT OFF, WORKS, an observation-post marker, and raid findings (WIRE n%, MG WRECK OBSERVED, MG SILENCED n s, MG STATUS UNCONFIRMED) | ❌ | `trenchHud()`; Godot only labels works underway near the rear | |
-| 34 | "YOUR SECTOR / ENEMY SECTOR" labels during training | ❌ | | |
-| 35 | Rats shown on the battlefield during an infestation | ❌ | `companyRatsSvg()`; the rats are only in the menus in Godot | |
+| 34 | "YOUR SECTOR / ENEMY SECTOR" labels during training | ✅ | Added
+| 35 | Rats shown on the battlefield during an infestation | ✅ | Added: four rats run along the rear trenches | |
 | 36 | Supply and replacement parties walking up the rear route | ✅ | | |
 | 37 | Bodies stay where men fell (yours, and enemy dead you saw) | ✅ | | |
 | 38 | Bullets, muzzle flashes, impacts, shell bursts, gas and smoke clouds, the shells' flight | ✅ | | |
-| 39 | Hover text on soldiers: name, experience, trench, what he is doing; "Empty rifle — order back to rear stock"; "Morale low · relieve this soldier"; "Your trench — click to select its garrison" | ❌ | No hover text on the battlefield in Godot | |
-| 40 | **"Show sight" overlay** for a selected soldier: his field of view (walls, smoke, fog and dark cut it short), dashed lines to enemies he has confirmed, and fading marks where enemies were last seen | ❌ | `mwVisionOverlay`; the sight rules work in Godot but cannot be shown | |
-| 41 | Watch-sight summary in the orders panel ("Watch sight N map units · n visually confirmed contacts …") | ❌ | `mwVisionSummary` | |
+| 39 | Hover text on soldiers: name, experience, trench, what he is doing; "Empty rifle — order back to rear stock"; "Morale low · relieve this soldier"; "Your trench — click to select its garrison" | ✅ | Added: hover text on soldiers, guns, dugouts and flags | |
+| 40 | **"Show sight" overlay** for a selected soldier: his field of view (walls, smoke, fog and dark cut it short), dashed lines to enemies he has confirmed, and fading marks where enemies were last seen | ✅ | Added: Show sight / Hide sight under More | |
+| 41 | Watch-sight summary in the orders panel ("Watch sight N map units · n visually confirmed contacts …") | ✅ | Added | |
 | 42 | Click marker / aim ring for artillery | ✅ | | |
 | 43 | Camera pan and zoom | ✅ | | |
 
@@ -90,7 +86,7 @@ The missing and partial features are spread across the game rather than grouped 
 | 44 | Soldier sprites: standing, ready, prone, injured, stretcher, gunner | ✅ | | |
 | 45 | Walking legs driven by distance covered; marching with the rifle at the slope | ✅ | | |
 | 46 | Selection outline and glow | ✅ | | |
-| 47 | **Working animations**: digging and hammering, with the tool strokes timed to the work | ❌ | `WORK_STROKES` / `workFrameArt`; Godot workers just stand ready | |
+| 47 | **Working animations**: digging and hammering, with the tool strokes timed to the work | ✅ | Added: dig and hammer strokes built from the crew sprite | |
 | 48 | Cigarette and smoke for a man idling in a quiet trench | ✅ | | |
 | 49 | Enemy shows only the head and rifle over the parapet when firing | ✅ | New in Godot | |
 | 50 | Status under the selected soldier (rounds, morale) | ✅ | | |
@@ -105,11 +101,11 @@ The missing and partial features are spread across the game rather than grouped 
 | 54 | Assault: order it, form at the parapet, see the crossing assessment | 🟡 | The order works. The assessment notes are missing: "long, exposed crossing", "mud slows the crossing", "smoke screens the crossing", "visible wire remains at n%", "% have rifle rounds", "recent enemy report available / strength unconfirmed" | |
 | 55 | Recall an assault early in the crossing | ✅ | | |
 | 56 | Rotate (relief exchange with an adjacent line), with a plan to review first | ✅ | | |
-| 57 | **Machine-gun panel**: click your own gun to see crew, rounds, readiness and condition | ❌ | No friendly machine-gun object panel in Godot | |
-| 58 | **Man machine gun**: assign selected fit riflemen as the crew | ❌ | Friendly crews are only set at the start of a game | |
-| 59 | **Unman machine gun** | ❌ | | |
-| 60 | **Rotate gun crew**: a rested man walks over and exchanges with a tired gunner; the exchange is halted by cut routes or interrupted | ❌ | `mwRotateGun`, `mwGunRelief…` | |
-| 61 | "DESTROYED · rebuild required" with a link to "Rebuild in Trench works" | 🟡 | Rebuilding exists in Trench works; the gun panel's link does not | |
+| 57 | **Machine-gun panel**: click your own gun to see crew, rounds, readiness and condition | ✅ | Added: click a friendly gun or gunner | |
+| 58 | **Man machine gun**: assign selected fit riflemen as the crew | ✅ | Added, also "Crew machine gun" under More | |
+| 59 | **Unman machine gun** | ✅ | Added
+| 60 | **Rotate gun crew**: a rested man walks over and exchanges with a tired gunner; the exchange is halted by cut routes or interrupted | ✅ | Added: relief walks, halts at cut routes, turns back if the gun is lost | |
+| 61 | "DESTROYED · rebuild required" with a link to "Rebuild in Trench works" | ✅ | Added | |
 | 62 | Rest (send to the dugout), with a reason when it is too dangerous | ✅ | | |
 | 63 | Return to firing line | ✅ | | |
 | 64 | Rebuild parapet / repair rear or forward connection with the selected men | ✅ | | |
@@ -139,7 +135,7 @@ The missing and partial features are spread across the game rather than grouped 
 | 83 | Assault: lanes, taking cover in the open, fight in the trench, capture, consolidation | ✅ | | |
 | 84 | Retreat walks, men lying wounded in the open | ✅ | | |
 | 85 | Surplus men after an assault or a reinforcement with no billets | ✅ | | |
-| 86 | **Surplus: "commit them to a full assault"** (reserve assault forming at the parapet) | ❌ | Only "Send the men elsewhere · take the stores" is in Godot | |
+| 86 | **Surplus: "commit them to a full assault"** (reserve assault forming at the parapet) | ✅ | Added: "Launch a full assault" under Waiting for billets | |
 | 87 | Artillery: HE, gas (wind and flags), smoke, scatter, aim improved by fresh scouting | ✅ | | |
 | 88 | Pinned trench (suppression) | ✅ | | |
 
@@ -151,9 +147,9 @@ The missing and partial features are spread across the game rather than grouped 
 | 90 | Billets, fixed spots, idle positions in trenches | ✅ | | |
 | 91 | Routes: separate top and bottom damage, best route, travel time, men wait when cut | ✅ | | |
 | 92 | Rest in dugouts or shelters; waking (6 s) when shelled, gassed or alerted | ✅ | | |
-| 93 | **Choose men in the dugout panel** (select sleepers) | ❌ | `sleepSelect` | |
-| 94 | **Wake only the selected men / wake all** | 🟡 | Godot has one "Wake resting party" button | |
-| 95 | **Orders waiting for sleepers**: an order given to sleeping men is queued and passed on when they wake, and can be cancelled | ❌ | `mwQueueRestOrder`, `sleepCancelOrder`; in Godot, sleepers are woken immediately or the order is refused | |
+| 93 | **Choose men in the dugout panel** (select sleepers) | ✅ | Added | |
+| 94 | **Wake only the selected men / wake all** | ✅ | Added: "Wake selected men" and "Wake resting party" | |
+| 95 | **Orders waiting for sleepers**: an order given to sleeping men is queued and passed on when they wake, and can be cancelled | ✅ | Added: held orders with "Cancel waiting order" | |
 | 96 | Hospital: walking wounded, stretcher runs, recovery 90 s / 180 s, return to the trench | ✅ | | |
 | 97 | Men held for the officers' decision | ✅ | | |
 | 98 | NCOs: section leader effect; losing the last NCO | ✅ | | |
@@ -173,8 +169,8 @@ The missing and partial features are spread across the game rather than grouped 
 | 107 | Battalion support: trust, request rations and replacements, standard stores wagon | ✅ | | |
 | 108 | Support negotiation: counteroffers, the quartermaster's reply, accept the allocation, cooldowns, trust costs of repeated demands | ✅ | Rules are ported; the page is plainer than the HTML's "support sheet" | |
 | 109 | Reconnaissance: one scout, leaves after dark, two rations, returns at 06:00 with uncertain reports, may not return | ✅ | | |
-| 110 | **Recon front-line relief**: before he leaves, a fit support rifleman walks forward to cover the scout's post, and the scout walks back; the patrol waits for relief and a usable route, and is postponed by fighting | 🟡 | Godot holds the patrol during fighting, but there is no relief walk and no front-line cover check | |
-| 111 | **Recon setup dialog**: assigned soldier, expected return, the odds (10% complete · 30% one report missing · 40% two missing · 20% killed or captured), Confirm patrol | 🟡 | Godot has a single "Send … on recon" button; the odds text is not shown | |
+| 110 | **Recon front-line relief**: before he leaves, a fit support rifleman walks forward to cover the scout's post, and the scout walks back; the patrol waits for relief and a usable route, and is postponed by fighting | ✅ | Added | |
+| 111 | **Recon setup dialog**: assigned soldier, expected return, the odds (10% complete · 30% one report missing · 40% two missing · 20% killed or captured), Confirm patrol | ✅ | Added on the Reconnaissance page: roster, preview, odds, "Assign night patrol" | |
 | 112 | Intelligence: reported preparations, weather outlook, raid book, night watch | ✅ | | |
 | 113 | Captain's knowledge: only what has been reported appears in the calendar | ✅ | | |
 
@@ -205,7 +201,7 @@ The missing and partial features are spread across the game rather than grouped 
 | 129 | Company Overview cards with changes since 06:00 | ✅ | | |
 | 130 | Warnings by sector (urgent / warning) | ✅ | | |
 | 131 | Sector returns per trench | ✅ | | |
-| 132 | **"Find the men concerned"**: clicking a warning marks those men on the battlefield, lists them, and cycles through them with "Next soldier"; "Show battlefield" | ❌ | `mwAttention…` | |
+| 132 | **"Find the men concerned"**: clicking a warning marks those men on the battlefield, lists them, and cycles through them with "Next soldier"; "Show battlefield" | ✅ | Added | |
 | 133 | Field book folds: Stores & relief plan, men table, movements & expected arrivals, higher command's schedule, front-line orders | 🟡 | Godot has news and post folds; the other HTML folds are not found by name. Their content may be partly elsewhere | |
 | 134 | Morale reference guide and Rations & ledger guide | ✅ | | |
 | 135 | Night raid report (debrief) | ✅ | | |
@@ -235,8 +231,8 @@ The missing and partial features are spread across the game rather than grouped 
 | 149 | Defeat: no one left fit to hold the line | ✅ | | |
 | 150 | Scripted: relieved after the tour | ✅ | | |
 | 151 | Closing report: dispatch, remembrance, service record | ✅ | | |
-| 152 | **Scripted-campaign victory when the enemy breaks** ("The enemy company breaks and abandons its trenches" / "has no one left to hold the line") | ❌ | Missing from the Godot end checks | |
-| 153 | Closing button "Start regular campaign" after training | 🟡 | Godot ends training with its own page; the wording differs | |
+| 152 | **Scripted-campaign victory when the enemy breaks** ("The enemy company breaks and abandons its trenches" / "has no one left to hold the line") | ✅ | Added | |
+| 153 | Closing button "Start regular campaign" after training | ✅ | Now "Finish · Begin campaign" starts a fresh campaign, as in the HTML | |
 
 ## 12. Sound and atmosphere
 
@@ -254,10 +250,10 @@ The missing and partial features are spread across the game rather than grouped 
 | # | Feature in the HTML | Godot | Notes | Want back? |
 |---|---|---|---|---|
 | 160 | Lesson panel with steps, Next, Hide, Skip | ✅ | 12 lessons in Godot | |
-| 161 | **Captain Mercer**: a conversation in each lesson, with a question you can ask ("Ask") and his answer | ❌ | All the Mercer lines are missing | |
-| 162 | **Practice enemy attack** at the end ("Practice enemy attack" / "Continue without practice") | ❌ | | |
-| 163 | Lessons missing in Godot: **Keep the routes open**, **Relieve the front line** (rotation), **Rations, rounds and requests**, **Use the machine guns**, **Gas, smoke and bad weather**, **Company reports and conversations** | ❌ | The HTML has 18 lessons; Godot has 12 | |
-| 164 | **Drag the lesson panel**; it snaps to a corner and remembers where it was | ❌ | | |
+| 161 | **Captain Mercer**: a conversation in each lesson, with a question you can ask ("Ask") and his answer | ✅ | Added, with his portrait | |
+| 162 | **Practice enemy attack** at the end ("Practice enemy attack" / "Continue without practice") | ✅ | Added
+| 163 | Lessons missing in Godot: **Keep the routes open**, **Relieve the front line** (rotation), **Rations, rounds and requests**, **Use the machine guns**, **Gas, smoke and bad weather**, **Company reports and conversations** | ✅ | Added: all 18 lessons, with the original wording | |
+| 164 | **Drag the lesson panel**; it snaps to a corner and remembers where it was | ✅ | Added
 | 165 | Fold the lesson panel ("Show lesson" / "Hide lesson") | ✅ | | |
 
 ## 14. Behind the scenes (no gameplay effect)
@@ -265,7 +261,7 @@ The missing and partial features are spread across the game rather than grouped 
 | # | Feature in the HTML | Godot | Notes | Want back? |
 |---|---|---|---|---|
 | 166 | SVG/WebGL rendering, DOM syncing, render caching | ⛔ | Replaced by Godot's own rendering | |
-| 167 | Save-format compatibility with old browser saves | ❌ | The two save formats differ; not needed unless you want to carry over browser saves | |
+| 167 | Save-format compatibility with old browser saves | ⛔ | Not needed (your decision): old browser saves are not carried over | |
 | 168 | Seeded random streams for events, the captain's reports and the atmosphere | ✅ | | |
 | 169 | Gun-crew scene keys, vision cache | ✅ | Ported in another form | |
 | 170 | Error messages for broken saves (unsupported format, storage full) | 🟡 | Godot has its own messages | |

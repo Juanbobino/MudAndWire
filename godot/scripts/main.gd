@@ -43,6 +43,10 @@ func _ready() -> void:
 	start_screen.training_requested.connect(_start_training)
 	start_screen.settings_requested.connect(func(): hud.show_settings(true))
 	hud.journal_panel.tutorial_requested.connect(_start_training)
+	hud.tutorial.campaign_requested.connect(func(): _begin(start_screen.view, start_screen.mode, start_screen.difficulty))
+	battlefield.remark_requested.connect(func(kind, _id):
+		if kind == "trench" and hud.tutorial.active:
+			hud.tutorial.note("flag"))
 	hud.tutorial.finished.connect(func():
 		if Game.G.result == "":
 			_show_start())
@@ -227,6 +231,12 @@ func _parse_capture_args() -> void:
 	if "--training" in args:
 		start_screen.view = "angled"
 		_start_training()
+		for arg in args:
+			if arg.begins_with("--lesson="):
+				# Jump to a lesson, with Mercer's answer open.
+				hud.tutorial.step = int(arg.get_slice("=", 1))
+				hud.tutorial._asked = hud.tutorial.lesson().id
+				hud.tutorial._key = ""
 	elif not "--menu" in args:
 		_begin("angled", "scripted" if "--scripted" in args else "classic", "line")
 		Game.G.ui.briefing = "--briefing" in args

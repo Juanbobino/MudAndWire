@@ -157,9 +157,6 @@ func _ready() -> void:
 
 	tutorial = TutorialGuide.new()
 	add_child(tutorial)
-	tutorial.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	tutorial.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP, Control.PRESET_MODE_MINSIZE, 12)
-	tutorial.position.y += 52
 
 	# Notices (.toast): centred under the header.
 	toast_panel = _chip(Color("#23271ddd"), Color("#8e895f"), 5, 12, 8)

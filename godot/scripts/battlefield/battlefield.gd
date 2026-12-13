@@ -275,6 +275,7 @@ func _process(delta: float) -> void:
 			soldiers.erase(id)
 	_update_porters(delta, light)
 	_update_rats(light)
+	_update_sector_labels()
 	for t in flags.size():
 		flags[t].configure(Game.owner(t) == 0, Game.G.wind)
 	rear.refresh(rig.view == "top")
@@ -284,6 +285,31 @@ func _process(delta: float) -> void:
 	_update_daylight()
 	_update_ground(delta)
 	_update_ground_tint()
+
+
+## In training the map names the two sides (YOUR SECTOR / ENEMY SECTOR).
+var _sector_labels: Array[Label3D] = []
+
+
+func _update_sector_labels() -> void:
+	var training: bool = Game.G.get("tutorial", false)
+	if _sector_labels.is_empty() and training:
+		for spec in [["YOUR SECTOR", Vector2(80, 30), Color("#b9e4ef")], ["ENEMY SECTOR", Vector2(890, 30), Color("#f0c1b4")]]:
+			var label := Label3D.new()
+			label.text = spec[0]
+			label.font = UiTheme.bold()
+			label.font_size = 44
+			label.pixel_size = 0.011
+			label.outline_size = 12
+			label.modulate = spec[2]
+			label.outline_modulate = Color("#171914")
+			label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+			label.no_depth_test = true
+			label.position = TrenchTerrain.world(spec[1].x, spec[1].y, _ground(spec[1]) + 1.0 * S)
+			add_child(label)
+			_sector_labels.append(label)
+	for label in _sector_labels:
+		label.visible = training
 
 
 ## Ports companyRatsSvg(): while rats infest the stores, four of them run up
