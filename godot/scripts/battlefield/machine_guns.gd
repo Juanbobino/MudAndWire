@@ -16,15 +16,22 @@ const TOP := -10.0
 const HEIGHT := 17.558
 ## The muzzle end stays on the ground (uprightAt(direction * 26, -6)).
 const ANCHOR := Vector2(26.0, -6.0)
-## The least the gun is drawn toward the camera, and how far every part of
-## it must stand clear of the ground, in world units.
-const MIN_PULL := 0.2
-const CLEAR := 0.04
+## The tripod's feet, in the picture's coordinates (the middle of its legs,
+## at the bottom edge).
+const FEET := Vector2(6.0, TOP + HEIGHT)
+## How far out from the trench line the tripod stands (map units): the
+## picture's reach from grips to tripod plus the gunner's own reach.
+const STAND_OUT := 24.0
+## How much higher than his feet (relief units) the gun must stand for the
+## gunner's hands to fall on its grips.
+const HANDS_ABOVE := 12.5
+## Map units down the line that look the same as one relief unit of height
+## from the camera (LIFT / S × cot 52°).
+const SCREEN_TRADE := 1.624 * 0.7813
+const NUDGE := 0.06
 
 var ground: Callable
 var _sprites: Dictionary = {}
-## Per gun: [view direction, anchor, pull] last worked out.
-var _pulls: Dictionary = {}
 var _texture: AtlasTexture
 
 
@@ -51,56 +58,56 @@ func _sprite() -> Sprite3D:
 	return s
 
 
-## The end of the barrel in the scene. The drawing hangs from the muzzle
-## anchor on the ground, as in the original, with its tripod below the ground
-## line. To be depth-tested like the soldiers without the earth cutting into
-## it, it is drawn nearer along the line of sight, which leaves it where it was
-## on screen: just far enough that the whole lower edge of the picture clears
-## the ground in front of it (the parapet and the trench wall), and no further,
-## so a man standing in front of the gun still shows in front of it.
-func muzzle_world(t: int, index: int, h = null) -> Vector3:
-	var p: Dictionary = Game.combat.gun_position(t, index)
-	var d: float = p.direction
-	var at := Vector2(p.x + d * ANCHOR.x, p.y + ANCHOR.y)
-	if h == null:
-		h = ground.call(Vector2(p.x, p.y)) if ground.is_valid() else 0.0
-	var spot := TrenchTerrain.world(at.x, at.y, h)
+## Where the gun's tripod stands, on the map. The gunner keeps his place on
+## the trench floor (Game.machine_gun_crew_spot) and the gun stands on the
+## open ground just beyond the parapet, where its grips meet his hands: out
+## by the reach of the picture from grips to tripod, and as far down the
+## line as the camera's 52 degrees need for the gun standing higher than him
+## to be drawn at his hands (the view is orthographic, so this holds at every
+## zoom). The sandbags and the trodden pad are laid round this point.
+static func stand_point(t: int, index: int) -> Vector2:
+	var y := operator_y(index)
+	if TrenchTerrain.heights.is_empty():
+		return TrenchTerrain.across(t, y + 16.0, STAND_OUT).p if t >= 0 else Vector2.ZERO
+	var under := TrenchTerrain.relief_at(TrenchTerrain.across(t, y, 0.0).p)
+	var dy := 16.0
+	var p := Vector2.ZERO
+	for i in 3:
+		p = TrenchTerrain.across(t, y + dy, STAND_OUT).p
+		dy = SCREEN_TRADE * (TrenchTerrain.relief_at(p) - under - HANDS_ABOVE)
+	return p
+
+
+## The row of the gun's operator (machineGunCrewSpot(), slot 0).
+static func operator_y(index: int) -> float:
+	var gun_y: float = Combat.GUN_POSITIONS[index] if index < Combat.GUN_POSITIONS.size() else Combat.GUN_POSITIONS[0]
+	var best: float = Config.BILLET_ROWS[0]
+	for y in Config.BILLET_ROWS:
+		if absf(y - (gun_y - 6.0)) < absf(best - (gun_y - 6.0)):
+			best = y
+	return best
+
+
+## The tripod's feet in the scene, on the ground at the stand point.
+func feet_world(t: int, index: int) -> Vector3:
+	var p := stand_point(t, index)
+	var h: float = ground.call(p) if ground.is_valid() else 0.0
+	return TrenchTerrain.world(p.x, p.y, h)
+
+
+## The end of the barrel in the scene: the rounds leave from here.
+func muzzle_world(t: int, index: int, _h = null) -> Vector3:
+	var d: float = Game.combat.gun_position(t, index).direction
+	var stretch := 1.0 / cos(deg_to_rad(52.0))
+	return feet_world(t, index) + Vector3((ANCHOR.x - FEET.x) * d * S, (FEET.y - ANCHOR.y) * stretch * S, 0.0) + _nudge()
+
+
+## A hair toward the camera, so the feet never flicker into the mud.
+func _nudge() -> Vector3:
 	var camera := get_viewport().get_camera_3d() if is_inside_tree() else null
 	if camera == null:
-		return spot
-	var toward := (camera.global_position - spot).normalized()
-	var key := "%d:%d" % [t, index]
-	var cached: Array = _pulls.get(key, [])
-	if cached.is_empty() or not cached[0].is_equal_approx(toward) or not cached[1].is_equal_approx(spot):
-		cached = [toward, spot, _pull(spot, toward, p.direction)]
-		_pulls[key] = cached
-	return spot + toward * cached[2]
-
-
-## How far to bring the picture forward: every point of it that is drawn
-## (sampled over the whole picture) must stand above the
-## ground under it, with a little to spare.
-func _pull(spot: Vector3, toward: Vector3, d: float) -> float:
-	var stretch := 1.0 / cos(deg_to_rad(52.0))
-	var need := MIN_PULL
-	for i in 9:
-		var x := lerpf(LEFT, LEFT + WIDTH, i / 8.0) - ANCHOR.x
-		for j in 4:
-			var y := lerpf(TOP, TOP + HEIGHT, j / 3.0) - ANCHOR.y
-			# The point of the picture, before pulling: across the line of fire
-			# by x, down by y (stretched as the picture is).
-			var q := spot + Vector3(x * d * S, -y * stretch * S, 0.0)
-			# Pulling by k moves q by toward * k; find the least k that lifts
-			# it clear of the ground under its new place.
-			var k := need
-			for step in 24:
-				var at := q + toward * k
-				var g: float = ground.call(TrenchTerrain.map_point(at)) if ground.is_valid() else 0.0
-				if at.y >= g + CLEAR:
-					break
-				k += 0.06
-			need = maxf(need, k)
-	return need
+		return Vector3.ZERO
+	return camera.global_transform.basis.z * NUDGE
 
 
 func refresh(light: Color) -> void:
@@ -118,12 +125,10 @@ func refresh(light: Color) -> void:
 			if s == null:
 				s = _sprite()
 				_sprites[key] = s
-			var p: Dictionary = Game.combat.gun_position(t, gun.index)
-			var d: float = p.direction
-			var h: float = ground.call(Vector2(p.x, p.y)) if ground.is_valid() else 0.0
-			s.position = muzzle_world(t, gun.index, h)
-			# Offset of the sprite's centre from the muzzle anchor, in sprite pixels (y up).
-			var centre := Vector2(LEFT + WIDTH / 2.0, TOP + HEIGHT / 2.0) - ANCHOR
+			var d: float = Game.combat.gun_position(t, gun.index).direction
+			s.position = feet_world(t, gun.index) + _nudge()
+			# Offset of the sprite's centre from the tripod's feet, in sprite pixels (y up).
+			var centre := Vector2(LEFT + WIDTH / 2.0, TOP + HEIGHT / 2.0) - FEET
 			s.offset = Vector2(centre.x * d, -centre.y) / per_pixel
 			s.flip_h = d < 0
 			var crewed: bool = Game.owner(t) == 1 or not Game.combat.gun_crew(t, gun.index).is_empty()

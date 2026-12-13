@@ -238,23 +238,26 @@ func _sandbags(t: int) -> void:
 		row += 1
 
 
-## The horseshoe of bags round a machine gun, open toward its own trench:
-## three courses, each set half a bag round from the one below.
+## The horseshoe of bags round a machine gun's tripod (MachineGuns.stand_point),
+## open toward its own trench so the gunner can reach it: three courses, each
+## set half a bag round from the one below and a little smaller.
 func _emplacement(t: int, index: int) -> void:
-	var gun := Game.combat.gun_position(t, index)
-	var d: float = gun.direction
-	var centre := Vector2(gun.x + d * 5.0, gun.y - 1.0)
-	var radius := 24.0
+	var foot := MachineGuns.stand_point(t, index)
+	var y := MachineGuns.operator_y(index)
+	var line: Dictionary = TrenchTerrain.across(t, y, 0.0)
+	var outward: Vector2 = (TrenchTerrain.across(t, y, 1.0).p - line.p).normalized()
+	var centre := foot + outward * 5.0
 	var tops := {}
 	for course in 3:
 		var count := 9 - course
-		var spread := 124.0 - course * 14.0
+		var spread := deg_to_rad(220.0 - course * 26.0)
+		var radius := 13.0 - course * 0.7
 		for i in count:
-			var a := deg_to_rad(-spread / 2.0 + spread * i / (count - 1))
-			var out := Vector2(cos(a) * d, sin(a))
+			var a := -spread / 2.0 + spread * i / (count - 1)
+			var out := outward.rotated(a)
 			var p := centre + out * radius
 			var tangent := Vector2(-out.y, out.x)
-			var slot := roundi(rad_to_deg(a) / 7.0)
+			var slot := roundi(rad_to_deg(a) / 11.0)
 			var floor: float = tops.get(slot, -INF) if course > 0 else -INF
 			var top := _bag(p, tangent, floor)
 			for k in [slot - 1, slot, slot + 1]:

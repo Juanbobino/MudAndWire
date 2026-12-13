@@ -697,8 +697,10 @@ static func mg_emplacements() -> String:
 	var out := PackedStringArray()
 	for t in Config.XS.size():
 		for gun in Game.combat.guns(t):
-			var p := Game.combat.gun_position(t, gun.index)
-			out.append("<g transform=\"translate(%s %s) scale(%s 1)\">%s</g>" % [n(p.x), n(p.y), n(p.direction), mg_emplacement()])
+			# The trodden pad under the tripod, where the gun stands in the scene.
+			var d: float = Game.combat.gun_position(t, gun.index).direction
+			var p := MachineGuns.stand_point(t, gun.index)
+			out.append("<g transform=\"translate(%s %s) scale(%s 1)\">%s</g>" % [n(p.x - 2.0 * d), n(p.y), n(d), mg_emplacement()])
 	return "".join(out)
 
 
