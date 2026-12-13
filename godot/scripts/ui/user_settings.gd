@@ -35,6 +35,8 @@ const COLOUR_MODES := {
 const COLOUR_ORDER: Array[String] = ["off", "deuteranopia", "protanopia", "tritanopia"]
 
 static var colour_mode := "off"
+## Whether this player has had the first-day tour (FirstDayTour).
+static var toured := false
 static var bindings: Dictionary = {}
 static var _loaded := false
 
@@ -51,6 +53,7 @@ static func ensure_loaded() -> void:
 	for key in ["ambientEnabled", "ambientVolume", "combatVolume", "interfaceVolume", "backgroundEffects", "muted"]:
 		if cfg.has_section_key("sound", key):
 			Sound.settings[key] = cfg.get_value("sound", key)
+	toured = bool(cfg.get_value("tour", "firstDay", false))
 	var mode: String = cfg.get_value("display", "colourMode", "off")
 	colour_mode = mode if COLOUR_MODES.has(mode) else "off"
 	for action in CONTROLS:
@@ -64,6 +67,7 @@ static func save() -> void:
 	for key in Sound.settings:
 		cfg.set_value("sound", key, Sound.settings[key])
 	cfg.set_value("display", "colourMode", colour_mode)
+	cfg.set_value("tour", "firstDay", toured)
 	for action in bindings:
 		cfg.set_value("controls", action, bindings[action])
 	cfg.save(path)

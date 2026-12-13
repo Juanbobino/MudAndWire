@@ -17,6 +17,8 @@ signal game_over(text: String, won: bool)
 ## A sound the battle makes: kind as in soundPlay(), at map x, fired by side.
 signal sound_event(kind: String, x: float, side: int)
 signal craters_changed
+## The evening dispatch is read at seven (Command.evening_dispatch).
+const DISPATCH_MINUTE := 19.0 * 60.0
 
 ## Original speed multipliers: the simulation runs this many ticks per frame.
 const SPEEDS: Array[int] = [1, 2, 4, 8]
@@ -862,6 +864,8 @@ func tick(dt: float) -> void:
 	if G.dayMinute < previous_day:
 		G.dayCount += 1
 		command.campaign_morning()
+	if previous_day < DISPATCH_MINUTE and G.dayMinute >= DISPATCH_MINUTE:
+		G.ui.dispatch = true
 	if G.attackStage != null:
 		var longest: float = G.attackStage.dur
 		for d in G.attackStage.get("durations", {}).values():

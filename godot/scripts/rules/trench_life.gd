@@ -251,6 +251,7 @@ func sim_step(dt: float) -> void:
 				var task := "letter" if Game.rng.randf() < 0.5 else "clean"
 				set_idle(s, task, Game.rnd(25, 45))
 				if task == "letter":
+					G.dayLetters = int(G.get("dayLetters", 0)) + 1
 					s.morale = clampf(Game.soldier_morale(s) + LETTER_MORALE, 0, 100)
 				continue
 			if roll < 0.8 and t < G.F:

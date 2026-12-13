@@ -597,6 +597,8 @@ func casualty(s: Variant, x: float, y: float, cause: String) -> void:
 	if side == 0:
 		G.dayLosses += 1
 		G.campaignLosses += 1
+	elif witnessed:
+		G.dayEnemyLosses = int(G.get("dayEnemyLosses", 0)) + 1
 	G.sides[side].morale = clampf(G.sides[side].morale - moral_loss(4 if side == 0 and s.xp == 2 else 2, side), 0, 100)
 	if side == 0:
 		Game.command.record_result("death", label(s))

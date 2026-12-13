@@ -15,6 +15,8 @@ var pause_button: Button
 var settings_button: Button
 var orders: OrdersPanel
 var orders_paper: OrdersPaper
+var dispatch: EveningDispatch
+var tour: FirstDayTour
 var command_panel: CommandPanel
 var journal_panel: JournalPanel
 var settings_panel: SettingsPanel
@@ -167,6 +169,11 @@ func _ready() -> void:
 
 	orders_paper = OrdersPaper.new()
 	add_child(orders_paper)
+	dispatch = EveningDispatch.new()
+	add_child(dispatch)
+	tour = FirstDayTour.new()
+	add_child(tour)
+	tour.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP, Control.PRESET_MODE_MINSIZE, 64)
 	orders_paper.acknowledged.connect(func(): Game.G.ui.briefing = false)
 
 	closing_report = ClosingReport.new()
@@ -192,6 +199,7 @@ func _ready() -> void:
 		orders.tab = ""
 		speed_menu.visible = false
 		orders_paper.visible = false
+		dispatch.visible = false
 		closing_report.visible = false
 		if not Game.G.result.is_empty():
 			_game_over(Game.G.result, Game.G.won))
@@ -360,7 +368,7 @@ func _refresh_speed() -> void:
 func _refresh_pause() -> void:
 	var G := Game.G
 	var show: bool = not G.running and G.started and G.result == "" and not tutorial.active and not journal_panel.visible \
-		and not command_panel.visible and not orders_paper.visible and not speed_menu.visible and not orders.visible \
+		and not command_panel.visible and not orders_paper.visible and not dispatch.visible and not speed_menu.visible and not orders.visible \
 		and _aiming == "" and not settings_panel.visible
 	if show and not pause_menu.visible:
 		_pause_say("")
@@ -418,6 +426,16 @@ func _auto_open() -> void:
 		journal_panel.visible = false
 		command_panel.visible = false
 		orders_paper.open()
+	elif G.ui.get("dispatch", false) and not orders_paper.visible and not dispatch.visible:
+		G.ui.dispatch = false
+		journal_panel.visible = false
+		command_panel.visible = false
+		dispatch.open()
+	elif not UserSettings.toured and not tour.visible and not orders_paper.visible and G.started \
+			and not " ".join(OS.get_cmdline_user_args()).contains("--capture"):
+		UserSettings.ensure_loaded()
+		if not UserSettings.toured:
+			tour.begin()
 
 
 ## Opens the field guns in the orders panel (clicking the guns).

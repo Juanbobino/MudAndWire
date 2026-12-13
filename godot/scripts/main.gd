@@ -308,6 +308,11 @@ func _parse_capture_args() -> void:
 		# The front line under machine-gun fire: heads down.
 		for m in Game.in_t(Game.G.F, 0):
 			m.pinnedUntil = 1e9
+	if "--dispatch" in OS.get_cmdline_user_args():
+		# The evening dispatch, as it is read at seven.
+		Game.G.ui.dispatch = true
+	if "--tour" in OS.get_cmdline_user_args():
+		hud.tour.begin()
 	if "--veterans" in OS.get_cmdline_user_args():
 		# Two front-line men who have come through several actions.
 		for m in Game.in_t(Game.G.F, 0).slice(0, 2):

@@ -412,9 +412,48 @@ func campaign_morning() -> void:
 		G.dayCount, G.dayArrivals, G.dayLosses, roundi(s.gasMasks), roundi(s.equipment)])
 	G.dayArrivals = 0
 	G.dayLosses = 0
+	G.dayFront = G.F
+	G.dayEnemyLosses = 0
+	G.dayLetters = 0
 	process_calendar_events(G.dayCount)
 	Game.raids.night_watch_dawn()
 	Game.campaign.dawn_end()
+
+
+## The evening dispatch: how the day went, read at dusk (EveningDispatch).
+## Lines of [heading, text].
+func evening_dispatch() -> Array:
+	var s: Dictionary = G.sides[0]
+	var lines: Array = []
+	var front: int = G.get("dayFront", G.F)
+	var ground := "The line held where it stood this morning: the %s is still ours." % Game.tn(G.F)
+	if G.F > front:
+		ground = "Ground gained: the %s was taken today." % Game.tn(G.F)
+	elif G.F < front:
+		ground = "Ground lost: the enemy took the %s. Our front is now the %s." % [Game.tn(front), Game.tn(G.F)]
+	lines.append(["Ground", ground])
+	var lost: int = G.dayLosses
+	var wounded: int = G.men.filter(func(m): return m.alive and m.side == 0 and m.wounded).size()
+	var enemy: int = G.get("dayEnemyLosses", 0)
+	lines.append(["Casualties", "%s lost since dawn; %s wounded in the lines or in care. Enemy losses seen: %d." % [
+		"No men" if lost == 0 else ("1 man" if lost == 1 else "%d men" % lost),
+		"none" if wounded == 0 else str(wounded), enemy]])
+	var seen := ""
+	if Game.raids.rear_revealed():
+		seen = "Fresh reports in hand: the enemy rear can be seen for now."
+	else:
+		var rumours: Array = G.get("rumours", [])
+		var live := rumours.filter(func(r): return G.seconds - float(r.at) < Raids.RUMOUR_LIFE)
+		seen = "The enemy rear is in fog; no one has seen behind their front line." if live.is_empty() \
+			else "The enemy rear is in fog. %d rumours stand from the last look, %d minutes old." % [live.size(), roundi((G.seconds - float(live[0].at)) / 60.0)]
+	lines.append(["Scouting", seen])
+	var vets: int = G.men.filter(func(m): return m.alive and m.side == 0 and Combat.veteran(m)).size()
+	var letters: int = G.get("dayLetters", 0)
+	lines.append(["The men", "Company morale %d. %s%s" % [roundi(s.morale),
+		"%d letters written home today. " % letters if letters > 0 else "",
+		"%d veterans in the company." % vets if vets > 0 else "No veterans yet."]])
+	lines.append(["Stores", "%d rounds of work munitions, %.1f days of rations, %d field-gun shells." % [s.ammo, s.rations, s.shells]])
+	return lines
 
 
 ## Deliveries still to come, soonest first.
