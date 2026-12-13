@@ -159,7 +159,8 @@ func refresh(light: Color) -> void:
 	var per_pixel := WIDTH / REGION.size.x
 	for t in 6:
 		for gun in Game.combat.guns(t):
-			if gun.mgDestroyed:
+			# Guns in the enemy's fogged rear are not seen until scouted.
+			if gun.mgDestroyed or RearFog.hides(t):
 				continue
 			var key := "%d:%d" % [t, gun.index]
 			seen[key] = true

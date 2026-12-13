@@ -17,6 +17,8 @@ const GRENADE_FUSE := 0.7
 const REACH := 0.86
 const CROSSING := 40.0
 const INTEL_TIME := 900.0
+## How long an aerial observer's look keeps the enemy rear clear of fog.
+const AERIAL_LOOK := 300.0
 ## Reports that tighten artillery scatter (MW_COMBAT.artillery).
 const AIRCRAFT_SCATTER := 0.65
 const SCOUTED_SCATTER := 0.7
@@ -795,6 +797,7 @@ func intel_step() -> void:
 	if G.seconds >= k.nextAircraftAt:
 		k.nextAircraftAt = G.seconds + 600.0 + Game.rng.randf() * 900.0
 		if not Game.is_night() and not Game.is_rain() and G.fog < 0.3 and Game.rng.randf() < 0.42:
+			G.rearSeenUntil = G.seconds + AERIAL_LOOK
 			if enemy_situation().signs:
 				report_preparations("Friendly aerial observer", "Probable", "aircraft:%d" % G.dayCount)
 			Game.campaign.spot_enemy_operations("A friendly aerial observer")
@@ -809,6 +812,19 @@ func observe_enemy_shell(shell: Dictionary) -> void:
 	k.shells = k.shells.filter(func(at): return at >= G.seconds - 450)
 	if k.shells.size() >= 3 and Game.rng.randf() < 0.55:
 		report_preparations("Sentries: heavier shelling", "Rumour", "shelling:%d" % G.dayCount, true)
+
+
+## The enemy's lines behind their front trench lie in fog (RearFog) until
+## fresh scouting lifts it for a while: a scout raid or a night patrol that
+## brings its observations home (G.intel), or a friendly aerial observer's
+## clear look (G.rearSeenUntil).
+func rear_revealed() -> bool:
+	return G.intel > G.seconds or float(G.get("rearSeenUntil", -1.0)) > G.seconds
+
+
+## The first enemy trench hidden in fog: everything beyond their front line.
+func fogged_from() -> int:
+	return G.F + 2
 
 
 func current_reports() -> Array:

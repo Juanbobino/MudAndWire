@@ -328,6 +328,9 @@ func _parse_capture_args() -> void:
 			Game.G.dead.append({"x": 360.0 + i * 45.0, "y": 300.0 + i * 20.0, "side": i % 2, "witnessed": true, "id": 900 + i})
 	if "--rats" in OS.get_cmdline_user_args():
 		Game.campaign.start_rats()
+	if "--scouted" in OS.get_cmdline_user_args():
+		# Fresh scouting: the fog over the enemy rear lifted.
+		Game.G.intel = Game.G.seconds + Raids.INTEL_TIME
 	if "--chase" in OS.get_cmdline_user_args():
 		# A man of the support line after the rat in his trench.
 		for s in Game.in_t(1, 0):

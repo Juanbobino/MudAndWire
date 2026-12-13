@@ -35,6 +35,7 @@ var ordnance: OrdnanceEffects
 var rear: RearArea
 var props: TrenchProps
 var machine_guns: MachineGuns
+var rear_fog: RearFog
 var sight: SightOverlay
 var _hover: Label
 ## The widest the hover text runs before it wraps, in pixels.
@@ -100,6 +101,8 @@ func _ready() -> void:
 	add_child(rear)
 	props = TrenchProps.new()
 	add_child(props)
+	rear_fog = RearFog.new()
+	add_child(rear_fog)
 	machine_guns = MachineGuns.new()
 	machine_guns.ground = _ground
 	add_child(machine_guns)
@@ -264,7 +267,7 @@ func _process(delta: float) -> void:
 			view.visible = Game.raids.enemy_raider_visible(s)
 		else:
 			view.visible = (s.side == 0 or Game.vision.target_detected(0, s) or _at_the_lip(s) or _manning_fire(s)) \
-				and not duty.get("hidden", false)
+				and not duty.get("hidden", false) and not (s.side == 1 and s.t >= 0 and RearFog.hides(s.t))
 		if not view.visible:
 			continue
 		var pose: Dictionary = duty if not duty.is_empty() else Game.pos_of(s)
@@ -290,6 +293,7 @@ func _process(delta: float) -> void:
 		flags[t].configure(Game.owner(t) == 0, Game.G.wind)
 	rear.refresh(rig.view == "top")
 	machine_guns.refresh(light)
+	rear_fog.refresh(light, delta)
 	props.refresh()
 	_update_rings()
 	_update_object_highlight()
