@@ -7,7 +7,14 @@ extends RefCounted
 ## Ports updateTrenchLife(), setIdle(), beginWaitingSpotWalk() and
 ## advanceWaitingSpotWalks() of movement-and-work.js.
 
-const NAMES := {"smoke": "having a smoke", "walk": "walking the trench", "look": "looking about", "cards": "playing cards"}
+const NAMES := {"smoke": "having a smoke", "walk": "walking the trench", "look": "looking about", "cards": "playing cards", "chase": "chasing a rat"}
+## Rats: one scurries in every trench we hold, and four more run about the
+## rear lines while the stores are infested. Each dashes to a new spot along
+## the trench, then sits a while, on a track that is a pure function of time.
+const RAT_LEG := 3.4
+const RAT_DASH := 0.32
+## How far behind his rat a chasing man runs, in seconds of its track.
+const CHASE_LAG := 0.55
 ## Card players sit this far either side of the trench line, facing each other.
 const CARD_SEAT := 9.0
 ## Seconds to get up or sit down for a game.
@@ -90,6 +97,8 @@ func begin_cards(a: Dictionary, b: Dictionary) -> void:
 ## or {} when he is not at cards.
 func idle_position(s: Dictionary, base: Dictionary) -> Dictionary:
 	var a = visible_idle(s)
+	if a != null and a.kind == "chase":
+		return chase_position(s, base)
 	if a == null or a.kind != "cards" or _partner(s) == null:
 		return {}
 	var seat := Vector2(Game.trench_x_at(s.t, a.y) + CARD_SEAT * a.seat, a.y)
@@ -102,6 +111,71 @@ func idle_position(s: Dictionary, base: Dictionary) -> Dictionary:
 		var leaving := out < into
 		return {"x": p.x, "y": p.y, "walk": true, "flip": (seat.y < home.y) != leaving}
 	return {"x": p.x, "y": p.y, "walk": false, "flip": a.seat > 0.0, "frame": "cards"}
+
+
+## The rats about now: [{t, i}] by trench and number.
+func rats() -> Array:
+	var out := []
+	if G.is_empty() or G.F < 0:
+		return out
+	for t in range(0, G.F + 1):
+		out.append({"t": t, "i": t})
+	if Game.campaign.rats_active():
+		for i in 4:
+			out.append({"t": mini(G.F, i % 2), "i": 10 + i})
+	return out
+
+
+static func _rat_spot(i: int, leg: int) -> float:
+	var h := absi(hash([i, leg])) % 10007
+	return 120.0 + float(h) / 10007.0 * 340.0
+
+
+## Where rat i of trench t is at time `at`: {x, y, run, flip}.
+static func rat_point(t: int, i: int, at: float) -> Dictionary:
+	var u := at / RAT_LEG + i * 0.37
+	var leg := floori(u)
+	var f := u - leg
+	var from := _rat_spot(i, leg - 1)
+	var to := _rat_spot(i, leg)
+	var k := clampf(f / RAT_DASH, 0.0, 1.0)
+	var y := lerpf(from, to, k * k * (3.0 - 2.0 * k))
+	# Rats keep to the foot of a wall, changing sides now and then.
+	var side := 4.0 if absi(hash([i, leg, 7])) % 3 == 0 else -4.0
+	return {"x": Game.trench_x_at(t, y) + side, "y": y, "run": f < RAT_DASH, "flip": to < from}
+
+
+## Rarely, a man off watch near a rat goes after it. Danger ends the chase at
+## once, like any idle activity.
+func begin_chase(s: Dictionary) -> bool:
+	var here := Game.pos_of(s)
+	for r in rats():
+		if r.t != s.t:
+			continue
+		var p := rat_point(r.t, r.i, G.seconds)
+		if absf(p.y - here.y) < 110.0:
+			set_idle(s, "chase", Game.rnd(6, 10))
+			s.idle.rat = r.i
+			s.idleNext = G.seconds + Game.rnd(120, 300)
+			return true
+	return false
+
+
+## Where a man chasing a rat is, easing off from his place and back.
+func chase_position(s: Dictionary, base: Dictionary) -> Dictionary:
+	var a = visible_idle(s)
+	if a == null or a.kind != "chase":
+		return {}
+	var at: float = maxf(a.start, G.seconds - CHASE_LAG)
+	var r := rat_point(s.t, a.rat, at)
+	var home := Vector2(base.x, base.y)
+	var into := clampf((G.seconds - a.start) / 1.2, 0.0, 1.0)
+	var out := clampf((a.end - G.seconds) / 1.6, 0.0, 1.0)
+	var target := Vector2(Game.trench_x_at(s.t, r.y), r.y)
+	var p := home.lerp(target, minf(into, out))
+	var leaving := out < into
+	var ahead: Vector2 = target if not leaving else home
+	return {"x": p.x, "y": p.y, "walk": true, "flip": ahead.y < p.y if absf(ahead.y - p.y) > 0.5 else r.flip}
 
 
 ## Ports beginWaitingSpotWalk(): a stroll along the trench to a free place.
@@ -161,6 +235,8 @@ func sim_step(dt: float) -> void:
 			if s.get("idle") != null:
 				continue
 			var roll := Game.rnd(0.0, 1.0)
+			if roll < 0.035 and begin_chase(s):
+				continue
 			if roll < 0.4:
 				set_idle(s, "smoke", Game.rnd(16, 32))
 				continue

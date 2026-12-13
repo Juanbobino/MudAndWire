@@ -327,6 +327,12 @@ func _parse_capture_args() -> void:
 			Game.G.dead.append({"x": 360.0 + i * 45.0, "y": 300.0 + i * 20.0, "side": i % 2, "witnessed": true, "id": 900 + i})
 	if "--rats" in OS.get_cmdline_user_args():
 		Game.campaign.start_rats()
+	if "--chase" in OS.get_cmdline_user_args():
+		# A man of the support line after the rat in his trench.
+		for s in Game.in_t(1, 0):
+			if s.role == "line" and Game.life.begin_chase(s):
+				s.idle.start -= 3.0
+				break
 	if "--digging" in OS.get_cmdline_user_args():
 		# Two men of the second line rebuild its parapet.
 		Game.G.trenches[1].cond = 60.0

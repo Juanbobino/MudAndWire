@@ -485,6 +485,29 @@ func _events_init() -> void:
 		G.calendarEvents.append({"type": "companyOperation", "day": op.day, "status": op.status, "companyOperationId": op.id, "kind": op.kind})
 
 
+## Whether the company knows of an operation: our own offensives are ordered
+## from above, but an enemy offensive stays unknown until a reconnaissance
+## patrol or an aerial observer spots its preparations, or until it begins.
+func operation_known(op: Dictionary) -> bool:
+	return op.kind != "enemy" or op.status != "expected" or op.get("spotted", false)
+
+
+func operation_of(id: String) -> Variant:
+	for op in G.companyEvents.operations:
+		if op.id == id:
+			return op
+	return null
+
+
+## Patrols and observers who see the enemy's rear may find a coming offensive:
+## any enemy operation expected within the next six days becomes known.
+func spot_enemy_operations(source: String) -> void:
+	for op in G.companyEvents.operations:
+		if op.kind == "enemy" and op.status == "expected" and not op.get("spotted", false) and op.day <= G.dayCount + 6:
+			op.spotted = true
+			log_event("Enemy offensive expected", "%s reports troops, guns and stores gathering behind the enemy line. A regional enemy offensive is likely from %s." % [source, Command.date_text(op.day)])
+
+
 func _operation(kind: String, status: String) -> Variant:
 	for op in G.companyEvents.operations:
 		if op.kind == kind and op.status == status:

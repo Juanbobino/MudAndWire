@@ -16,6 +16,8 @@ const TOP := -10.0
 const HEIGHT := 17.558
 ## The muzzle end stays on the ground (uprightAt(direction * 26, -6)).
 const ANCHOR := Vector2(26.0, -6.0)
+## How far the gun is drawn toward the camera, in world units.
+const PULL := 0.9
 
 var ground: Callable
 var _sprites: Dictionary = {}
@@ -37,11 +39,30 @@ func _sprite() -> Sprite3D:
 	s.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 	s.shaded = false
 	s.double_sided = true
-	s.no_depth_test = true
-	s.render_priority = 1
+	# Depth-tested like the soldiers, so a man in front of the gun is drawn in
+	# front of it and one behind is hidden by it.
+	s.alpha_cut = SpriteBase3D.ALPHA_CUT_OPAQUE_PREPASS
 	s.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(s)
 	return s
+
+
+## The end of the barrel in the scene. The drawing hangs from the muzzle
+## anchor on the ground, as in the original, with its tripod below the ground
+## line; to be depth-tested like the soldiers without the mud cutting into it,
+## it is drawn PULL nearer along the line of sight, which leaves it exactly
+## where it was on screen.
+func muzzle_world(t: int, index: int, h = null) -> Vector3:
+	var p: Dictionary = Game.combat.gun_position(t, index)
+	var d: float = p.direction
+	var at := Vector2(p.x + d * ANCHOR.x, p.y + ANCHOR.y)
+	if h == null:
+		h = ground.call(Vector2(p.x, p.y)) if ground.is_valid() else 0.0
+	var spot := TrenchTerrain.world(at.x, at.y, h)
+	var camera := get_viewport().get_camera_3d() if is_inside_tree() else null
+	if camera == null:
+		return spot
+	return spot + (camera.global_position - spot).normalized() * PULL
 
 
 func refresh(light: Color) -> void:
@@ -62,7 +83,7 @@ func refresh(light: Color) -> void:
 			var p: Dictionary = Game.combat.gun_position(t, gun.index)
 			var d: float = p.direction
 			var h: float = ground.call(Vector2(p.x, p.y)) if ground.is_valid() else 0.0
-			s.position = TrenchTerrain.world(p.x + d * ANCHOR.x, p.y + ANCHOR.y, h)
+			s.position = muzzle_world(t, gun.index, h)
 			# Offset of the sprite's centre from the muzzle anchor, in sprite pixels (y up).
 			var centre := Vector2(LEFT + WIDTH / 2.0, TOP + HEIGHT / 2.0) - ANCHOR
 			s.offset = Vector2(centre.x * d, -centre.y) / per_pixel

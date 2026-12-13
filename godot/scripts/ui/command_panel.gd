@@ -425,11 +425,19 @@ func _month() -> void:
 		if day >= 1:
 			cell.add_child(_spaced("DAY %d" % day, 9, Color("#b1aa92"), UiTheme.body(), 0))
 		for e in G.calendarEvents:
-			if e.day == day and e.status != "cancelled":
+			if e.day == day and e.status != "cancelled" and _event_known(e):
 				cell.add_child(_event_chip(e))
 		if forecasts.has(day):
 			var f: Label = UiTheme.text_label("%s · %s" % [forecasts[day].text, forecasts[day].confidence.to_lower()], 8, Color("#c5c9b1"), UiTheme.italic())
 			cell.add_child(f)
+
+
+## An enemy offensive shows on the calendar only once it has been spotted.
+func _event_known(e: Dictionary) -> bool:
+	if e.type != "companyOperation":
+		return true
+	var op = Game.campaign.operation_of(e.get("companyOperationId", ""))
+	return op == null or Game.campaign.operation_known(op)
 
 
 func _event_chip(e: Dictionary) -> PanelContainer:

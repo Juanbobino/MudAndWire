@@ -1,35 +1,62 @@
 class_name TrenchProps
 extends Node3D
 ## Things built into the trenches, as models standing in the relief:
-## - the scaling ladders on every fire step, three to a trench, that assault
-##   parties climb to go over the top (Combat.LADDER_ROWS);
+## - the scaling ladders on every fire step that assault parties climb to go
+##   over the top (Combat.LADDER_ROWS);
+## - the sandbag horseshoe round every machine gun, ours and the enemy's;
 ## - the trench upgrades (trenchUpgradeArt in the original, where they are
-##   small flat marks): level 1 a sandbag parapet along the enemy-side lip,
-##   level 2 timber revetments shoring the rear wall, level 3 plank landings
-##   on the floor and boards facing the fire step.
+##   small flat marks): level 1 a sandbag parapet in staggered courses along
+##   the enemy-side crest, level 2 plank revetments lining the rear wall
+##   between posts, level 3 duckboards along the floor and boards facing the
+##   fire step.
+## Bags are rounded pillows and timber is in separate planks, each a little
+## different in colour and set, so the work reads as made by hand.
 
 const S := TrenchTerrain.S
 const LIFT := TrenchTerrain.LIFT
-## The original's timber bays and board landings (y of each station).
 ## How far a ladder's rails stand off the wall and parapet, in world units.
 const LADDER_CLEAR := 0.9 * LIFT
-const BAYS := [163.0, 225.0, 289.0, 389.0]
+## A sandbag, in map units: long, high, deep. Heights are stretched as the
+## figures are (1 / cos 52°) so the bags stand true beside the men.
+const BAG := Vector3(9.0, 2.8 / 0.6157, 5.6)
 
 const COLOURS := {
-	"bag": Color("#a48d68"), "bag_dark": Color("#86704f"),
+	"bag": Color("#7d6a4c"), "bag_dark": Color("#665639"), "bag_light": Color("#8f7b58"),
 	"wood": Color("#7a5a3a"), "wood_light": Color("#a07a4e"), "ladder": Color("#9c7b50"), "rung": Color("#b8935f"), "wood_dark": Color("#4a3622"),
 }
 
 var _key := ""
-var _layers: Dictionary = {}
-var _boxes: Dictionary = {}
+var _layers: Array = []
+## Collected pieces by mesh ("box" or "bag"): [transform, colour] pairs.
+var _parts: Dictionary = {}
+var _random := RandomNumberGenerator.new()
 
 
-func _material(colour: Color) -> StandardMaterial3D:
-	var m := StandardMaterial3D.new()
-	m.albedo_color = colour
-	m.roughness = 1.0
-	return m
+static func _mesh(kind: String) -> Mesh:
+	if kind == "bag":
+		var sphere := SphereMesh.new()
+		sphere.radius = 0.5
+		sphere.height = 1.0
+		sphere.radial_segments = 8
+		sphere.rings = 4
+		return sphere
+	var box := BoxMesh.new()
+	box.size = Vector3.ONE
+	return box
+
+
+## One piece from its centre and its three edge vectors (full lengths, world).
+func _put(kind: String, colour: Color, centre: Vector3, x: Vector3, y: Vector3, z: Vector3) -> void:
+	if not _parts.has(kind):
+		_parts[kind] = []
+	_parts[kind].append([Transform3D(Basis(x, y, z), centre), colour])
+
+
+## A colour a little lighter or darker, for hand-made variety.
+func _vary(name: String, amount := 0.08) -> Color:
+	var c: Color = COLOURS[name]
+	var k := _random.randf_range(-amount, amount)
+	return c.lightened(k) if k > 0.0 else c.darkened(-k)
 
 
 ## Collects one box: size in map units (along the trench, high, across), the
@@ -39,32 +66,33 @@ func _add(colour: String, size: Vector3, p: Vector2, height: float, angle: float
 	# z across it; tilt leans y about the trench line.
 	var basis := Basis(Vector3.UP, angle - PI / 2.0) * Basis(Vector3.RIGHT, tilt)
 	basis = basis.scaled_local(Vector3(size.x * S, size.y * S, size.z * S))
-	var t := Transform3D(basis, TrenchTerrain.world(p.x, p.y, height))
-	if not _boxes.has(colour):
-		_boxes[colour] = []
-	_boxes[colour].append(t)
+	_put("box", COLOURS[colour], TrenchTerrain.world(p.x, p.y, height), basis.x, basis.y, basis.z)
 
 
 func _build() -> void:
-	for layer in _layers.values():
+	for layer in _layers:
 		layer.queue_free()
 	_layers.clear()
-	for colour in _boxes:
+	for kind in _parts:
+		var list: Array = _parts[kind]
 		var mm := MultiMesh.new()
 		mm.transform_format = MultiMesh.TRANSFORM_3D
-		var mesh := BoxMesh.new()
-		mesh.size = Vector3.ONE
-		mm.mesh = mesh
-		mm.instance_count = _boxes[colour].size()
-		for i in mm.instance_count:
-			mm.set_instance_transform(i, _boxes[colour][i])
+		mm.use_colors = true
+		mm.mesh = _mesh(kind)
+		mm.instance_count = list.size()
+		for i in list.size():
+			mm.set_instance_transform(i, list[i][0])
+			mm.set_instance_color(i, list[i][1])
 		var node := MultiMeshInstance3D.new()
 		node.multimesh = mm
-		node.material_override = _material(COLOURS[colour])
+		var m := StandardMaterial3D.new()
+		m.vertex_color_use_as_albedo = true
+		m.roughness = 1.0
+		node.material_override = m
 		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(node)
-		_layers[colour] = node
-	_boxes.clear()
+		_layers.append(node)
+	_parts.clear()
 
 
 static func _near(y: float, rows: Array, gap: float) -> bool:
@@ -78,10 +106,15 @@ func refresh() -> void:
 	var G := Game.G
 	if G.is_empty() or TrenchTerrain.heights.is_empty():
 		return
-	var key := str([G.trenches.map(func(T): return T.upgrade), TrenchTerrain.with_sap, TrenchTerrain.built_front])
+	var guns := []
+	for t in Config.XS.size():
+		for gun in Game.combat.guns(t):
+			guns.append([t, gun.index, Game.owner(t)])
+	var key := str([G.trenches.map(func(T): return T.upgrade), TrenchTerrain.with_sap, TrenchTerrain.built_front, guns])
 	if key == _key:
 		return
 	_key = key
+	_random.seed = 0x5a4d
 	for t in Config.XS.size():
 		_ladders(t)
 		var level: int = G.trenches[t].upgrade
@@ -91,6 +124,8 @@ func refresh() -> void:
 			_revetments(t)
 		if level >= 3:
 			_landings(t)
+	for g in guns:
+		_emplacement(g[0], g[1])
 	_build()
 
 
@@ -131,57 +166,175 @@ func _ground_under(p: Vector2, along: Vector2) -> float:
 	return top
 
 
-## Two courses of sandbags along the enemy-side lip, leaving the connections,
-## the gun emplacements and the ladders clear.
+# ---------- sandbags ----------
+
+## One bag lying with its length along `dir` (a map direction) at map point p,
+## its bottom resting on `floor` (world height) or the ground under it.
+func _bag(p: Vector2, dir: Vector2, floor := -INF) -> float:
+	var length := BAG.x * _random.randf_range(0.9, 1.06)
+	var high := BAG.y * _random.randf_range(0.88, 1.08)
+	var deep := BAG.z * _random.randf_range(0.92, 1.06)
+	var side := Vector2(-dir.y, dir.x)
+	var ground := -INF
+	for c in [p + dir * length * 0.4, p - dir * length * 0.4, p + side * deep * 0.4, p - side * deep * 0.4, p]:
+		ground = maxf(ground, TrenchTerrain.relief_at(c) * LIFT)
+	var base := maxf(ground - 0.25 * S, floor)
+	var turn := _random.randf_range(-0.12, 0.12)
+	var d := dir.rotated(turn)
+	var x := Vector3(d.x, 0.0, d.y) * length * S
+	var z := Vector3(-d.y, 0.0, d.x) * deep * S
+	var y := Vector3.UP * high * S
+	var shade: String = ["bag", "bag", "bag_dark", "bag_light"][_random.randi() % 4]
+	_put("bag", _vary(shade, 0.06), Vector3(p.x * S, base + high * S * 0.5, p.y * S), x, y, z)
+	return base + high * S * 0.82
+
+
+## The across offset of the enemy-side crest at row y: where the ground
+## stands highest just beyond the fire step.
+static func _crest(t: int, y: float) -> float:
+	var best := 19.0
+	var top := -INF
+	for o in range(12, 29):
+		var h := TrenchTerrain.relief_at(TrenchTerrain.across(t, y, float(o)).p)
+		if h > top:
+			top = h
+			best = o
+	return best
+
+
+## A sandbag parapet along the enemy-side crest: two bags deep at the bottom,
+## a staggered course over them, a capping course on top. Gaps are left for
+## the connections, the gun emplacements and the ladders.
 func _sandbags(t: int) -> void:
-	var y := 2.0
+	var y := 4.0
 	var row := 0
-	while y < 520.0:
-		if not TrenchTerrain.is_open(y) and not _near(y, Combat.GUN_POSITIONS, 22.0) and not _near(y, Combat.LADDER_ROWS, 6.0):
-			var q: Dictionary = TrenchTerrain.across(t, y, 21.5)
-			var h := TrenchTerrain.relief_at(q.p) * LIFT
-			_add("bag" if row % 2 == 0 else "bag_dark", Vector3(6.0, 3.2, 5.0), q.p, h + 1.3 * S, q.angle)
-			var r: Dictionary = TrenchTerrain.across(t, y + 2.8, 21.0)
-			_add("bag_dark" if row % 2 == 0 else "bag", Vector3(5.6, 3.0, 4.6), r.p, h + 4.6 * S, r.angle)
-		y += 5.6
+	while y < 516.0:
+		if TrenchTerrain.is_open(y) or _near(y, Combat.GUN_POSITIONS, 24.0) or _near(y, Combat.LADDER_ROWS, 7.0):
+			y += BAG.x
+			row += 1
+			continue
+		var crest := _crest(t, y)
+		var line: Dictionary = TrenchTerrain.across(t, y, crest)
+		var along := Vector2(sin(line.angle), cos(line.angle))
+		var front: Vector2 = TrenchTerrain.across(t, y, crest + 2.2).p
+		var back: Vector2 = TrenchTerrain.across(t, y, crest - 2.2).p
+		var top := maxf(_bag(front, along), _bag(back, along))
+		var mid: Vector2 = TrenchTerrain.across(t, y + BAG.x * 0.5, crest).p
+		if not TrenchTerrain.is_open(y + BAG.x * 0.5):
+			var top2 := _bag(mid, along, top)
+			if row % 2 == 0:
+				_bag(TrenchTerrain.across(t, y, crest + 0.4).p, along, top2)
+		y += BAG.x
 		row += 1
 
 
-## Timber revetments: a plank wall with two posts against the rear wall.
+## The horseshoe of bags round a machine gun, open toward its own trench:
+## three courses, each set half a bag round from the one below.
+func _emplacement(t: int, index: int) -> void:
+	var gun := Game.combat.gun_position(t, index)
+	var d: float = gun.direction
+	var centre := Vector2(gun.x + d * 5.0, gun.y - 1.0)
+	var radius := 24.0
+	var tops := {}
+	for course in 3:
+		var count := 9 - course
+		var spread := 124.0 - course * 14.0
+		for i in count:
+			var a := deg_to_rad(-spread / 2.0 + spread * i / (count - 1))
+			var out := Vector2(cos(a) * d, sin(a))
+			var p := centre + out * radius
+			var tangent := Vector2(-out.y, out.x)
+			var slot := roundi(rad_to_deg(a) / 7.0)
+			var floor: float = tops.get(slot, -INF) if course > 0 else -INF
+			var top := _bag(p, tangent, floor)
+			for k in [slot - 1, slot, slot + 1]:
+				tops[k] = maxf(tops.get(k, -INF), top)
+
+
+# ---------- timber ----------
+
+## The rear wall at row y: the offsets where it leaves the floor and meets
+## the ground above, found from the relief.
+static func _wall(t: int, y: float, sign: float) -> Vector2:
+	var floor_h := TrenchTerrain.relief_at(TrenchTerrain.across(t, y, 0.0).p)
+	var bottom := 4.0
+	var top := 16.0
+	for o in range(2, 26):
+		var h := TrenchTerrain.relief_at(TrenchTerrain.across(t, y, sign * o).p)
+		if h < floor_h + 1.2:
+			bottom = o
+		if h < -1.0:
+			top = o + 1
+	return Vector2(bottom, maxf(top, bottom + 4.0))
+
+
+## Plank revetments lining the rear wall: boards laid along the trench up
+## the slope of the wall, held by dark posts every bay.
 func _revetments(t: int) -> void:
-	for y in BAYS:
-		var wall: Dictionary = TrenchTerrain.across(t, y, -10.5)
-		var floor_h := -15.0 * LIFT
-		var top := -2.0 * LIFT
-		_add("wood", Vector3(26.0, (top - floor_h) / S, 1.2), wall.p, (floor_h + top) / 2.0, wall.angle)
-		for k in 4:
-			var board := (k + 0.5) / 4.0
-			_add("wood_light", Vector3(25.6, 0.5, 1.3), wall.p, lerpf(floor_h, top, board), wall.angle)
-		for side in [-12.5, 12.5]:
-			var post: Dictionary = TrenchTerrain.across(t, y + side, -9.6)
-			_add("wood_dark", Vector3(1.6, (top - floor_h) / S + 2.0, 1.6), post.p, (floor_h + top) / 2.0 + 1.0 * S, post.angle)
+	var y := 4.0
+	var board := 7.0
+	while y < 516.0:
+		if TrenchTerrain.is_open(y):
+			y += board
+			continue
+		_planks(t, y, board, -1.0, 4)
+		y += board
 
 
-## Plank landings on the floor and boards facing the fire step.
+## Boards on one wall at row y, from its foot to its top, with a post at the
+## start of each length.
+func _planks(t: int, y: float, length: float, sign: float, count: int) -> void:
+	var wall := _wall(t, y, sign)
+	var along_p: Dictionary = TrenchTerrain.across(t, y, 0.0)
+	var along := Vector2(sin(along_p.angle), cos(along_p.angle))
+	var X := Vector3(along.x, 0.0, along.y) * length * 0.96 * S
+	var points := []
+	for k in count + 1:
+		var o := lerpf(wall.x, wall.y, float(k) / count)
+		var p: Vector2 = TrenchTerrain.across(t, y + length * 0.5, sign * o).p
+		points.append(Vector3(p.x * S, TrenchTerrain.relief_at(p) * LIFT + 0.35 * S, p.y * S))
+	for k in count:
+		var a: Vector3 = points[k]
+		var b: Vector3 = points[k + 1]
+		var Z := (b - a) * 0.92
+		var Y := X.cross(Z).normalized() * 0.7 * S
+		if Y.y < 0.0:
+			Y = -Y
+		_put("box", _vary("wood_light" if k % 2 == 0 else "wood", 0.1), (a + b) * 0.5 + Y * 0.5, X, Y, Z)
+	# A post at the start of the length, standing proud of the boards.
+	var foot: Vector3 = points[0]
+	var head: Vector3 = points[count]
+	var start := -X * 0.5
+	var post := (head - foot)
+	var thick := X.cross(post).normalized() * 1.4 * S
+	if thick.y < 0.0:
+		thick = -thick
+	_put("box", _vary("wood_dark", 0.06), (foot + head) * 0.5 + start + thick * 0.9, X.normalized() * 1.5 * S, thick, post * 1.06)
+
+
+## Duckboards along the floor, two runners under close slats, and boards
+## facing the fire step where there is one.
 func _landings(t: int) -> void:
-	for y in BAYS:
-		for k in 5:
-			var slat: Dictionary = TrenchTerrain.across(t, y - 10.0 + k * 5.0, -2.0)
-			_add("wood_light", Vector3(3.2, 0.8, 11.0), slat.p, -15.0 * LIFT + 0.4 * S, slat.angle)
-	for line in TrenchTerrain.fire_step_lines():
-		for i in range(1, line.size()):
-			var a: Vector2 = line[i - 1]
-			var b: Vector2 = line[i]
-			var mid := (a + b) / 2.0
-			var face := mid - Vector2(TrenchTerrain.facing(_trench_of(mid)) * TrenchTerrain.STEP_WIDTH / 2.0, 0.0)
-			var angle := atan2(b.x - a.x, b.y - a.y)
-			var riser := (TrenchTerrain.STEP_HEIGHT + 15.0) * LIFT
-			_add("wood", Vector3(a.distance_to(b), riser / S, 0.8), face, (TrenchTerrain.STEP_HEIGHT - 15.0) / 2.0 * LIFT, angle)
-
-
-static func _trench_of(p: Vector2) -> int:
-	var best := 0
-	for t in Config.XS.size():
-		if absf(Game.trench_x_at(t, p.y) - p.x) < absf(Game.trench_x_at(best, p.y) - p.x):
-			best = t
-	return best
+	var y := 3.0
+	while y < 517.0:
+		if TrenchTerrain.is_open(y):
+			y += 2.6
+			continue
+		var c: Dictionary = TrenchTerrain.across(t, y, 0.0)
+		var along := Vector2(sin(c.angle), cos(c.angle))
+		var floor_h := TrenchTerrain.relief_at(c.p) * LIFT
+		var across3 := Vector3(-along.y, 0.0, along.x) * TrenchTerrain.facing(t)
+		var A := Vector3(along.x, 0.0, along.y)
+		var at := Vector3(c.p.x * S, floor_h + 0.75 * S, c.p.y * S)
+		_put("box", _vary("wood_light", 0.1), at, A * 1.5 * S, Vector3.UP * 0.5 * S, across3 * 7.0 * S)
+		if int(y) % 13 < 3:
+			for side in [-2.6, 2.6]:
+				_put("box", _vary("wood_dark", 0.05), at + across3 * side * S - Vector3.UP * 0.5 * S, A * 13.0 * S, Vector3.UP * 0.6 * S, across3 * 1.1 * S)
+		y += 2.6
+	var y2 := 4.0
+	while y2 < 516.0:
+		if not TrenchTerrain.is_open(y2) and TrenchTerrain.facing(t) != 0:
+			var riser := TrenchTerrain.relief_at(TrenchTerrain.across(t, y2, TrenchTerrain.STEP_OFFSET).p)
+			if riser > -11.0 and riser < -4.0:
+				_planks(t, y2, 7.0, 1.0, 2)
+		y2 += 7.0

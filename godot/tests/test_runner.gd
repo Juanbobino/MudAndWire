@@ -29,6 +29,7 @@ func _ready() -> void:
 	_test_rotation()
 	_test_gun_crews()
 	_test_sleep_orders()
+	_test_hidden_offensive()
 	_test_support()
 	_test_deployment()
 	_test_stretcher()
@@ -589,6 +590,19 @@ func _test_gun_crews() -> void:
 	var new_ids: Array = Game.gun_crew(2, 0).map(func(s): return s.id)
 	check(not GC.changing_crew(2, 0) and new_ids.size() == 2 and not new_ids.any(func(id): return id in old_ids), "fresh men take over the gun")
 	check(old_ids.all(func(id): return Game.by_id(id).role == "line"), "the tired gunners go back to rifle duty")
+
+
+func _test_hidden_offensive() -> void:
+	Game.new_game("classic", "line")
+	var C := Game.campaign
+	var op = null
+	for o in Game.G.companyEvents.operations:
+		if o.kind == "enemy":
+			op = o
+	check(op != null and not C.operation_known(op), "an enemy offensive is unknown before any reconnaissance")
+	Game.G.dayCount = op.day - 3
+	C.spot_enemy_operations("A test patrol")
+	check(C.operation_known(op), "reconnaissance close to the date reveals the enemy offensive")
 
 
 func _test_sleep_orders() -> void:

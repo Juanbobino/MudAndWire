@@ -646,17 +646,9 @@ static func trench_upgrade_art() -> String:
 	for t in G.trenches.size():
 		var T: Dictionary = G.trenches[t]
 		var level: int = T.upgrade
-		var facing := 1 if t < 3 else -1
 		var pieces := PackedStringArray()
-		var place := func(piece: String, y: float, offset: float) -> String:
-			var x := Game.trench_x_at(t, y)
-			var slope := (Game.trench_x_at(t, y + 1) - Game.trench_x_at(t, y - 1)) / 2.0
-			return "<use href=\"#%s\" transform=\"translate(%s %s) rotate(%s) scale(%d 1) translate(%s 0)\"/>" % [piece, f2(x), n(y), f2(-deg(atan(slope))), facing, n(offset)]
-		if level >= 2:
-			for y in [163, 225, 289, 389]:
-				pieces.append(place.call("timber-bay", y, -17))
-				if level >= 3:
-					pieces.append(place.call("board-landing", y, -8.5))
+		# The sandbags, revetments and landings themselves stand in the scene
+		# as models (TrenchProps); the ground picture keeps only the dugouts.
 		if T.dugout:
 			pieces.append("<use href=\"#trench-dugout\" transform=\"%s\"/>" % dugout_transform(t))
 		details.append("<g class=\"trench-upgrade trench-upgrade-%d\">%s</g>" % [level, "".join(pieces)])
@@ -696,14 +688,8 @@ static func rifle_crate_alcoves() -> String:
 static func mg_emplacement() -> String:
 	if _cache.has("mg"):
 		return _cache.mg
-	var s := PackedStringArray()
-	for ring in [[25.0, 7, "#9b8359"], [20.0, 6, "#b49c6f"]]:
-		for i in ring[1]:
-			var a: float = deg_to_rad(-62.0 + 124.0 * i / (ring[1] - 1))
-			var x: float = 5 + ring[0] * cos(a)
-			var y: float = -1 + ring[0] * sin(a) * 0.95
-			s.append("<rect x=\"-2.7\" y=\"-4.4\" width=\"5.4\" height=\"8.8\" rx=\"1.5\" transform=\"translate(%s %s) rotate(%s)\" fill=\"%s\" stroke=\"#3a2d20\" stroke-width=\"1\"/>" % [f1(x), f1(y), f0(deg(a)), ring[2]])
-	_cache.mg = "<g class=\"mg-emplacement\"><ellipse cx=\"6\" cy=\"1\" rx=\"18\" ry=\"13\" fill=\"#6a5841\" opacity=\".7\"/>%s</g>" % "".join(s)
+	# The trodden pad; the sandbag horseshoe round the gun is a model (TrenchProps).
+	_cache.mg = "<g class=\"mg-emplacement\"><ellipse cx=\"6\" cy=\"1\" rx=\"18\" ry=\"13\" fill=\"#6a5841\" opacity=\".7\"/></g>"
 	return _cache.mg
 
 

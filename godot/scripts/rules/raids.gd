@@ -794,8 +794,10 @@ func intel_step() -> void:
 	k.lastFront = G.F
 	if G.seconds >= k.nextAircraftAt:
 		k.nextAircraftAt = G.seconds + 600.0 + Game.rng.randf() * 900.0
-		if not Game.is_night() and not Game.is_rain() and G.fog < 0.3 and enemy_situation().signs and Game.rng.randf() < 0.42:
-			report_preparations("Friendly aerial observer", "Probable", "aircraft:%d" % G.dayCount)
+		if not Game.is_night() and not Game.is_rain() and G.fog < 0.3 and Game.rng.randf() < 0.42:
+			if enemy_situation().signs:
+				report_preparations("Friendly aerial observer", "Probable", "aircraft:%d" % G.dayCount)
+			Game.campaign.spot_enemy_operations("A friendly aerial observer")
 
 
 ## Ports captainObserveEnemyShell(): repeated shelling may be registration fire.
@@ -1175,6 +1177,7 @@ func resolve_recon(roll := -1.0) -> void:
 		reports.append("Enemy supplies appear %s from observed transport." % _stock_word(_enemy_stock()))
 	if not "attack" in excluded:
 		var intel = report_preparations("Night reconnaissance patrol", "Probable", "night-recon:%d:%d" % [G.dayCount, m.soldierId])
+		Game.campaign.spot_enemy_operations("The night reconnaissance patrol")
 		reports.append("Attack preparations: %s %s · %s." % [intel.text, intel.reliability, intel.timing] if intel != null \
 			else "No clear assembly observed. An attack remains possible.")
 	notes("Night reconnaissance · " + m.soldierName, reports)

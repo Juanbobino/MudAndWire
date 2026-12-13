@@ -934,7 +934,7 @@ func _battalion_records() -> void:
 	for r in reports:
 		_body.add_child(_para("%s · %s %02d:%02d" % [r.title, Command.date_text(r.day), r.minute / 60, r.minute % 60], true))
 		_body.add_child(_para(r.text))
-	var ops: Array = G.companyEvents.operations.filter(func(op): return op.status != "expected" or op.day <= G.dayCount + 3)
+	var ops: Array = G.companyEvents.operations.filter(func(op): return C.operation_known(op) and (op.status != "expected" or op.day <= G.dayCount + 3))
 	for op in ops:
 		var what := "Friendly offensive" if op.kind == "friendly" else "Enemy offensive"
 		var when: String = "expected %s" % Command.date_text(op.day) if op.status == "expected" \

@@ -315,42 +315,47 @@ func _update_sector_labels() -> void:
 		label.visible = training
 
 
-## Ports companyRatsSvg(): while rats infest the stores, four of them run up
-## and down the rear trenches.
+## Ports companyRatsSvg(), and more: pixel rats scurry along the trenches we
+## hold (TrenchLife.rats), dashing and sitting up by turns, and a great many
+## more while the stores are infested. They stand upright like the men.
+const RAT_SHEET := "res://assets/sprites/rat.png"
+const RAT_FRAME := Vector2i(18, 10)
 var _rats: Array[Sprite3D] = []
 
 
-static func _rat_texture() -> Texture2D:
-	var svg := "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"-8 -3 12 7\" width=\"48\" height=\"28\" shape-rendering=\"crispEdges\"><path d=\"M-2 1l-3 1-2 -1\" fill=\"none\" stroke=\"#241b14\" stroke-width=\".8\"/><path d=\"M-2 -1H1L3 0 2 2H-2Z\" fill=\"#3d332b\" stroke=\"#171914\" stroke-width=\".6\"/><rect x=\"1\" y=\"-1\" width=\"1\" height=\"1\" fill=\"#665440\"/><path d=\"M-1 2v1M1 2v1\" stroke=\"#171914\" stroke-width=\".6\"/></svg>"
-	var image := Image.new()
-	image.load_svg_from_string(svg, 1.0)
-	return ImageTexture.create_from_image(image)
+func _rat_sprite() -> Sprite3D:
+	var rat := Sprite3D.new()
+	rat.texture = load(RAT_SHEET)
+	rat.region_enabled = true
+	rat.pixel_size = S * 0.5
+	# Feet on the ground: the frame is lifted by half its height.
+	rat.offset = Vector2(0.0, RAT_FRAME.y / 2.0)
+	rat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+	rat.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
+	rat.rotation = Vector3(0.0, CameraRig.YAW, 0.0)
+	rat.scale = Vector3(1.0, 1.0 / cos(CameraRig.ELEVATION), 1.0)
+	add_child(rat)
+	return rat
 
 
 func _update_rats(light: Color) -> void:
-	var active: bool = Game.campaign.rats_active()
-	if _rats.is_empty() and active:
-		var texture := _rat_texture()
-		for i in 4:
-			var rat := Sprite3D.new()
-			rat.texture = texture
-			rat.pixel_size = S * 12.0 / 48.0
-			rat.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
-			rat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-			rat.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
-			add_child(rat)
-			_rats.append(rat)
-	for i in _rats.size():
-		var rat := _rats[i]
-		var t := mini(Game.G.F, i % 2)
-		rat.visible = active and t >= 0
+	var list: Array = Game.life.rats()
+	while _rats.size() < list.size():
+		_rats.append(_rat_sprite())
+	var top := rig.view == "top"
+	for k in _rats.size():
+		var rat := _rats[k]
+		rat.visible = k < list.size()
 		if not rat.visible:
 			continue
-		var phase := fmod(Game.G.seconds * 0.12 + i * 1.7, TAU)
-		var y := 190.0 + (i * 91) % 190 + sin(phase) * 9.0
-		var p := Vector2(Game.trench_x_at(t, y) - 8.0, y)
-		rat.position = TrenchTerrain.world(p.x, p.y, _ground(p) + 0.6 * S)
-		rat.flip_h = cos(phase) < 0
+		var r: Dictionary = list[k]
+		var p := TrenchLife.rat_point(r.t, r.i, Game.G.seconds)
+		var frame := (2 + int(Game.G.seconds * 9.0 + r.i)) % 2 if p.run else 2
+		rat.region_rect = Rect2(frame * RAT_FRAME.x, 0, RAT_FRAME.x, RAT_FRAME.y)
+		rat.flip_h = p.flip
+		var at := Vector2(p.x, p.y)
+		rat.position = TrenchTerrain.world(at.x, at.y, _ground(at) - 0.1 * S)
+		rat.billboard = BaseMaterial3D.BILLBOARD_ENABLED if top else BaseMaterial3D.BILLBOARD_DISABLED
 		rat.modulate = light
 
 
@@ -664,7 +669,12 @@ func _muzzle_of(b: Dictionary) -> Variant:
 	if rig.view == "top":
 		return null
 	if b.get("machineGun", false):
+		# The gun whose barrel end is the round's origin.
 		var o := Vector2(b.originX, b.originY)
+		for t in Config.XS.size():
+			for gun in Game.combat.guns(t):
+				if Game.combat.gun_muzzle(t, gun.index).distance_to(o) < 1.0:
+					return machine_guns.muzzle_world(t, gun.index)
 		return TrenchTerrain.world(o.x, o.y, _ground(o))
 	var view = soldiers.get(b.get("shooter", -1))
 	return view.muzzle_world() if view != null else null
