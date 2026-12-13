@@ -239,17 +239,26 @@ func _draw_dead() -> void:
 			view.visible = false
 			continue
 		var d: Dictionary = shown[i]
-		var f := SoldierView.frame(("blue" if d.side == 0 else "red") + "-injured")
+		# The fallen figure from the sheet, standing in the scene like the living
+		# (2.5D): square to the camera, stretched to full height, on the ground.
+		var f := SoldierView.frame(("blue" if d.side == 0 else "red") + "-dead")
+		var flip: bool = (d.side == 1) != (int(d.get("id", i)) % 3 == 0)
 		view.visible = true
-		view.texture = f.texture
+		view.texture = SoldierView.outlined(f.texture, f.pixel_size / S)
 		view.pixel_size = f.pixel_size
-		view.offset = Vector2.ZERO
-		view.flip_h = d.side == 1
+		view.flip_h = flip
+		view.offset = Vector2(-f.offset.x if flip else f.offset.x, f.offset.y)
 		view.modulate = Color(0.62, 0.6, 0.56)
-		# Lying flat on the ground, turned a little differently for each man.
-		var turn := float(int(d.get("id", i)) % 7) * 0.4 - 1.2
-		view.rotation = Vector3(-PI / 2.0, turn, 0.0)
-		view.position = TrenchTerrain.world(d.x, d.y + 6.0, _height(d.x, d.y + 6.0, 0.04))
+		if top_view:
+			view.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+			view.rotation = Vector3.ZERO
+			view.scale = Vector3.ONE
+			view.position = TrenchTerrain.world(d.x, d.y + Config.FEET_OFFSET, 0.5)
+		else:
+			view.billboard = BaseMaterial3D.BILLBOARD_DISABLED
+			view.rotation = Vector3(0.0, CameraRig.YAW, 0.0)
+			view.scale = Vector3(1.0, 1.0 / cos(CameraRig.ELEVATION), 1.0)
+			view.position = TrenchTerrain.world(d.x, d.y, _height(d.x, d.y, 0.0))
 
 
 ## Concertina coils along each wired line, thinned where the wire is cut.

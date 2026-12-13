@@ -37,6 +37,8 @@ var props: TrenchProps
 var machine_guns: MachineGuns
 var sight: SightOverlay
 var _hover: Label
+## The widest the hover text runs before it wraps, in pixels.
+const HOVER_WIDTH := 340.0
 var atmosphere: AtmosphereOverlay
 ## The field gun's shell while the player picks a target, or "".
 var aiming := ""
@@ -116,7 +118,7 @@ func _ready() -> void:
 		var view = soldiers.get(id)
 		return _soldier_screen(view) if view != null and view.visible else null
 	overlay.add_child(sight)
-	_hover = UiTheme.text_label("", 12, Color("#efe6cc"))
+	_hover = UiTheme.text_label("", 12, Color("#efe6cc"), null, false)
 	var tip := PanelContainer.new()
 	tip.add_theme_stylebox_override("panel", UiTheme.box(Color(0.1, 0.1, 0.08, 0.92), Color("#847959"), 2, 8.0, 5.0))
 	tip.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -381,7 +383,7 @@ func _place(view: SoldierView, p: Vector2, lift := 0.0) -> void:
 func _presented(s: Dictionary, pose: Dictionary) -> Dictionary:
 	if rig.view == "top" or s.role != "line" or s.wounded or pose.get("walk", false) or s.t < 0 or s.t >= Config.XS.size():
 		return pose
-	if absf(pose.x - Game.trench_x_at(s.t, pose.y)) > 6.0:
+	if absf(pose.x - Game.trench_x_at(s.t, pose.y)) > 6.0 or pose.get("frame", "") == "cards":
 		return pose
 	var G := Game.G
 	var threat = G.assault[1 - s.side]
@@ -397,11 +399,22 @@ func _presented(s: Dictionary, pose: Dictionary) -> Dictionary:
 		shown.peek = true
 		shown.lift = 1.5 * TrenchTerrain.LIFT
 		return shown
-	if s.side == 0 and (G.standTo or fired or defending):
+	# Only the front line stands to on the fire step; the support and reserve
+	# lines have nobody to shoot at and wait on the trench floor at ease.
+	if s.side == 0 and ((G.standTo and s.t >= G.F) or fired or defending):
 		var step: Vector2 = TrenchTerrain.across(s.t, pose.y, TrenchTerrain.STEP_OFFSET).p
 		var shown := pose.duplicate()
 		shown.x = step.x
 		shown.y = step.y
+		return shown
+	var idle = Game.life.visible_idle(s) if s.side == 0 else null
+	if idle != null and idle.kind == "look":
+		var shown := pose.duplicate()
+		shown.frame = "look"
+		return shown
+	if s.side == 0 and s.t < G.F and pose.get("frame", "") == "":
+		var shown := pose.duplicate()
+		shown.frame = "ease"
 		return shown
 	return pose
 
@@ -601,7 +614,7 @@ static func soldier_hover(s: Dictionary) -> String:
 		if Duties.rest_role(s):
 			d += " · " + Game.duties.rest_description(s).to_lower()
 	var idle = s.get("idle")
-	var activity: String = {"walk": "walking the trench", "smoke": "having a smoke"}.get(idle.kind, "") if idle is Dictionary else ""
+	var activity: String = TrenchLife.NAMES.get(idle.kind, "") if idle is Dictionary else ""
 	var where: String = Game.tn(s.t) if s.t >= 0 else ""
 	var parts: Array = [d, Config.XPN[int(s.xp)]]
 	if where != "":
@@ -621,7 +634,22 @@ func _show_hover(at: Vector2) -> void:
 	tip.visible = text != ""
 	if text == "":
 		return
-	_hover.text = text
+	# Broken by hand between its " · " parts at a comfortable width: a wrapping
+	# label in a shrinking panel stands one letter to a line, or keeps an old
+	# height far too tall.
+	var font := _hover.get_theme_font("font")
+	var lines := PackedStringArray()
+	var line := ""
+	for part in text.split(" · "):
+		var joined := part if line == "" else line + " · " + part
+		if line != "" and font.get_string_size(joined, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x > HOVER_WIDTH:
+			lines.append(line + " ·")
+			line = part
+		else:
+			line = joined
+	lines.append(line)
+	_hover.text = "\n".join(lines)
+	tip.size = Vector2.ZERO
 	tip.reset_size()
 	var size := tip.get_combined_minimum_size()
 	var view := get_viewport().get_visible_rect().size

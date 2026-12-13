@@ -792,6 +792,9 @@ func pos_of(s: Dictionary) -> Dictionary:
 	if base == null:
 		base = trench_billet(clampi(s.t, 0, 5), 258.0)
 	if s.role == "line":
+		var seated := life.idle_position(s, base)
+		if not seated.is_empty():
+			return seated
 		var fight = G.assault[1 - s.side]
 		if fight != null and fight.engaged and fight.to == s.t and not s.wounded:
 			var phase: float = fmod(fight.engageTime + s.id * 0.83, 5.8)

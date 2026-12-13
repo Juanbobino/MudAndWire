@@ -60,7 +60,9 @@ var _smoke_clock := 0.0
 static func frame(key: String) -> Dictionary:
 	if _frames.has(key):
 		return _frames[key]
-	var sheet_key := "gunner" if key.ends_with("gunner") else ("march" if key.contains("march") else key.get_slice("-", 0))
+	var kind := key.get_slice("-", 1)
+	var sheet_key := "gunner" if kind == "gunner" else ("march" if kind.begins_with("march") \
+		else ("idle" if kind == "ease" or kind.begins_with("cards") or kind.begins_with("climb") else key.get_slice("-", 0)))
 	var sheet: String = Config.SOLDIER_SHEETS[sheet_key]
 	var vb: Array = Config.FRAME_VIEWBOX[key]
 	var m: Array = Config.FRAME_METRICS[key]
@@ -193,34 +195,9 @@ static func walker_frame(team: String, gait: String, phase_index: int, slant_ind
 
 
 ## Climbing a trench ladder, seen side-on: hands and feet go up the rungs
-## in turn (near hand with far foot), the rifle slung across the back. Eight
-## phases make one full cycle of two rungs. In walker units, y down, the
-## ladder leaning away toward the enemy on the right.
+## in turn, the rifle slung across the back. Eight pixel frames from the
+## idle sheet (tools/make_idle_sprites.py) make one cycle of two rungs.
 const CLIMB_PHASES := 8
-const CLIMB_SKIN := "#c9a27e"
-const CLIMB_HELMET := {"blue": "#66643c", "red": "#6c6e68"}
-
-
-## The joint between a and b for limbs of length l1 and l2, bent to `bend`.
-static func _joint(a: Vector2, b: Vector2, l1: float, l2: float, bend: float) -> Vector2:
-	var d := clampf(a.distance_to(b), 0.01, l1 + l2 - 0.01)
-	var along := (l1 * l1 - l2 * l2 + d * d) / (2.0 * d)
-	var high := sqrt(maxf(0.0, l1 * l1 - along * along))
-	var dir := (b - a) / maxf(0.01, a.distance_to(b))
-	return a + dir * along + Vector2(-dir.y, dir.x) * high * bend
-
-
-## Where a hand or foot is on the ladder at phase u: it grips and is pushed
-## down as the body rises, then reaches up to the next rung.
-static func _climb_reach(u: float, high: float, low: float) -> float:
-	if u < 0.72:
-		return lerpf(high, low, u / 0.72)
-	var t := (u - 0.72) / 0.28
-	return lerpf(low, high, t * t * (3.0 - 2.0 * t))
-
-
-static func _rung_x(y: float) -> float:
-	return 4.6 - y * 0.22
 
 
 # ---------- work strokes (soldier-rendering.js workFrameArt) ----------
@@ -299,79 +276,6 @@ static func work_frame(team: String, task: String, index: int) -> Dictionary:
 	var h := ceili(rect.size.y * k)
 	var svg := "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" viewBox=\"%.3f %.3f %.3f %.3f\" width=\"%d\" height=\"%d\">%s</svg>" % [
 		rect.position.x, rect.position.y, rect.size.x, rect.size.y, w, h, body]
-	var image := Image.new()
-	image.load_svg_from_string(svg, 1.0)
-	image.convert(Image.FORMAT_RGBA8)
-	var map_per_pixel := 1.0 / k
-	var centre := Vector2(rect.position.x + rect.size.x * 0.5, -(rect.position.y + rect.size.y * 0.5 - Config.FEET_OFFSET))
-	_frames[key] = {
-		"texture": ImageTexture.create_from_image(image),
-		"pixel_size": S * map_per_pixel,
-		"offset": centre / map_per_pixel,
-	}
-	return _frames[key]
-
-
-static func climb_frame(team: String, phase_index: int) -> Dictionary:
-	var key := "climb/%s/%d" % [team, phase_index]
-	if _frames.has(key):
-		return _frames[key]
-	var art: Dictionary = WALK_ART[team]
-	var k: float = art.scale / Config.SHEET_SCALE / 34.0
-	var p := float(phase_index) / CLIMB_PHASES
-	var hip := Vector2(-0.6, 0.8)
-	var shoulder := Vector2(1.9, -10.2)
-	var limbs := {}
-	for near in [false, true]:
-		var u := fmod(p + (0.0 if near else 0.5), 1.0)
-		var hand_y := _climb_reach(u, -19.0, -11.5)
-		var hand := Vector2(_rung_x(hand_y) + 0.4, hand_y)
-		var elbow := _joint(shoulder, hand, 5.6, 5.8, 1.0)
-		# The foot moves with the other hand.
-		var w := fmod(u + 0.5, 1.0)
-		var foot_y := _climb_reach(w, 5.0, 15.4)
-		var foot := Vector2(_rung_x(foot_y) - 1.6, foot_y)
-		var knee := _joint(hip, foot, 8.2, 8.0, -1.0)
-		limbs[near] = {"hand": hand, "elbow": elbow, "foot": foot, "knee": knee}
-	var rect := Rect2(-9.0, -21.0, 22.0, 38.6)
-	var out := PackedStringArray()
-	var line := func(pts: Array, colour: String, width: float) -> void:
-		var d := "M%.2f %.2f" % [pts[0].x, pts[0].y]
-		for i in range(1, pts.size()):
-			d += "L%.2f %.2f" % [pts[i].x, pts[i].y]
-		out.append("<path d=\"%s\" stroke=\"%s\" stroke-width=\"%.2f\"/>" % [d, colour, width])
-	var leg := func(l: Dictionary, colour: String) -> void:
-		line.call([hip, l.knee, l.foot], art.outline, 3.6)
-		line.call([hip, l.knee, l.foot], colour, 2.1)
-		line.call([l.foot + Vector2(-1.4, 0.2), l.foot + Vector2(2.4, 0.2)], art.boot, 2.3)
-	var arm := func(l: Dictionary, colour: String) -> void:
-		line.call([shoulder, l.elbow, l.hand], art.outline, 3.2)
-		line.call([shoulder, l.elbow, l.hand], colour, 1.8)
-		out.append("<circle cx=\"%.2f\" cy=\"%.2f\" r=\"1.05\" fill=\"%s\" stroke=\"%s\" stroke-width=\".5\"/>" % [l.hand.x, l.hand.y, CLIMB_SKIN, art.outline])
-	arm.call(limbs[false], art.shade)
-	leg.call(limbs[false], art.shade)
-	# The rifle slung across the back, muzzle up behind the shoulder.
-	line.call([Vector2(-4.4, -15.5), Vector2(1.2, 5.0)], "#1c1610", 2.0)
-	line.call([Vector2(-4.4, -15.5), Vector2(1.2, 5.0)], "#5a4127", 1.0)
-	# The haversack and the body, leaning in to the ladder.
-	out.append("<rect x=\"-4.6\" y=\"-7.6\" width=\"3.4\" height=\"5.2\" rx=\"1\" fill=\"%s\" stroke=\"%s\" stroke-width=\".7\" transform=\"rotate(13 -2.9 -5)\"/>" % [art.shade, art.outline])
-	line.call([hip, shoulder], art.outline, 7.4)
-	line.call([hip, shoulder], art.cloth, 6.0)
-	leg.call(limbs[true], art.cloth)
-	# Head turned up the ladder, under the helmet.
-	var head := shoulder + Vector2(0.4, -3.6)
-	out.append("<circle cx=\"%.2f\" cy=\"%.2f\" r=\"2.1\" fill=\"%s\" stroke=\"%s\" stroke-width=\".6\"/>" % [head.x + 0.4, head.y + 0.3, CLIMB_SKIN, art.outline])
-	var helmet: String
-	if team == "blue":
-		helmet = "M%.2f %.2fQ%.2f %.2f %.2f %.2fZ" % [head.x - 4.2, head.y - 0.4, head.x, head.y - 5.6, head.x + 4.2, head.y - 0.4]
-	else:
-		helmet = "M%.2f %.2fL%.2f %.2fQ%.2f %.2f %.2f %.2fL%.2f %.2fZ" % [head.x - 2.9, head.y + 1.0, head.x - 2.7, head.y - 1.4, head.x, head.y - 4.8, head.x + 2.6, head.y - 1.4, head.x + 2.8, head.y - 0.4]
-	out.append("<path d=\"%s\" fill=\"%s\" stroke=\"%s\" stroke-width=\".8\"/>" % [helmet, CLIMB_HELMET[team], art.outline])
-	arm.call(limbs[true], art.cloth)
-	var w := ceili(rect.size.x * k)
-	var h := ceili(rect.size.y * k)
-	var svg := "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"%.3f %.3f %.3f %.3f\" width=\"%d\" height=\"%d\"><g fill=\"none\" stroke-linejoin=\"round\" stroke-linecap=\"round\">%s</g></svg>" % [
-		rect.position.x, rect.position.y, rect.size.x, rect.size.y, w, h, "".join(out)]
 	var image := Image.new()
 	image.load_svg_from_string(svg, 1.0)
 	image.convert(Image.FORMAT_RGBA8)
@@ -605,7 +509,7 @@ func refresh(s: Dictionary, pose: Dictionary, delta: float, light: Color) -> voi
 		key = colour + "-peek"
 	elif pose.has("climb"):
 		# About three and a half cycles (seven rungs) from fire step to parapet.
-		key = "climb/%s/%d" % [colour, int(float(pose.climb) * 3.5 * CLIMB_PHASES) % CLIMB_PHASES]
+		key = "%s-climb%d" % [colour, int(float(pose.climb) * 3.5 * CLIMB_PHASES) % CLIMB_PHASES]
 	elif s.role == "mg":
 		key = colour + "-gunner"
 	elif pose_frame.begins_with("work/") and not pose.walk:
@@ -616,6 +520,10 @@ func refresh(s: Dictionary, pose: Dictionary, delta: float, light: Color) -> voi
 		key = "work/%s/%s/%d" % [colour, task, int(phase * WORK_FRAMES)]
 	elif pose_frame in ["prone", "stretcher"]:
 		key = colour + "-" + pose_frame
+	elif pose_frame == "cards" and not pose.walk:
+		# A hand held up, now and then a card played down, each man in his own time.
+		var phase := fmod(Game.G.seconds / 6.5 + s.id * 0.293, 1.0)
+		key = colour + "-cards%d" % (1 if phase < 0.08 else (2 if phase < 0.2 else (3 if phase < 0.5 else 0)))
 	elif pose.walk:
 		# Out of battle the men march with the rifle sloped on the shoulder.
 		var phase := int(_gait_distance / STRIDE * WALK_PHASES) % WALK_PHASES
@@ -625,17 +533,20 @@ func refresh(s: Dictionary, pose: Dictionary, delta: float, light: Color) -> voi
 		key = colour + "-injured"
 	elif pose_frame == "ready":
 		key = colour + "-ready"
+	elif pose_frame in ["ease", "look"]:
+		key = colour + "-ease"
 	_track_gait(Vector2(pose.x, pose.y), pose.walk)
 	# Both sheets face right; the enemy is mirrored, and walkers turn to face their way.
 	var flip: bool = (s.side == 1) != bool(pose.flip)
+	if pose_frame == "look" and not pose.walk:
+		# Looking about: turning one way, then the other.
+		flip = flip != (int(Game.G.seconds / 1.7 + s.id * 0.61) % 3 == 1)
 	if key != _frame_key or flip != _flip or _selected != _shown_selected:
 		_frame_key = key
 		_flip = flip
 		_shown_selected = _selected
 		var f: Dictionary
-		if key.begins_with("climb/"):
-			f = climb_frame(colour, int(key.get_slice("/", 2)))
-		elif key.begins_with("work/"):
+		if key.begins_with("work/"):
 			f = work_frame(colour, key.get_slice("/", 2), int(key.get_slice("/", 3)))
 		elif key.begins_with("walker/"):
 			var part := key.split("/")

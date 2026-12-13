@@ -1,12 +1,17 @@
 class_name TrenchLife
 extends RefCounted
-## Life in a quiet trench: men off watch light a cigarette or walk to another
+## Life in a quiet trench: men off watch light a cigarette, look about them,
+## sit down to a hand of cards with the man next along, or walk to another
 ## free place along the line. Anything dangerous (an assault, a raid, shells or
 ## gas nearby, stand-to in the front line) ends it at once.
 ## Ports updateTrenchLife(), setIdle(), beginWaitingSpotWalk() and
 ## advanceWaitingSpotWalks() of movement-and-work.js.
 
-const NAMES := {"smoke": "having a smoke", "walk": "walking the trench"}
+const NAMES := {"smoke": "having a smoke", "walk": "walking the trench", "look": "looking about", "cards": "playing cards"}
+## Card players sit this far either side of the trench line, facing each other.
+const CARD_SEAT := 9.0
+## Seconds to get up or sit down for a game.
+const CARD_SETTLE := 1.6
 
 var G: Dictionary:
 	get:
@@ -48,9 +53,55 @@ func set_idle(s: Dictionary, kind: String, duration: float) -> void:
 
 
 func clear_idle(s: Dictionary, delay := true) -> void:
+	var partner = _partner(s)
 	s.idle = null
+	if partner != null:
+		partner.idle = null
+		partner.idleNext = G.seconds + Game.rnd(8, 28)
 	if delay:
 		s.idleNext = G.seconds + Game.rnd(8, 28)
+
+
+func _partner(s: Dictionary) -> Variant:
+	var a = s.get("idle")
+	if a == null or a.kind != "cards":
+		return null
+	var p = Game.by_id(a.partner)
+	return p if p != null and p.get("idle") != null and p.idle.kind == "cards" and p.idle.partner == s.id else null
+
+
+## Two men of a rear trench on neighbouring places sit down to cards between them.
+func begin_cards(a: Dictionary, b: Dictionary) -> void:
+	var duration := Game.rnd(30, 55)
+	var pa := Game.pos_of(a)
+	var pb := Game.pos_of(b)
+	var y: float = (pa.y + pb.y) / 2.0
+	set_idle(a, "cards", duration)
+	set_idle(b, "cards", duration)
+	a.idle.partner = b.id
+	b.idle.partner = a.id
+	a.idle.seat = -1.0
+	b.idle.seat = 1.0
+	a.idle.y = y
+	b.idle.y = y
+
+
+## Where a man at cards sits, easing there from his place and back at the end;
+## or {} when he is not at cards.
+func idle_position(s: Dictionary, base: Dictionary) -> Dictionary:
+	var a = visible_idle(s)
+	if a == null or a.kind != "cards" or _partner(s) == null:
+		return {}
+	var seat := Vector2(Game.trench_x_at(s.t, a.y) + CARD_SEAT * a.seat, a.y)
+	var home := Vector2(base.x, base.y)
+	var into := clampf((G.seconds - a.start) / CARD_SETTLE, 0.0, 1.0)
+	var out := clampf((a.end - G.seconds) / CARD_SETTLE, 0.0, 1.0)
+	var q := minf(into, out)
+	var p := home.lerp(seat, q)
+	if q < 1.0:
+		var leaving := out < into
+		return {"x": p.x, "y": p.y, "walk": true, "flip": (seat.y < home.y) != leaving}
+	return {"x": p.x, "y": p.y, "walk": false, "flip": a.seat > 0.0, "frame": "cards"}
 
 
 ## Ports beginWaitingSpotWalk(): a stroll along the trench to a free place.
@@ -107,9 +158,22 @@ func sim_step(dt: float) -> void:
 		var safe: Array = Game.in_t(t, 0).filter(func(s): return s.role == "line" and not s.wounded \
 			and not s.has("localWalk") and s.get("resupplyTarget") == null and not danger(s) and G.seconds >= s.get("idleNext", 0.0))
 		for s in Game.shuffled(safe).slice(0, 2):
-			if Game.rnd(0.0, 1.0) < 0.55:
+			if s.get("idle") != null:
+				continue
+			var roll := Game.rnd(0.0, 1.0)
+			if roll < 0.4:
 				set_idle(s, "smoke", Game.rnd(16, 32))
 				continue
+			if roll < 0.6:
+				set_idle(s, "look", Game.rnd(7, 14))
+				continue
+			if roll < 0.8 and t < G.F:
+				var here_y: float = Game.pos_of(s).y
+				var mates: Array = safe.filter(func(m): return m.id != s.id and m.get("idle") == null \
+					and absf(Game.pos_of(m).y - here_y) <= 36.0)
+				if not mates.is_empty():
+					begin_cards(s, mates[0])
+					continue
 			var here := Game.pos_of(s)
 			var reserved := Game.reserved_waiting_spots(t)
 			var options: Array = Game.trench_waiting_spots(t).filter(func(q):

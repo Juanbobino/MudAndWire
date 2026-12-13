@@ -123,6 +123,8 @@ const SOLDIER_SHEETS := {
 	"gunner": "res://assets/sprites/gunners.png",
 	# Marching with the rifle at the slope (tools/make_march_sprites.py).
 	"march": "res://assets/sprites/soldiers-march.png",
+	# At ease, at cards and on the ladders (tools/make_idle_sprites.py).
+	"idle": "res://assets/sprites/soldiers-idle.png",
 }
 ## viewBox on the 4x sheet: x, y, w, h.
 const FRAME_VIEWBOX := {
@@ -137,6 +139,7 @@ const FRAME_VIEWBOX := {
 	"blue-gunner": [286, 184, 354, 621], "red-gunner": [1158, 126, 320, 676],
 	"blue-march1": [0, 0, 276, 372], "blue-march2": [284, 0, 276, 372],
 	"red-march1": [568, 0, 244, 400], "red-march2": [820, 0, 244, 400],
+	"blue-ease": [0, 0, 292, 372], "blue-cards0": [300, 0, 284, 196], "blue-cards1": [592, 0, 284, 196], "blue-cards2": [884, 0, 284, 196], "blue-cards3": [1176, 0, 284, 196], "blue-climb0": [1468, 0, 308, 380], "blue-climb1": [1784, 0, 308, 380], "blue-climb2": [2100, 0, 308, 380], "blue-climb3": [2416, 0, 308, 380], "blue-climb4": [2732, 0, 308, 380], "blue-climb5": [3048, 0, 308, 380], "blue-climb6": [3364, 0, 308, 380], "blue-climb7": [3680, 0, 308, 380], "red-ease": [3996, 0, 260, 400], "red-cards0": [4264, 0, 288, 212], "red-cards1": [4560, 0, 288, 212], "red-cards2": [4856, 0, 288, 212], "red-cards3": [5152, 0, 288, 212], "red-climb0": [5448, 0, 276, 408], "red-climb1": [5732, 0, 276, 408], "red-climb2": [6016, 0, 276, 408], "red-climb3": [6300, 0, 276, 408], "red-climb4": [6584, 0, 276, 408], "red-climb5": [6868, 0, 276, 408], "red-climb6": [7152, 0, 276, 408], "red-climb7": [7436, 0, 276, 408]
 }
 ## Placement box in map units: x, y, w, h (y = 17 is the feet).
 const FRAME_METRICS := {
@@ -151,6 +154,7 @@ const FRAME_METRICS := {
 	"blue-gunner": [-8.601, -13.0, 17.101, 30.0], "red-gunner": [-5.701, -13.0, 14.201, 30.0],
 	"blue-march1": [-10.493, -20.563, 28.096, 37.868], "blue-march2": [-10.849, -20.563, 28.096, 37.868],
 	"red-march1": [-8.461, -19.973, 22.667, 37.158], "red-march2": [-8.785, -19.973, 22.667, 37.158],
+	"blue-ease": [-11.307, -20.563, 29.725, 37.868], "blue-cards0": [-10.391, -2.646, 28.91, 19.952], "blue-cards1": [-10.391, -2.646, 28.91, 19.952], "blue-cards2": [-10.391, -2.646, 28.91, 19.952], "blue-cards3": [-10.391, -2.646, 28.91, 19.952], "blue-climb0": [-11.103, -21.072, 31.353, 38.683], "blue-climb1": [-11.103, -21.072, 31.353, 38.683], "blue-climb2": [-11.103, -21.072, 31.353, 38.683], "blue-climb3": [-11.103, -21.072, 31.353, 38.683], "blue-climb4": [-11.103, -21.072, 31.353, 38.683], "blue-climb5": [-11.103, -21.072, 31.353, 38.683], "blue-climb6": [-11.103, -21.072, 31.353, 38.683], "blue-climb7": [-11.103, -21.072, 31.353, 38.683], "red-ease": [-9.204, -19.973, 24.153, 37.158], "red-cards0": [-10.876, -2.322, 26.754, 19.694], "red-cards1": [-10.876, -2.322, 26.754, 19.694], "red-cards2": [-10.876, -2.322, 26.754, 19.694], "red-cards3": [-10.876, -2.322, 26.754, 19.694], "red-climb0": [-9.204, -20.716, 25.639, 37.902], "red-climb1": [-9.204, -20.716, 25.639, 37.902], "red-climb2": [-9.204, -20.716, 25.639, 37.902], "red-climb3": [-9.204, -20.716, 25.639, 37.902], "red-climb4": [-9.204, -20.716, 25.639, 37.902], "red-climb5": [-9.204, -20.716, 25.639, 37.902], "red-climb6": [-9.204, -20.716, 25.639, 37.902], "red-climb7": [-9.204, -20.716, 25.639, 37.902]
 }
 ## Feet sit 17 map units below a soldier's position.
 const FEET_OFFSET := 17.0

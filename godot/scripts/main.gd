@@ -286,6 +286,10 @@ func _parse_capture_args() -> void:
 			_save_walk_strip(arg.get_slice("=", 1))
 		if arg.begins_with("--climb-strip="):
 			_save_climb_strip(arg.get_slice("=", 1))
+		if arg.begins_with("--hover="):
+			# --hover=X,Y: the hover text at screen point (X, Y).
+			var at := arg.get_slice("=", 1).split(",")
+			get_tree().create_timer(0.6).timeout.connect(battlefield._show_hover.bind(Vector2(float(at[0]), float(at[1]))))
 		if arg.begins_with("--work-strip="):
 			_save_work_strip(arg.get_slice("=", 1))
 	for arg in OS.get_cmdline_user_args():
@@ -299,6 +303,24 @@ func _parse_capture_args() -> void:
 				e.alive = false
 		Game.G.trenches[3].captured = true
 		Game.G.F = 3
+	if "--idle" in OS.get_cmdline_user_args():
+		# The support line off watch: two men at cards, one looking about.
+		var men: Array = Game.in_t(1, 0).filter(func(s): return s.role == "line")
+		men.sort_custom(func(a, b): return Game.pos_of(a).y < Game.pos_of(b).y)
+		Game.life.begin_cards(men[1], men[2])
+		for s in [men[1], men[2]]:
+			s.idle.start -= 3.0
+		Game.life.set_idle(men[4], "look", 60.0)
+	if "--wounded" in OS.get_cmdline_user_args():
+		# Wounded men lying out in no man's land and one sitting in the front trench.
+		var men: Array = Game.in_t(Game.G.F, 0)
+		for i in 4:
+			var w: Dictionary = men[i]
+			w.wounded = true
+			if i < 3:
+				w.injury = {"x": 330.0 + i * 40.0, "y": 230.0 + i * 25.0}
+		for i in 3:
+			Game.G.dead.append({"x": 360.0 + i * 45.0, "y": 300.0 + i * 20.0, "side": i % 2, "witnessed": true, "id": 900 + i})
 	if "--rats" in OS.get_cmdline_user_args():
 		Game.campaign.start_rats()
 	if "--digging" in OS.get_cmdline_user_args():
@@ -475,7 +497,7 @@ func _save_climb_strip(path: String) -> void:
 	var row := 0
 	for team in ["blue", "red"]:
 		for i in SoldierView.CLIMB_PHASES:
-			var img: Image = SoldierView.climb_frame(team, i).texture.get_image()
+			var img: Image = SoldierView.frame("%s-climb%d" % [team, i]).texture.get_image()
 			img.convert(Image.FORMAT_RGBA8)
 			out.blend_rect(img, Rect2i(Vector2i.ZERO, img.get_size()), Vector2i(i * 80 + 5, row * 110 + 3))
 		row += 1
