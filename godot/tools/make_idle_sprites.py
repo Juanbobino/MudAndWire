@@ -7,7 +7,8 @@ original sheets for men out of the fighting, and for climbing the ladders.
 - cards0-3: sitting on the trench floor playing cards (the sitting frame with
            the sling taken off, a hand of cards held up and one laid down);
 - climb0-7: going up a trench ladder side-on, hands and feet on the rungs in
-           turn, the rifle slung across the back.
+           turn, the rifle slung across the back;
+- climbgrip: at the ladder's foot, hands up on the rungs, boots on the floor.
 
 Everything is painted pixel by pixel at the sheets' own resolution with the
 outline, cloth, shade and light colours of each side, so the new frames sit
@@ -177,15 +178,16 @@ def _reach(u, high, low):
     return low + (high - low) * t * t * (3 - 2 * t)
 
 
-def rung_x(y):
-    return 5.4 - y * 0.2
-
-
-def climb_frame(sheet, team, spec, phase):
+def climb_frame(sheet, team, spec, phase, grip=False):
+    """On a trench ladder, which on screen lies at about 45 degrees (the
+    trench is shallow beside the men): he leans into it like a man on steep
+    stairs, hands on its upper rail ahead of him, boots on the rungs of its
+    lower rail. The boot rail runs through (BOOT_X, 17), the hand rail
+    RAIL_GAP above it; both rise one unit for each unit forward."""
     vb, m = spec["walk"]
     base, _ = crop(sheet, vb)
     k = (vb[3] / 4) / m[3]
-    pad_top, pad_x = 10, 8
+    pad_top, pad_x = 10, 30
     c = Canvas(base.width + 2 * pad_x, base.height + pad_top, (-m[0] * k + pad_x, -m[1] * k + pad_top), k)
     body = Canvas(c.img.width, c.img.height, c.origin, k)
     body.paste(base, vb, m)
@@ -196,17 +198,33 @@ def climb_frame(sheet, team, spec, phase):
         for x in range(body.img.width):
             body.img.putpixel((x, y), (0, 0, 0, 0))
     hip = (spec["hip"] + 0.6, 2.4)
-    shoulder = (1.4, -9.4)
+    lean = math.radians(LEAN_GRIP if grip else LEAN)
+    pivot = (hip[0], 3.4)
+
+    def leaned(u):
+        dx, dy = u[0] - pivot[0], u[1] - pivot[1]
+        return (pivot[0] + dx * math.cos(lean) - dy * math.sin(lean),
+                pivot[1] + dx * math.sin(lean) + dy * math.cos(lean))
+
+    shoulder = leaned((1.4, -9.4))
     p = phase / CLIMB_PHASES
     limbs = {}
     for near in (False, True):
         u = (p + (0.0 if near else 0.5)) % 1.0
-        hy = _reach(u, -19.5, -12.5)
-        hand = (rung_x(hy) + 0.3, hy)
-        elbow = _joint(shoulder, hand, 5.4, 5.4, 1.0)
         w = (u + 0.5) % 1.0
-        fy = _reach(w, 7.2, 16.6)
-        foot = (rung_x(fy) - 1.4, fy)
+        # A boot rides down its rung as he rises (BODY_RISE a cycle), then
+        # steps up to a higher one; a hand slides down the rail more slowly
+        # and moves up in its turn.
+        fy = _reach(w, 17.0 - BODY_RISE * 0.72, 17.0)
+        hy = _reach(u, HAND_HIGH, HAND_LOW)
+        if grip:
+            fy = 17.0
+        foot = (BOOT_X + (17.0 - fy) - (0.0 if near or not grip else 2.4), fy)
+        hand = (BOOT_X + (17.0 - RAIL_GAP - hy) - (0.0 if near else 1.2), hy)
+        if grip:
+            # Bent to the ladder's top rungs, which reach about his waist.
+            hand = GRIP_NEAR if near else GRIP_FAR
+        elbow = _joint(shoulder, hand, 5.4, 5.4, 1.0)
         knee = _joint(hip, foot, 7.6, 7.6, -1.0)
         limbs[near] = (hand, elbow, foot, knee)
     P = c.px
@@ -232,17 +250,32 @@ def climb_frame(sheet, team, spec, phase):
         paint_segment(c.img, (h[0] - 1.0, h[1]), (h[0] + 1.0, h[1]), 2.8, team["skin"], team["outline"])
         c.img.putpixel((round(h[0]), round(h[1] + 1)), team["skin_shade"] + (255,))
 
-    # Back to front: far limbs, the slung rifle, the body, the near limbs.
+    # Back to front: far limbs, the leaning torso with the rifle slung across
+    # its back, the near limbs.
     arm(False)
     leg(False)
-    # Slung across the back: the butt at the back of the hips, behind the pack.
+    torso = Image.new("RGBA", c.img.size, (0, 0, 0, 0))
     row = round(P((0, 2.6))[1])
     back = min(x for x in range(body.img.width) if body.img.getpixel((x, row))[3] > 110)
-    sloped_rifle(c.img, (back + 4.0, row), math.radians(72), 34.0)
-    c.img.alpha_composite(body.img)
+    sloped_rifle(torso, (back + 4.0, row), math.radians(72), 34.0)
+    torso.alpha_composite(body.img)
+    torso = torso.rotate(-math.degrees(lean), resample=Image.NEAREST, center=P(pivot))
+    c.img.alpha_composite(torso)
     leg(True)
     arm(True)
     return c
+
+
+## Climbing on the 45-degree ladder (sprite units: centre 0, feet at +17).
+BOOT_X = 0.5        # where the boot rail meets the level of his feet
+RAIL_GAP = 6.5      # the hand rail, this far above the boot rail on screen
+BODY_RISE = 13.0    # how far he rises in one full cycle (two steps)
+HAND_HIGH = -5.0    # a hand takes the rail this high …
+HAND_LOW = 1.5      # … and lets go this low
+LEAN = 24.0         # degrees forward while climbing
+LEAN_GRIP = 34.0    # and bent over it at the foot, holding on
+GRIP_NEAR = (11.5, 5.0)  # his hands then, on the top rungs
+GRIP_FAR = (9.5, 7.0)
 
 
 def main():
@@ -255,6 +288,7 @@ def main():
             frames.append(("%s-cards%d" % (team_key, i), cards_frame(sheet, team, spec, i)))
         for i in range(CLIMB_PHASES):
             frames.append(("%s-climb%d" % (team_key, i), climb_frame(sheet, team, spec, i)))
+        frames.append(("%s-climbgrip" % team_key, climb_frame(sheet, team, spec, 0, grip=True)))
     width = sum(c.img.width for _, c in frames) + 2 * len(frames)
     height = max(c.img.height for _, c in frames)
     out = Image.new("RGBA", (width, height), (0, 0, 0, 0))

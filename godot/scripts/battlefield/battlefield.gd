@@ -272,11 +272,16 @@ func _process(delta: float) -> void:
 			continue
 		var pose: Dictionary = duty if not duty.is_empty() else Game.pos_of(s)
 		view.set_upright(rig.view != "top")
+		pose = _gripping(s, pose)
 		pose = _presented(s, pose)
-		if pose.has("climb") and rig.view != "top":
+		if (pose.has("climb") or pose.get("grip", false)) and rig.view != "top":
 			var spot := _climb_spot(pose)
-			_place(view, spot[0])
+			# The body hangs just behind the ladder, boots and hands on its
+			# rungs ahead of him.
+			_place(view, spot[0] - Vector2(TrenchTerrain.facing(s.t) * BEHIND_LADDER, 0.0))
 			view.position.y = spot[1]
+			pose = pose.duplicate()
+			pose.climbPhase = spot[2]
 		else:
 			_place(view, Vector2(pose.x, pose.y), pose.get("lift", 0.0))
 		# The ring circles the body: in the top-down view the figure extends up the screen.
@@ -378,20 +383,55 @@ func _update_rats(light: Color) -> void:
 ## A climber goes up the rungs of the ladder he stands at (TrenchProps
 ## .ladders), from its foot to its head on the parapet, then steps off onto
 ## the ground beyond. Returns the map point and the height of his feet.
+## While an attack forms up, the man at the foot of a ladder takes hold of
+## it, hands up on the rungs, ready to climb at the whistle.
+func _gripping(s: Dictionary, pose: Dictionary) -> Dictionary:
+	if rig.view == "top" or not Game.G.attackPending or pose.has("climb") or pose.get("walk", false) \
+			or s.wounded or s.role not in ["line", "assaultAssembly"]:
+		return pose
+	var ladder := TrenchProps.ladder_at_foot(Vector2(pose.x, pose.y))
+	if ladder.is_empty():
+		return pose
+	var held := pose.duplicate()
+	held.grip = true
+	held.climbTop = [ladder.head.x, ladder.head.y]
+	return held
+
+
 func _climb_spot(pose: Dictionary) -> Array:
-	var f: float = pose.climb
 	var top := Vector2(pose.climbTop[0], pose.climbTop[1])
 	var ladder := TrenchProps.ladder_near(top)
+	var f: float = pose.get("climb", 0.0)
 	if ladder.is_empty():
 		var foot := TrenchTerrain.STEP_HEIGHT * TrenchTerrain.LIFT
-		return [Vector2(pose.x, pose.y), lerpf(foot, _ground(top), clampf(f, 0.0, 1.0))]
+		return [Vector2(pose.x, pose.y), lerpf(foot, _ground(top), clampf(f, 0.0, 1.0)), f * 3.5]
+	var low: float = ladder.low - 0.2 * TrenchTerrain.LIFT
+	var high: float = ladder.high - 0.4 * TrenchTerrain.LIFT
+	# The frames' limbs are drawn for a fixed body rise per cycle; a cycle is
+	# set to an even number of rungs, so each boot comes down on a rung and
+	# stays put on it while he pulls himself up.
+	var rung: float = (ladder.high - ladder.low) / TrenchTerrain.LIFT / 7.6
+	var cycle: float = 2.0 * maxf(1.0, roundf(CLIMB_HALF_STRIDE / rung)) * rung
+	if pose.get("grip", false):
+		return [ladder.foot, low, -1.0]
 	var rise := clampf(f / 0.85, 0.0, 1.0)
+	var climbed: float = (high - low) / TrenchTerrain.LIFT
 	if f < 0.85:
 		var p: Vector2 = (ladder.foot as Vector2).lerp(ladder.head, rise)
-		return [p, lerpf(ladder.low, ladder.high - 0.4 * TrenchTerrain.LIFT, rise)]
+		return [p, lerpf(low, high, rise), CLIMB_START + climbed * rise / cycle]
 	var off := (f - 0.85) / 0.15
 	var q: Vector2 = (ladder.head as Vector2).lerp(top, off)
-	return [q, lerpf(ladder.high - 0.4 * TrenchTerrain.LIFT, _ground(top), off)]
+	return [q, lerpf(high, _ground(top), off), CLIMB_START + (climbed + off * climbed * 0.15 / 0.85) / cycle]
+
+
+## The climbing frames lift the body 6.5 units (sprite units, one per relief
+## unit on screen) for each boot's push (make_idle_sprites BODY_RISE / 2); the
+## cycle starts with the near boot leaving the floor.
+const CLIMB_HALF_STRIDE := 6.5
+const CLIMB_START := 0.22
+## How far behind the ladder line a climber's middle is drawn: the frames
+## put the rung under his lower boot half a unit ahead of it (climb_frame).
+const BEHIND_LADDER := 0.5
 
 
 func _place(view: SoldierView, p: Vector2, lift := 0.0) -> void:
@@ -407,7 +447,8 @@ func _place(view: SoldierView, p: Vector2, lift := 0.0) -> void:
 ## - an enemy rifleman seen only because he fired, from cover in his trench,
 ##   shows just his head and rifle over the parapet, and only while firing.
 func _presented(s: Dictionary, pose: Dictionary) -> Dictionary:
-	if rig.view == "top" or s.role != "line" or s.wounded or pose.get("walk", false) or s.t < 0 or s.t >= Config.XS.size():
+	if rig.view == "top" or s.role != "line" or s.wounded or pose.get("walk", false) or s.t < 0 or s.t >= Config.XS.size() \
+			or pose.get("grip", false):
 		return pose
 	if absf(pose.x - Game.trench_x_at(s.t, pose.y)) > 6.0 or pose.get("frame", "") == "cards":
 		return pose
@@ -469,7 +510,7 @@ func _manning_fire(s: Dictionary) -> bool:
 ## The supply and replacement parties walking up the rear route.
 func _update_porters(delta: float, light: Color) -> void:
 	var seen := {}
-	var figure := {"side": 0, "role": "supply", "wounded": false}
+	var figure := {"id": -1, "side": 0, "role": "supply", "wounded": false, "alive": true, "t": -1}
 	for p in Game.command.porters():
 		seen[p.key] = true
 		var view: SoldierView = porters.get(p.key)
@@ -480,7 +521,7 @@ func _update_porters(delta: float, light: Color) -> void:
 		view.set_upright(rig.view != "top")
 		_place(view, Vector2(p.x, p.y))
 		view.ring.position.z = -Config.FEET_OFFSET * S if rig.view == "top" else 0.0
-		view.refresh(figure, {"walk": p.walk, "flip": false}, delta * (Game.G.timeSpeed if Game.G.running else 0), light)
+		view.refresh(figure, {"x": p.x, "y": p.y, "walk": p.walk, "flip": false}, delta * (Game.G.timeSpeed if Game.G.running else 0), light)
 	for key in porters.keys():
 		if not seen.has(key):
 			porters[key].queue_free()

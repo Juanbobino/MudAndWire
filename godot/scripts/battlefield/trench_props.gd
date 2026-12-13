@@ -44,6 +44,17 @@ static func ladder_near(p: Vector2) -> Dictionary:
 			gap = d
 			best = l
 	return best
+
+
+## The ladder whose foot is within reach of p (a man standing at it), or {}.
+static func ladder_at_foot(p: Vector2, reach := 6.0) -> Dictionary:
+	for k in ladders:
+		var l: Dictionary = ladders[k]
+		if (l.foot as Vector2).distance_to(p) < reach:
+			return l
+	return {}
+
+
 var _layers: Array = []
 ## Collected pieces by mesh ("box" or "bag"): [transform, colour] pairs.
 var _parts: Dictionary = {}

@@ -603,6 +603,8 @@ func assault_edge_x(t: int, start: Dictionary, direction: float) -> float:
 ## Seconds between pairs leaving a ladder, and for one man to climb it.
 const LADDER_GAP := 1.6
 const LADDER_CLIMB := 1.4
+## Seconds a man stands gripping the ladder before he climbs.
+const LADDER_GRIP := 0.5
 
 
 ## The ladder plan for a party going over the top from trench t: the men are
@@ -668,6 +670,9 @@ func assault_soldier_position(a: Dictionary, s: Dictionary) -> Dictionary:
 	var top := Vector2(Game.trench_x_at(a.from, lane.ladder) + float(lane.facing) * 21.0, lane.ladder + lane.col * 2.0)
 	if travel < climb_start:
 		var q := ladder_queue_point(a.from, lane, int(travel / LADDER_GAP))
+		if climb_start - travel < LADDER_GRIP:
+			# At the foot, hands already up on the rungs.
+			return {"x": q.x, "y": q.y, "walk": false, "ladder": true, "grip": true, "climbTop": [top.x, top.y]}
 		return {"x": q.x, "y": q.y, "walk": false, "ladder": true}
 	if travel < climb_end:
 		var foot := ladder_queue_point(a.from, lane, 999)

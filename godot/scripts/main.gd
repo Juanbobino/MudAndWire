@@ -419,6 +419,8 @@ func _parse_capture_args() -> void:
 			series = int(arg.get_slice("=", 1))
 		if arg.begins_with("--series-gap="):
 			gap = float(arg.get_slice("=", 1))
+		if arg.begins_with("--series-after=") and series > 0:
+			await get_tree().create_timer(float(arg.get_slice("=", 1))).timeout
 	# A run of frames a quarter second apart, NAME_0.png, NAME_1.png, …
 	for i in series:
 		await RenderingServer.frame_post_draw

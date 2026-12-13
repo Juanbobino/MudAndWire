@@ -371,7 +371,8 @@ static func _shared_meshes() -> void:
 	_shadow_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
 	_shadow_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
 	_shadow_material.albedo_color = Color(0.118, 0.102, 0.082, 0.42)
-	_shadow_material.no_depth_test = true
+	# Depth-tested like the figure, so the trench wall hides it too.
+	_shadow_material.no_depth_test = false
 	var torus := TorusMesh.new()
 	torus.inner_radius = 0.62
 	torus.outer_radius = 0.74
@@ -392,7 +393,7 @@ func _init(id: int) -> void:
 	shadow.mesh = _shadow_mesh
 	shadow.material_override = _shadow_material
 	shadow.scale = Vector3(0.9, 1.0, 0.45)
-	shadow.position = Vector3(0.05, 0.01, 0.0)
+	shadow.position = Vector3(0.05, 0.03, 0.0)
 	shadow.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(shadow)
 	ring = MeshInstance3D.new()
@@ -510,9 +511,13 @@ func refresh(s: Dictionary, pose: Dictionary, delta: float, light: Color) -> voi
 	var pose_frame: String = pose.get("frame", "")
 	if pose.get("peek", false):
 		key = colour + "-peek"
+	elif pose.has("climbPhase") and float(pose.climbPhase) < 0.0:
+		key = colour + "-climbgrip"
 	elif pose.has("climb"):
-		# About three and a half cycles (seven rungs) from fire step to parapet.
-		key = "%s-climb%d" % [colour, int(float(pose.climb) * 3.5 * CLIMB_PHASES) % CLIMB_PHASES]
+		# Limbs in step with how far up the ladder he is (Battlefield._climb_spot),
+		# or about three and a half cycles from fire step to parapet.
+		var phase: float = pose.get("climbPhase", float(pose.climb) * 3.5)
+		key = "%s-climb%d" % [colour, posmod(int(floor(phase * CLIMB_PHASES)), CLIMB_PHASES)]
 	elif s.role == "mg":
 		key = colour + "-gunner"
 	elif pose_frame.begins_with("work/") and not pose.walk:
