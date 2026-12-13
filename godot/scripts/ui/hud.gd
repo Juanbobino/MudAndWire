@@ -200,6 +200,7 @@ func _ready() -> void:
 		speed_menu.visible = false
 		orders_paper.visible = false
 		dispatch.visible = false
+		tour.visible = false
 		closing_report.visible = false
 		if not Game.G.result.is_empty():
 			_game_over(Game.G.result, Game.G.won))
@@ -430,8 +431,10 @@ func _auto_open() -> void:
 		G.ui.dispatch = false
 		journal_panel.visible = false
 		command_panel.visible = false
+		# The tour gives way to the dispatch and starts again once it is read.
+		tour.visible = false
 		dispatch.open()
-	elif not UserSettings.toured and not tour.visible and not orders_paper.visible and G.started \
+	elif not UserSettings.toured and not tour.visible and not orders_paper.visible and not dispatch.visible and G.started \
 			and not " ".join(OS.get_cmdline_user_args()).contains("--capture"):
 		UserSettings.ensure_loaded()
 		if not UserSettings.toured:

@@ -413,6 +413,7 @@ func campaign_morning() -> void:
 	G.dayArrivals = 0
 	G.dayLosses = 0
 	G.dayFront = G.F
+	G.ui.dispatch = false
 	G.dayEnemyLosses = 0
 	G.dayLetters = 0
 	process_calendar_events(G.dayCount)
@@ -445,15 +446,23 @@ func evening_dispatch() -> Array:
 		var rumours: Array = G.get("rumours", [])
 		var live := rumours.filter(func(r): return G.seconds - float(r.at) < Raids.RUMOUR_LIFE)
 		seen = "The enemy rear is in fog; no one has seen behind their front line." if live.is_empty() \
-			else "The enemy rear is in fog. %d rumours stand from the last look, %d minutes old." % [live.size(), roundi((G.seconds - float(live[0].at)) / 60.0)]
+			else "The enemy rear is in fog. %s from the last look, %s old." % [
+				"1 rumour stands" if live.size() == 1 else "%d rumours stand" % live.size(), _age_text((G.seconds - float(live[0].at)) * 1.5)]
 	lines.append(["Scouting", seen])
 	var vets: int = G.men.filter(func(m): return m.alive and m.side == 0 and Combat.veteran(m)).size()
 	var letters: int = G.get("dayLetters", 0)
 	lines.append(["The men", "Company morale %d. %s%s" % [roundi(s.morale),
-		"%d letters written home today. " % letters if letters > 0 else "",
-		"%d veterans in the company." % vets if vets > 0 else "No veterans yet."]])
+		("1 letter written home today. " if letters == 1 else "%d letters written home today. " % letters) if letters > 0 else "",
+		("1 veteran in the company." if vets == 1 else "%d veterans in the company." % vets) if vets > 0 else "No veterans yet."]])
 	lines.append(["Stores", "%d rounds of work munitions, %.1f days of rations, %d field-gun shells." % [s.ammo, s.rations, s.shells]])
 	return lines
+
+
+## Game minutes as "40 minutes" or "3 hours".
+static func _age_text(minutes: float) -> String:
+	if minutes < 90.0:
+		return "%d minutes" % maxi(1, roundi(minutes))
+	return "%d hours" % roundi(minutes / 60.0)
 
 
 ## Deliveries still to come, soonest first.

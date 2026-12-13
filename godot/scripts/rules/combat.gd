@@ -493,7 +493,8 @@ func rifle_combat_step(step: float) -> void:
 		if shooters.is_empty() or targets.is_empty():
 			G.rifleClock[side] = 0.45
 			continue
-		var armed := shooters.filter(func(x): return x.rounds > 0)
+		# A man out of rounds still has his bayonet in the trench fight.
+		var armed := shooters.filter(func(x): return x.rounds > 0 or in_close_fight(x))
 		if armed.is_empty():
 			G.rifleClock[side] = 1.0
 			continue
@@ -504,7 +505,8 @@ func rifle_combat_step(step: float) -> void:
 		var from := Game.pos_of(shooter)
 		var visible := targets.filter(func(x):
 			var p := Game.pos_of(x)
-			return Vector2(p.x - from.x, p.y - from.y).length() < 520.0)
+			return Vector2(p.x - from.x, p.y - from.y).length() < 520.0 \
+				and (shooter.rounds > 0 or face_to_face(shooter, x)))
 		if visible.is_empty():
 			G.rifleClock[side] = 0.7
 		else:
@@ -1559,6 +1561,22 @@ func ai(step: float) -> void:
 		launch(1, ready.slice(0, n).map(func(s): return s.id))
 		Game.msg("The enemy is coming over! %d men leave their trench and cross toward the %s." % [n, Game.tn(G.F)])
 		Game.toast("Enemy assault")
+
+
+## Whether the enemy really is about to come over within `within` seconds:
+## warned, or near the end of its wait with enough men ready to go. A wait
+## held over for want of men is no warning (AtmosphereOverlay).
+func assault_coming(within: float) -> bool:
+	var A: Dictionary = G.ai
+	if G.F < 0 or G.F + 1 > 5 or G.assault[1] != null or G.assault[0] != null or G.attackPending:
+		return false
+	if A.phase == "warned":
+		return true
+	var level: Dictionary = Config.DIFFICULTY_LEVELS[G.difficulty]
+	if A.phase != "wait" or A.timer <= 0.0 or A.timer / maxf(0.01, float(level.enemyRate)) >= within:
+		return false
+	var ready := Game.in_t(G.F + 1, 1).filter(func(s): return s.role == "line" and not s.wounded)
+	return ready.size() >= int(level.enemyMin)
 
 
 # ---------- simStep (simulation.js) ----------

@@ -394,6 +394,9 @@ func _gripping(s: Dictionary, pose: Dictionary) -> Dictionary:
 	if rig.view == "top" or not Game.G.attackPending or pose.has("climb") or pose.get("walk", false) \
 			or s.wounded or s.role not in ["line", "assaultAssembly"]:
 		return pose
+	# Only the men going over, not every man who happens to stand by a ladder.
+	if Game.G.attackStage == null or not s.id in Game.G.attackStage.ids:
+		return pose
 	var ladder := TrenchProps.ladder_at_foot(Vector2(pose.x, pose.y))
 	if ladder.is_empty():
 		return pose

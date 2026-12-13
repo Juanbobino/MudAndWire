@@ -154,8 +154,7 @@ func _process(delta: float) -> void:
 			_next_drop = clock + 0.18 + _random.randf() * 0.65
 		# Before an enemy assault, sounds carry from behind their lines: a
 		# whistle, digging, an engine. Heard, not seen, through the fog.
-		var coming: bool = G.ai.timer > 0.0 and G.ai.timer < REAR_WARNING and not busy \
-			and G.assault[1] == null
+		var coming: bool = not busy and Game.combat.assault_coming(REAR_WARNING)
 		if coming and clock >= _next_rear_sound:
 			Sound.ambient(["far_whistle", "far_digging", "far_engine"][_random.randi() % 3], 0.55 + _random.randf() * 0.35)
 			_next_rear_sound = clock + 7.0 + _random.randf() * 9.0

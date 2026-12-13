@@ -21,7 +21,9 @@ const INTEL_TIME := 900.0
 const AERIAL_LOOK := 300.0
 ## How long a rumour from the enemy rear lingers, and the chance a look
 ## brings back something that is not there.
-const RUMOUR_LIFE := 2400.0
+## Seconds a rumour lasts: about half a day of game time (1.5 game
+## minutes a second), so yesterday's rumours are gone by the next look.
+const RUMOUR_LIFE := 480.0
 const FALSE_RUMOUR := 0.35
 ## Reports that tighten artillery scatter (MW_COMBAT.artillery).
 const AIRCRAFT_SCATTER := 0.65
