@@ -9,6 +9,7 @@ original sheets for men out of the fighting, and for climbing the ladders.
 - climb0-7: going up a trench ladder side-on, hands and feet on the rungs in
            turn, the rifle slung across the back;
 - climbgrip: at the ladder's foot, bent over it with hands on the top rungs;
+- letter0-1, clean0-1: sitting alone, writing home or cleaning his rifle;
 - cower:   pinned down, crouched against the trench wall, hands on the helmet.
 
 Everything is painted pixel by pixel at the sheets' own resolution with the
@@ -160,6 +161,53 @@ def cards_frame(sheet, team, spec, step):
         paint_segment(c.img, (ground[0] - 1.5, ground[1]), (ground[0] + 1.5, ground[1]), 1.6, CARD, CARD_EDGE)
         c.img.putpixel((round(ground[0]), round(ground[1])), CARD_RED + (255,))
     return c
+
+
+def seated_frame(sheet, team, spec, task, step):
+    """Sitting alone on the trench floor in a quiet hour: writing a letter
+    home on his knee (task "letter"), or cleaning his rifle across his lap
+    with a rag (task "clean"). Two steps of the hand's work."""
+    vb, m = spec["injured"]
+    base, _ = crop(sheet, vb)
+    k = (vb[3] / 4) / m[3]
+    pad = 10
+    c = Canvas(base.width + pad, base.height + 2, (-m[0] * k, -m[1] * k + 2), k)
+    c.paste(base, vb, m)
+    strip_sling(c.img, team, round(c.px((0, 4.4))[1]))
+    dy = spec["chest"]
+    shoulder = c.px((-1.2, 4.6 + dy))
+    if task == "letter":
+        # The sheet of paper on his knee, a few lines of writing on it.
+        pa, pb = c.px((4.6, 9.0 + dy * 0.5)), c.px((8.8, 9.0 + dy * 0.5))
+        paint_segment(c.img, pa, pb, 3.4, CARD, CARD_EDGE)
+        for i in range(2):
+            y = pa[1] - 0.6 + i * 1.2
+            c.img.putpixel((round(pa[0] + 1 + step), round(y)), INK_GREY + (255,))
+            c.img.putpixel((round(pa[0] + 2 + step), round(y)), INK_GREY + (255,))
+        hand = c.px((6.4 + step * 1.4, 8.2 + dy * 0.5))
+        pencil_tip = (hand[0] + 1.2, hand[1] + 1.4)
+        paint_segment(c.img, (hand[0] - 0.6, hand[1] - 2.2), pencil_tip, 1.0, PENCIL)
+    else:
+        # The rifle across his lap, the rag worked along the barrel.
+        butt, muzzle = c.px((-3.6, 10.2 + dy * 0.5)), c.px((15.0, 6.4 + dy * 0.5))
+        paint_segment(c.img, butt, c.px((3.0, 8.9 + dy * 0.5)), 2.6, STOCK, (40, 30, 20))
+        paint_segment(c.img, c.px((3.0, 8.9 + dy * 0.5)), muzzle, 1.6, BARREL, (30, 30, 30))
+        f = 0.35 + step * 0.35
+        hand = (butt[0] + (muzzle[0] - butt[0]) * f, butt[1] + (muzzle[1] - butt[1]) * f - 0.8)
+        paint_segment(c.img, (hand[0] - 1.2, hand[1] + 0.8), (hand[0] + 1.2, hand[1] + 0.8), 2.2, RAG, CARD_EDGE)
+    elbow = ((shoulder[0] + hand[0]) / 2 - 0.5, max(shoulder[1], hand[1]) + 2.6)
+    paint_segment(c.img, shoulder, elbow, 3.4, team["cloth"], team["outline"])
+    paint_segment(c.img, elbow, hand, 3.0, team["cloth"], team["outline"])
+    paint_segment(c.img, (shoulder[0] + .5, shoulder[1] - .4), (elbow[0] + .5, elbow[1] - .4), 1.0, team["light"])
+    paint_segment(c.img, (hand[0] - .4, hand[1]), (hand[0] + 1.0, hand[1] + .3), 2.4, team["skin"], team["outline"])
+    return c
+
+
+INK_GREY = (90, 86, 80)
+PENCIL = (60, 52, 40)
+STOCK = (122, 84, 48)
+BARREL = (70, 70, 66)
+RAG = (200, 192, 170)
 
 
 def _joint(a, b, l1, l2, bend):
@@ -358,6 +406,9 @@ def main():
             frames.append(("%s-climb%d" % (team_key, i), climb_frame(sheet, team, spec, i)))
         frames.append(("%s-climbgrip" % team_key, climb_frame(sheet, team, spec, 0, grip=True)))
         frames.append(("%s-cower" % team_key, cower_frame(sheet, team, spec)))
+        for task in ("letter", "clean"):
+            for i in range(2):
+                frames.append(("%s-%s%d" % (team_key, task, i), seated_frame(sheet, team, spec, task, i)))
     width = sum(c.img.width for _, c in frames) + 2 * len(frames)
     height = max(c.img.height for _, c in frames)
     out = Image.new("RGBA", (width, height), (0, 0, 0, 0))

@@ -308,6 +308,10 @@ func _parse_capture_args() -> void:
 		# The front line under machine-gun fire: heads down.
 		for m in Game.in_t(Game.G.F, 0):
 			m.pinnedUntil = 1e9
+	if "--veterans" in OS.get_cmdline_user_args():
+		# Two front-line men who have come through several actions.
+		for m in Game.in_t(Game.G.F, 0).slice(0, 2):
+			m.actions = 4
 	if "--waves" in OS.get_cmdline_user_args():
 		# The next assault goes over in two waves.
 		Game.G.attackWaves = 2
@@ -318,13 +322,17 @@ func _parse_capture_args() -> void:
 				m.alive = false
 		Game.G.F = 1
 	if "--idle" in OS.get_cmdline_user_args():
-		# The support line off watch: two men at cards, one looking about.
+		# The support line off watch: two men at cards, one looking about, one
+		# writing home and one cleaning his rifle.
 		var men: Array = Game.in_t(1, 0).filter(func(s): return s.role == "line")
 		men.sort_custom(func(a, b): return Game.pos_of(a).y < Game.pos_of(b).y)
 		Game.life.begin_cards(men[1], men[2])
 		for s in [men[1], men[2]]:
 			s.idle.start -= 3.0
 		Game.life.set_idle(men[4], "look", 60.0)
+		Game.life.set_idle(men[0], "letter", 60.0)
+		if men.size() > 5:
+			Game.life.set_idle(men[5], "clean", 60.0)
 	if "--plane" in OS.get_cmdline_user_args():
 		# The spotter plane halfway across the sky.
 		var sky := battlefield.atmosphere

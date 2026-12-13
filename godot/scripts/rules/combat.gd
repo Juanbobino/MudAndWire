@@ -110,6 +110,8 @@ func weight(s: Dictionary) -> float:
 		w *= 0.75
 	if pinned(s):
 		w *= 0.85
+	if veteran(s):
+		w *= 1.1
 	if s.role == "work":
 		w *= 0.5
 	return w
@@ -602,6 +604,11 @@ func casualty(s: Variant, x: float, y: float, cause: String) -> void:
 		G.mail.push_front({"day": G.dayCount, "text": "You write to the family of %s." % label(s)})
 		G.fallen.append("%s — %s" % [label(s), cause])
 		Game.msg("%s%s is killed %s." % [label(s), ", a %s soldier," % Config.XPN[s.xp] if s.xp else "", cause])
+		if veteran(s):
+			# A veteran's loss is felt along the trench.
+			for m in Game.in_t(s.t, 0):
+				m.morale = clampf(Game.soldier_morale(m) - VETERAN_LOSS, 0, 100)
+			Game.msg("The men of the %s take the loss of %s hard." % [Game.tn(s.t), label(s)])
 
 
 # ---------- assaults (assaults.js) ----------
@@ -633,6 +640,10 @@ const WAVE_GAP := 10.0
 ## (map units) it must strike.
 const PIN_TIME := 2.5
 const PIN_REACH := 26.0
+## Actions survived before a man counts as a veteran, and the morale his
+## trenchmates lose when one falls.
+const VETERAN_ACTIONS := 3
+const VETERAN_LOSS := 5.0
 
 
 ## The ladder plan for a party going over the top from trench t: the men are
@@ -807,6 +818,8 @@ func launch(side: int, ids: Array, stage: Variant = null) -> void:
 
 func end_assault(side: int, cool: float) -> void:
 	var a = G.assault[side]
+	if a != null:
+		_count_actions(a)
 	if side == 1 and a != null and a.to <= G.F and (a.returning or a.ids.is_empty()):
 		Game.command.record_result("repulse")
 	G.assault[side] = null
@@ -815,6 +828,26 @@ func end_assault(side: int, cool: float) -> void:
 	else:
 		G.ai.timer = Game.rnd(1200, 1800)
 		G.ai.phase = "wait"
+
+
+## Every man of ours who comes through an assault (going over, or holding
+## the trench it fell on) has one more action behind him; after
+## VETERAN_ACTIONS he is a veteran.
+func _count_actions(a: Dictionary) -> void:
+	var through: Array = []
+	if a.side == 0:
+		through = a.ids.map(func(id): return Game.by_id(id))
+	elif a.to <= G.F:
+		through = Game.in_t(a.to, 0)
+	for s in through:
+		if s != null and s.alive and s.side == 0:
+			s.actions = int(s.get("actions", 0)) + 1
+			if int(s.actions) == VETERAN_ACTIONS:
+				Game.msg("%s has come through %d actions: the men look to him now." % [label(s), VETERAN_ACTIONS])
+
+
+static func veteran(s: Dictionary) -> bool:
+	return int(s.get("actions", 0)) >= VETERAN_ACTIONS
 
 
 func send_home(side: int, a: Dictionary, lost: int) -> void:

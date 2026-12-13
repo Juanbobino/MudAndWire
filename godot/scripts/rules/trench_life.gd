@@ -1,13 +1,16 @@
 class_name TrenchLife
 extends RefCounted
 ## Life in a quiet trench: men off watch light a cigarette, look about them,
-## sit down to a hand of cards with the man next along, or walk to another
-## free place along the line. Anything dangerous (an assault, a raid, shells or
+## sit down to a hand of cards with the man next along, write a letter home,
+## clean their rifles, or walk to another free place along the line. Anything dangerous (an assault, a raid, shells or
 ## gas nearby, stand-to in the front line) ends it at once.
 ## Ports updateTrenchLife(), setIdle(), beginWaitingSpotWalk() and
 ## advanceWaitingSpotWalks() of movement-and-work.js.
 
-const NAMES := {"smoke": "having a smoke", "walk": "walking the trench", "look": "looking about", "cards": "playing cards", "chase": "chasing a rat"}
+const NAMES := {"smoke": "having a smoke", "walk": "walking the trench", "look": "looking about", "cards": "playing cards", "chase": "chasing a rat",
+	"letter": "writing a letter home", "clean": "cleaning his rifle"}
+## A letter written lifts a man's spirits a little; a clean rifle steadies him.
+const LETTER_MORALE := 3.0
 ## Rats: one scurries in every trench we hold, and four more run about the
 ## rear lines while the stores are infested. Each dashes to a new spot along
 ## the trench, then sits a while, on a track that is a pure function of time.
@@ -240,8 +243,15 @@ func sim_step(dt: float) -> void:
 			if roll < 0.4:
 				set_idle(s, "smoke", Game.rnd(16, 32))
 				continue
-			if roll < 0.6:
+			if roll < 0.52:
 				set_idle(s, "look", Game.rnd(7, 14))
+				continue
+			if roll < 0.6 and t < G.F:
+				# Sitting down alone: a letter home, or the rifle to clean.
+				var task := "letter" if Game.rng.randf() < 0.5 else "clean"
+				set_idle(s, task, Game.rnd(25, 45))
+				if task == "letter":
+					s.morale = clampf(Game.soldier_morale(s) + LETTER_MORALE, 0, 100)
 				continue
 			if roll < 0.8 and t < G.F:
 				var here_y: float = Game.pos_of(s).y

@@ -65,7 +65,8 @@ static func frame(key: String) -> Dictionary:
 		return _frames[key]
 	var kind := key.get_slice("-", 1)
 	var sheet_key := "gunner" if kind == "gunner" else ("march" if kind.begins_with("march") \
-		else ("idle" if kind == "ease" or kind == "cower" or kind.begins_with("cards") or kind.begins_with("climb") else key.get_slice("-", 0)))
+		else ("idle" if kind == "ease" or kind == "cower" or kind.begins_with("cards") or kind.begins_with("climb") \
+			or kind.begins_with("letter") or kind.begins_with("clean") else key.get_slice("-", 0)))
 	var sheet: String = Config.SOLDIER_SHEETS[sheet_key]
 	var vb: Array = Config.FRAME_VIEWBOX[key]
 	var m: Array = Config.FRAME_METRICS[key]
@@ -545,6 +546,9 @@ func refresh(s: Dictionary, pose: Dictionary, delta: float, light: Color) -> voi
 		key = colour + "-ease"
 	elif pose_frame == "cower":
 		key = colour + "-cower"
+	elif pose_frame in ["letter", "clean"] and not pose.walk:
+		# The pencil or the rag at work, each man in his own time.
+		key = "%s-%s%d" % [colour, pose_frame, int(Game.G.seconds / (0.9 if pose_frame == "letter" else 0.6) + s.id) % 2]
 	_track_gait(Vector2(pose.x, pose.y), pose.walk)
 	# Both sheets face right; the enemy is mirrored, and walkers turn to face their way.
 	var flip: bool = (s.side == 1) != bool(pose.flip)
@@ -574,6 +578,7 @@ func refresh(s: Dictionary, pose: Dictionary, delta: float, light: Color) -> voi
 	# An attacker dropping flat in the open for cover sinks low into the grass.
 	sprite.position.y = -0.45 if pose.get("cover", false) else 0.0
 	_update_status(s)
+	_update_stripe(s)
 	var idle = Game.life.visible_idle(s) if s.side == 0 and s.alive and s.role == "line" else null
 	_update_smoke(idle != null and idle.kind == "smoke" and not pose.walk, flip, delta, light)
 
@@ -643,6 +648,53 @@ func set_selected(selected: bool) -> void:
 	ring.visible = false
 	if _status != null:
 		_status.visible = selected
+
+
+static var _stripe_texture: Texture2D
+var _stripe: Sprite3D
+
+
+## A veteran (Combat.veteran) wears a small gold chevron over his helmet.
+func _update_stripe(s: Dictionary) -> void:
+	var show: bool = s.side == 0 and Combat.veteran(s) and sprite.billboard == BaseMaterial3D.BILLBOARD_DISABLED
+	if not show:
+		if _stripe != null:
+			_stripe.visible = false
+		return
+	if _stripe == null:
+		if _stripe_texture == null:
+			# A gold chevron two pixels thick, inked round its edge.
+			var img := Image.create(11, 8, false, Image.FORMAT_RGBA8)
+			var gold := Color("#f0cc62")
+			var ink := Color("#1c1a12")
+			var core := {}
+			for x in range(1, 10):
+				var y := 5 - absi(x - 5)
+				core[Vector2i(x, y + 1)] = true
+				core[Vector2i(x, y + 2)] = true
+			for p in core:
+				for d in [Vector2i(1, 0), Vector2i(-1, 0), Vector2i(0, 1), Vector2i(0, -1)]:
+					var q: Vector2i = p + d
+					if q.x >= 0 and q.y >= 0 and q.x < 11 and q.y < 8 and not core.has(q):
+						img.set_pixelv(q, ink)
+			for p in core:
+				img.set_pixelv(p, gold)
+			_stripe_texture = ImageTexture.create_from_image(img)
+		_stripe = Sprite3D.new()
+		_stripe.texture = _stripe_texture
+		_stripe.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+		_stripe.pixel_size = 0.9 * S
+		_stripe.shaded = false
+		_stripe.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
+		sprite.add_child(_stripe)
+	_stripe.visible = true
+	# Just above the top of the picture, over the helmet.
+	if sprite.texture != null:
+		var top: float = sprite.offset.y + sprite.texture.get_height() / 2.0
+		# The picture's top includes the outline padding and the rifle's
+		# reach; the helmet sits a little below it, over the feet.
+		_stripe.position = Vector3(0.0, top * sprite.pixel_size - 1.2 * S, 0.02)
+	_stripe.modulate = Color(sprite.modulate.lerp(Color.WHITE, 0.4), 1.0)
 
 
 func _update_status(s: Dictionary) -> void:

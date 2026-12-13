@@ -480,9 +480,9 @@ func _presented(s: Dictionary, pose: Dictionary) -> Dictionary:
 		shown.y = step.y
 		return shown
 	var idle = Game.life.visible_idle(s) if s.side == 0 else null
-	if idle != null and idle.kind == "look":
+	if idle != null and idle.kind in ["look", "letter", "clean"]:
 		var shown := pose.duplicate()
-		shown.frame = "look"
+		shown.frame = idle.kind
 		return shown
 	if s.side == 0 and s.t < G.F and pose.get("frame", "") == "":
 		var shown := pose.duplicate()
@@ -767,6 +767,8 @@ static func soldier_hover(s: Dictionary) -> String:
 	var activity: String = TrenchLife.NAMES.get(idle.kind, "") if idle is Dictionary else ""
 	var where: String = Game.tn(s.t) if s.t >= 0 else ""
 	var parts: Array = [d, Config.XPN[int(s.xp)]]
+	if Combat.veteran(s):
+		parts.append("veteran of %d actions" % int(s.actions))
 	if where != "":
 		parts.append(where)
 	if activity != "":
