@@ -250,7 +250,19 @@ func work_position(s: Dictionary) -> Dictionary:
 	var p: float = clampf((G.adminSeconds - trip.startedAt) / trip.duration, 0.0, 1.0) if trip.duration > 0 else 1.0
 	var q := Combat.route_point(trip.pts, p)
 	return {"x": q.x, "y": q.y, "walk": trip.phase != "work" and p < 1.0, "flip": trip.phase == "back",
-		"frame": "ready" if trip.phase == "work" else ""}
+		"frame": "work/" + work_task(s) if trip.phase == "work" else ""}
+
+
+## Ports workPose(): wire and observation posts are hammered, the rest dug.
+func work_task(s: Dictionary) -> String:
+	var job = s.get("job")
+	var kind = null
+	if job is Dictionary:
+		kind = job.get("type")
+		if kind == "trenchWork" and job.get("idx", -1) >= 0 and job.idx < G.trenches.size():
+			var project = G.trenches[job.idx].get("project")
+			kind = project.type if project != null else null
+	return "hammer" if kind in ["wire", "op"] else "dig"
 
 
 # ---------- trench works (orders.js, emplacements-and-wire.js) ----------

@@ -274,6 +274,7 @@ func _process(delta: float) -> void:
 			soldiers[id].queue_free()
 			soldiers.erase(id)
 	_update_porters(delta, light)
+	_update_rats(light)
 	for t in flags.size():
 		flags[t].configure(Game.owner(t) == 0, Game.G.wind)
 	rear.refresh(rig.view == "top")
@@ -283,6 +284,45 @@ func _process(delta: float) -> void:
 	_update_daylight()
 	_update_ground(delta)
 	_update_ground_tint()
+
+
+## Ports companyRatsSvg(): while rats infest the stores, four of them run up
+## and down the rear trenches.
+var _rats: Array[Sprite3D] = []
+
+
+static func _rat_texture() -> Texture2D:
+	var svg := "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"-8 -3 12 7\" width=\"48\" height=\"28\" shape-rendering=\"crispEdges\"><path d=\"M-2 1l-3 1-2 -1\" fill=\"none\" stroke=\"#241b14\" stroke-width=\".8\"/><path d=\"M-2 -1H1L3 0 2 2H-2Z\" fill=\"#3d332b\" stroke=\"#171914\" stroke-width=\".6\"/><rect x=\"1\" y=\"-1\" width=\"1\" height=\"1\" fill=\"#665440\"/><path d=\"M-1 2v1M1 2v1\" stroke=\"#171914\" stroke-width=\".6\"/></svg>"
+	var image := Image.new()
+	image.load_svg_from_string(svg, 1.0)
+	return ImageTexture.create_from_image(image)
+
+
+func _update_rats(light: Color) -> void:
+	var active: bool = Game.campaign.rats_active()
+	if _rats.is_empty() and active:
+		var texture := _rat_texture()
+		for i in 4:
+			var rat := Sprite3D.new()
+			rat.texture = texture
+			rat.pixel_size = S * 12.0 / 48.0
+			rat.billboard = BaseMaterial3D.BILLBOARD_FIXED_Y
+			rat.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+			rat.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
+			add_child(rat)
+			_rats.append(rat)
+	for i in _rats.size():
+		var rat := _rats[i]
+		var t := mini(Game.G.F, i % 2)
+		rat.visible = active and t >= 0
+		if not rat.visible:
+			continue
+		var phase := fmod(Game.G.seconds * 0.12 + i * 1.7, TAU)
+		var y := 190.0 + (i * 91) % 190 + sin(phase) * 9.0
+		var p := Vector2(Game.trench_x_at(t, y) - 8.0, y)
+		rat.position = TrenchTerrain.world(p.x, p.y, _ground(p) + 0.6 * S)
+		rat.flip_h = cos(phase) < 0
+		rat.modulate = light
 
 
 ## Stands a figure at a map point. In the angled view his feet are on the

@@ -276,6 +276,8 @@ func _parse_capture_args() -> void:
 			_save_walk_strip(arg.get_slice("=", 1))
 		if arg.begins_with("--climb-strip="):
 			_save_climb_strip(arg.get_slice("=", 1))
+		if arg.begins_with("--work-strip="):
+			_save_work_strip(arg.get_slice("=", 1))
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--upgrades="):
 			for T in Game.G.trenches:
@@ -287,6 +289,13 @@ func _parse_capture_args() -> void:
 				e.alive = false
 		Game.G.trenches[3].captured = true
 		Game.G.F = 3
+	if "--rats" in OS.get_cmdline_user_args():
+		Game.campaign.start_rats()
+	if "--digging" in OS.get_cmdline_user_args():
+		# Two men of the second line rebuild its parapet.
+		Game.G.trenches[1].cond = 60.0
+		Game.set_selection(Game.in_t(1, 0).filter(func(s): return s.role == "line").slice(0, 2).map(func(s): return s.id))
+		Game.duties.order_selection_work("parapet")
 	if "--dugouts" in OS.get_cmdline_user_args():
 		for t in [0, 1, 2]:
 			Game.G.trenches[t].dugout = true
@@ -461,6 +470,21 @@ func _save_climb_strip(path: String) -> void:
 			out.blend_rect(img, Rect2i(Vector2i.ZERO, img.get_size()), Vector2i(i * 80 + 5, row * 110 + 3))
 		row += 1
 	out.resize(out.get_width() * 3, out.get_height() * 3, Image.INTERPOLATE_NEAREST)
+	out.save_png(path)
+
+
+func _save_work_strip(path: String) -> void:
+	var out := Image.create(8 * 90, 4 * 100, false, Image.FORMAT_RGBA8)
+	out.fill(Color(0.47, 0.39, 0.31))
+	var row := 0
+	for team in ["blue", "red"]:
+		for task in ["dig", "hammer"]:
+			for i in 8:
+				var img: Image = SoldierView.work_frame(team, task, i * 4).texture.get_image()
+				img.convert(Image.FORMAT_RGBA8)
+				out.blend_rect(img, Rect2i(Vector2i.ZERO, img.get_size()), Vector2i(i * 90 + 5, row * 100 + 3))
+			row += 1
+	out.resize(out.get_width() * 2, out.get_height() * 2, Image.INTERPOLATE_NEAREST)
 	out.save_png(path)
 
 

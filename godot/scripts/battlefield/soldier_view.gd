@@ -223,6 +223,95 @@ static func _rung_x(y: float) -> float:
 	return 4.6 - y * 0.22
 
 
+# ---------- work strokes (soldier-rendering.js workFrameArt) ----------
+
+const WORK_FRAMES := 32
+## Per task: [phase, lean, hand x, hand y, tool angle] keys.
+const WORK_STROKES := {
+	"dig": [[0, 3, 2, -4, 44], [.19, 11, 4, -2, 56], [.34, 20, 4, 1, 62], [.42, 18, 4, 1, 61], [.62, 4, 1, -4, 23], [.73, -5, 1, -5, -13], [.83, 0, 1, -4, 20], [.91, 3, 2, -4, 44], [1, 3, 2, -4, 44]],
+	"hammer": [[0, 4, 3, -3, 5], [.27, -5, 2, -7, -53], [.34, -6, 2, -7, -58], [.45, 15, 5, 0, 30], [.54, 12, 4, -1, 26], [.77, 4, 3, -3, 5], [1, 4, 3, -3, 5]],
+}
+static var _work_base := {}
+
+
+## The rifle-free crew sprite as a PNG for the work frames' SVG.
+static func _work_base_uri(team: String) -> String:
+	if not _work_base.has(team):
+		var vb: Array = Config.FRAME_VIEWBOX[team + "-gunner"]
+		var sheet := _sheet_image(Config.SOLDIER_SHEETS["gunner"])
+		var region := Rect2i(roundi(vb[0] / Config.SHEET_SCALE), roundi(vb[1] / Config.SHEET_SCALE), roundi(vb[2] / Config.SHEET_SCALE), roundi(vb[3] / Config.SHEET_SCALE))
+		_work_base[team] = "data:image/png;base64," + Marshalls.raw_to_base64(sheet.get_region(region).save_png_to_buffer())
+	return _work_base[team]
+
+
+## Ports workFrameArt(): the crew figure, its torso leaning into a spade or a
+## mallet stroke, both hands on the handle, soil lifted and tossed.
+static func work_frame(team: String, task: String, index: int) -> Dictionary:
+	var key := "work/%s/%s/%d" % [team, task, index]
+	if _frames.has(key):
+		return _frames[key]
+	var phase := float(index) / WORK_FRAMES
+	var keys: Array = WORK_STROKES[task]
+	var next := 1
+	while next < keys.size() - 1 and keys[next][0] <= phase:
+		next += 1
+	var a: Array = keys[next - 1]
+	var b: Array = keys[next]
+	var t: float = (phase - a[0]) / (b[0] - a[0])
+	var ease: float = t * t * (3.0 - 2.0 * t)
+	var v := []
+	for i in range(1, 5):
+		v.append(a[i] + (b[i] - a[i]) * ease)
+	var lean: float = v[0]
+	var x: float = v[1]
+	var y: float = v[2]
+	var angle: float = v[3]
+	var rad := deg_to_rad(angle)
+	var grip := Vector2(x + 6.0 * cos(rad), y + 6.0 * sin(rad))
+	var cloth := "#555135" if team == "blue" else "#595858"
+	var skin := "#d1c094" if team == "blue" else "#d3c3a3"
+	var shoulder_x := -1.0 + sin(deg_to_rad(lean)) * 8.0
+	var tool := "<path d=\"M13 -1.7H17L19 0 17 2H13Z\" fill=\"#878471\" stroke=\"#403f33\"/>" if task == "dig" \
+		else "<rect x=\"10\" y=\"-3\" width=\"4\" height=\"6\" fill=\"#797164\" stroke=\"#423b30\"/>"
+	var reach := 15 if task == "dig" else 11
+	var soil := ""
+	if task == "dig" and phase >= 0.42 and phase < 0.72:
+		soil = "<path d=\"M14 -2l2 -2 2 1v2h-4Z\" transform=\"translate(%.2f %.2f) rotate(%.2f)\" fill=\"#947453\"/>" % [x, y, angle]
+	elif task == "dig" and phase >= 0.72 and phase < 0.94:
+		var toss := (phase - 0.72) / 0.22
+		soil = "<g transform=\"translate(%.2f %.2f)\" fill=\"#997754\" opacity=\"%.2f\"><rect width=\"2.5\" height=\"2\"/><rect x=\"-2\" y=\"2\" width=\"1.4\" height=\"1.4\"/></g>" % [
+			18.0 + 7.0 * toss, -9.0 - 5.0 * toss + 23.0 * toss * toss, 1.0 - toss * toss]
+	var m: Array = Config.FRAME_METRICS[team + "-gunner"]
+	var base := "<image href=\"%s\" x=\"%.3f\" y=\"%.3f\" width=\"%.3f\" height=\"%.3f\" preserveAspectRatio=\"none\"/>" % [_work_base_uri(team), m[0], m[1], m[2], m[3]]
+	var arms := "M%.2f -6L-2 0 %.2f %.2fM%.2f -5L1 1 %.2f %.2f" % [shoulder_x, x, y, shoulder_x, grip.x, grip.y]
+	var body := "<defs><clipPath id=\"legs\"><rect x=\"-12\" y=\"3\" width=\"26\" height=\"16\"/></clipPath><clipPath id=\"torso\"><path d=\"M-12 -18H13V-5H1V3.6H-12Z\"/></clipPath></defs>"
+	body += "<g clip-path=\"url(#legs)\">%s</g>" % base
+	body += "<g transform=\"rotate(%.2f -2 3)\"><g clip-path=\"url(#torso)\">%s</g></g>" % [lean, base]
+	if task == "hammer":
+		body += "<path d=\"M15 6v9\" stroke=\"#705337\" stroke-width=\"2.2\"/>"
+	body += "<g transform=\"translate(%.2f %.2f) rotate(%.2f)\"><path d=\"M-2 0H%d\" stroke=\"#3d3022\" stroke-width=\"2\"/><path d=\"M-2 0H%d\" stroke=\"#ae8958\" stroke-width=\"1.1\"/>%s</g>" % [x, y, angle, reach, reach, tool]
+	body += "<path d=\"%s\" fill=\"none\" stroke=\"#302e25\" stroke-width=\"3.3\" stroke-linejoin=\"bevel\"/>" % arms
+	body += "<path d=\"%s\" fill=\"none\" stroke=\"%s\" stroke-width=\"2.1\"/>" % [arms, cloth]
+	body += "<g fill=\"%s\"><rect x=\"%.2f\" y=\"%.2f\" width=\"2\" height=\"2\"/><rect x=\"%.2f\" y=\"%.2f\" width=\"2\" height=\"2\"/></g>%s" % [skin, x - 1, y - 1, grip.x - 1, grip.y - 1, soil]
+	var rect := Rect2(-12.0, -18.0, 39.0, 38.0)
+	var k: float = WALK_ART[team].scale / Config.SHEET_SCALE / 34.0
+	var w := ceili(rect.size.x * k)
+	var h := ceili(rect.size.y * k)
+	var svg := "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" viewBox=\"%.3f %.3f %.3f %.3f\" width=\"%d\" height=\"%d\">%s</svg>" % [
+		rect.position.x, rect.position.y, rect.size.x, rect.size.y, w, h, body]
+	var image := Image.new()
+	image.load_svg_from_string(svg, 1.0)
+	image.convert(Image.FORMAT_RGBA8)
+	var map_per_pixel := 1.0 / k
+	var centre := Vector2(rect.position.x + rect.size.x * 0.5, -(rect.position.y + rect.size.y * 0.5 - Config.FEET_OFFSET))
+	_frames[key] = {
+		"texture": ImageTexture.create_from_image(image),
+		"pixel_size": S * map_per_pixel,
+		"offset": centre / map_per_pixel,
+	}
+	return _frames[key]
+
+
 static func climb_frame(team: String, phase_index: int) -> Dictionary:
 	var key := "climb/%s/%d" % [team, phase_index]
 	if _frames.has(key):
@@ -519,6 +608,12 @@ func refresh(s: Dictionary, pose: Dictionary, delta: float, light: Color) -> voi
 		key = "climb/%s/%d" % [colour, int(float(pose.climb) * 3.5 * CLIMB_PHASES) % CLIMB_PHASES]
 	elif s.role == "mg":
 		key = colour + "-gunner"
+	elif pose_frame.begins_with("work/") and not pose.walk:
+		# workPose(): a tool stroke on the battle clock, each man in his own time.
+		var task := pose_frame.get_slice("/", 1)
+		var period := (2.6 if task == "hammer" else 3.8) + (int(s.id) % 5) * 0.12
+		var phase := fmod(Game.G.seconds / period + s.id * 0.371, 1.0)
+		key = "work/%s/%s/%d" % [colour, task, int(phase * WORK_FRAMES)]
 	elif pose_frame in ["prone", "stretcher"]:
 		key = colour + "-" + pose_frame
 	elif pose.walk:
@@ -540,6 +635,8 @@ func refresh(s: Dictionary, pose: Dictionary, delta: float, light: Color) -> voi
 		var f: Dictionary
 		if key.begins_with("climb/"):
 			f = climb_frame(colour, int(key.get_slice("/", 2)))
+		elif key.begins_with("work/"):
+			f = work_frame(colour, key.get_slice("/", 2), int(key.get_slice("/", 3)))
 		elif key.begins_with("walker/"):
 			var part := key.split("/")
 			f = walker_frame(part[1], part[2], int(part[3]), int(part[4]))
