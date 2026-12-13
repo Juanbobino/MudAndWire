@@ -912,6 +912,41 @@ func place_surplus() -> int:
 
 
 ## Ports the surplusTrade action: the men go to the depot for stores.
+## Ports canCommitSurplus(): in the scripted tour, surplus men may be thrown
+## into a full assault from a consolidated front line.
+func can_commit_surplus() -> bool:
+	return G.tour != null and G.running and G.result == "" and G.F >= 0 and G.F < 5 and not G.attackPending \
+		and G.assault[0] == null and G.assault[1] == null and G.get("raid") == null and G.trenches[G.F].consol >= 100
+
+
+func surplus_attack_available() -> bool:
+	return G.tour != null and G.F < 5
+
+
+## Ports the surplusAttack action: every waiting man forms for an assault on
+## the next enemy line.
+func surplus_attack() -> bool:
+	var men := surplus_men()
+	if men.is_empty() or not can_commit_surplus():
+		return false
+	var from: int = G.F
+	var ids := []
+	var starts := {}
+	for s in men:
+		starts[s.id] = Game.pos_of(s)
+		s.t = from
+		s.role = "assaultAssembly"
+		s.fixedSpot = null
+		s.rearWait = false
+		ids.append(s.id)
+	G.surplusOffer = null
+	Game.set_selection([])
+	Game.combat.stage_attack(ids, starts)
+	Game.msg("%d surplus men report to the %s and form for an assault on the %s." % [ids.size(), Game.tn(from), Game.tn(from + 1)])
+	Game.toast("Reserve assault forming at the parapet")
+	return true
+
+
 func surplus_trade() -> void:
 	var men := surplus_men()
 	var n := men.size()

@@ -44,6 +44,8 @@ var G: Dictionary:
 
 
 func init_state() -> void:
+	G.restOrders = []
+	G.restSerial = 0
 	G.rotation = null
 	G.restChoiceClock = 0.0
 	G.rescues = []
@@ -78,6 +80,7 @@ func step(dt: float) -> void:
 	advance_hospital_runs(dt)
 	advance_rotation(dt)
 	rescue_step(dt)
+	run_rest_orders()
 
 
 ## Every 0.2 s of simulation: fatigue, morale, evacuation and engineering.
@@ -411,6 +414,8 @@ func process_trench_projects() -> void:
 ## Ports the parapet and communication-trench orders of order(): the selected
 ## fit men of one line go to work. kind is "parapet", "linkRear" or "linkFwd".
 func order_selection_work(kind: String) -> int:
+	if hold_for_sleepers("work", {"work": kind}, Game.selected_men()):
+		return 0
 	var men: Array = Game.selected_men().filter(func(s): return s.role == "line" and not s.wounded)
 	if men.is_empty() or men.any(func(s): return s.t != men[0].t):
 		Game.toast("Select fit riflemen in one line.")
@@ -576,6 +581,106 @@ func wake(s: Variant, reason := "an order", natural := false) -> bool:
 		s.fat = clampf(s.fat + 1, 0, 100)
 		s.morale = clampf(Game.soldier_morale(s) - 0.3, 0, 100)
 	return true
+
+
+# ---------- orders waiting for sleepers (mwQueueRestOrder) ----------
+
+## True while a queued order is being carried out, so it is not queued again.
+var _replaying := false
+
+
+## Fit riflemen awake or resting: the men an order can be given to.
+static func on_duty(s: Dictionary) -> bool:
+	return not s.wounded and (s.role == "line" or rest_role(s))
+
+
+## The waiting order of a man, or null.
+func rest_order_of(s: Dictionary) -> Variant:
+	var id = s.get("sleepOrder")
+	if id == null:
+		return null
+	for q in G.get("restOrders", []):
+		if q.id == id:
+			return q
+	return null
+
+
+## Ports mwQueueRestOrder(): an order to men who are asleep wakes them and
+## waits until every man is up; returns true when the order was held.
+func hold_for_sleepers(kind: String, data: Dictionary, men: Array) -> bool:
+	if _replaying:
+		return false
+	var party: Array = men.filter(func(s): return s.alive and s.side == 0 and on_duty(s))
+	var sleepers := party.filter(func(s): return rest_role(s))
+	if sleepers.is_empty():
+		return false
+	if not G.running:
+		Game.toast("Resume the line to wake the men and issue orders.")
+		return true
+	if party.any(func(s): return s.get("sleepOrder") != null):
+		Game.toast("These men already have an order waiting for them to wake.")
+		return true
+	G.restSerial = int(G.get("restSerial", 0)) + 1
+	var id: int = G.restSerial
+	if not G.has("restOrders"):
+		G.restOrders = []
+	G.restOrders.append({"id": id, "kind": kind, "data": data, "ids": party.map(func(s): return s.id), "trenches": party.map(func(s): return s.t)})
+	for s in party:
+		s.sleepOrder = id
+		if rest_role(s):
+			wake(s, "the captain’s order")
+	var doing: String = {"move": "moving", "assault": "forming for the assault"}.get(kind, "reporting for duty")
+	Game.msg("Order held: %d %s waking before %s. No work or movement begins while they sleep." % [
+		sleepers.size(), "man is" if sleepers.size() == 1 else "men are", doing])
+	Game.set_selection([])
+	return true
+
+
+func cancel_rest_order(id: int) -> void:
+	G.restOrders = G.get("restOrders", []).filter(func(q): return q.id != id)
+	for s in G.men:
+		if s.get("sleepOrder") == id:
+			s.erase("sleepOrder")
+	Game.msg("The order awaiting sleepers has been cancelled. Men already woken return to their billets.")
+
+
+## Ports mwRunRestOrders(): once every man is awake the order is passed on.
+func run_rest_orders() -> void:
+	if not G.running or G.result != "" or G.get("restOrders", []).is_empty():
+		return
+	for q in G.restOrders.duplicate():
+		var men: Array = q.ids.map(func(id): return Game.by_id(id))
+		var invalid := false
+		for i in men.size():
+			var s = men[i]
+			if s == null or not s.alive or s.wounded or s.t != q.trenches[i] or not rest_role(s) and s.role != "line":
+				invalid = true
+		if not invalid and men.any(func(s): return rest_role(s)):
+			continue
+		G.restOrders = G.restOrders.filter(func(o): return o.id != q.id)
+		for s in men:
+			if s != null:
+				s.erase("sleepOrder")
+		if invalid:
+			Game.msg("An order awaiting sleepers was cancelled: a man was wounded, moved or reassigned.")
+			continue
+		var selected: Array = G.selection.duplicate()
+		G.selection = q.ids.duplicate()
+		_replaying = true
+		match q.kind:
+			"move":
+				Game.order_move(q.data.to)
+			"work":
+				order_selection_work(q.data.work)
+			"stretcher":
+				order_stretcher()
+			"assault":
+				Game.combat.order_attack()
+			"gun":
+				Game.gun_crews.crew_nearest(men)
+		_replaying = false
+		G.selection = selected.filter(func(id): return Game.by_id(id) != null and Game.by_id(id).alive)
+		Game.msg("The woken party is ready. Its requested order has been passed on.")
 
 
 ## Ports mwEndRest(): back on duty at once.
@@ -1119,6 +1224,8 @@ func hospital_position(s: Dictionary) -> Dictionary:
 ## Ports the stretcher order: fit men of the forward trench climb out for the
 ## wounded lying in no man's land.
 func order_stretcher() -> int:
+	if hold_for_sleepers("stretcher", {}, Game.selected_men()):
+		return 0
 	var fit: Array = Game.selected_men().filter(func(s): return s.role == "line" and not s.wounded)
 	var down: Array = G.men.filter(func(x): return x.alive and x.side == 0 and x.role == "down" and x.get("rescuedBy") == null \
 		and x.get("injury") != null and not G.rescues.any(func(r): return r.target == x.id))

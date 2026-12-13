@@ -31,10 +31,11 @@ const RADIO_PAN := -0.65
 const MORSE := ["...- ...- ...-", ".-. . -.-. . .. ...- . -..", ".- -.-. -.-", "... - .- -. -.. / - ---"]
 
 ## MW_SETTINGS defaults for sound.
-var settings := {
+const DEFAULTS := {
 	"ambientEnabled": true, "ambientVolume": 0.45, "combatVolume": 0.65,
 	"interfaceVolume": 0.45, "backgroundEffects": true, "muted": false,
 }
+var settings := DEFAULTS.duplicate()
 
 var _noise := PackedFloat32Array()
 var _samples: Dictionary = {}

@@ -1090,12 +1090,12 @@ func assault_step(dt: float) -> void:
 ## Why an assault cannot be ordered now, or "" when it can.
 func attack_blocker() -> String:
 	var men := Game.selected_men()
-	var fit := men.filter(func(s): return not s.wounded and s.role == "line" and Game.soldier_morale(s) >= 20)
+	var fit := men.filter(func(s): return Duties.on_duty(s) and Game.soldier_morale(s) >= 20)
 	if G.F + 1 > 5:
 		return "There is no enemy trench left to attack."
 	if men.is_empty() or fit.is_empty():
 		return "Select fit riflemen in the front line."
-	if men.any(func(s): return s.t != G.F or s.role != "line"):
+	if men.any(func(s): return s.t != G.F or not Duties.on_duty(s)):
 		return "Only riflemen in the front line can go over the top."
 	if G.attackPending or G.assault[0] != null or G.assault[1] != null:
 		return "An assault is already under way."
@@ -1112,6 +1112,8 @@ func order_attack() -> bool:
 	if blocker != "":
 		Game.toast(blocker)
 		return false
+	if Game.duties.hold_for_sleepers("assault", {}, Game.selected_men()):
+		return true
 	var fit := Game.selected_men().filter(func(s): return not s.wounded and s.role == "line" and Game.soldier_morale(s) >= 20)
 	var ids: Array = fit.map(func(s): return s.id)
 	var starts := {}
@@ -1119,8 +1121,15 @@ func order_attack() -> bool:
 		starts[s.id] = Game.pos_of(s)
 		Game.clear_billet_movement(s)
 	Game.set_selection([])
-	# The party forms at the ladders: each man walks along the trench to his
-	# place in the queue on the fire step.
+	stage_attack(ids, starts)
+	Game.msg("Whistle sounded. The assault party forms along the forward parapet; the attack will go over when the runners return.")
+	Game.toast("Attack forming at the parapet")
+	return true
+
+
+## The party forms at the ladders: each man walks along the trench to his
+## place in the queue on the fire step; the attack goes when the runners return.
+func stage_attack(ids: Array, starts: Dictionary) -> void:
 	var plan := ladder_plan(G.F, ids, starts)
 	var targets := {}
 	var durations := {}
@@ -1133,10 +1142,7 @@ func order_attack() -> bool:
 	G.attackPending = true
 	G.timeSpeed = 1
 	Game.sound_event.emit("whistle", Config.XS[G.F], 0)
-	Game.msg("Whistle sounded. The assault party forms along the forward parapet; the attack will go over when the runners return.")
-	Game.toast("Attack forming at the parapet")
 	Game.later(Game.rnd(8, 14) + (4.0 if G.F > 0 and isolated(G.F) else 0.0) * 2.0, "assault", {"ids": ids, "from": G.F, "to": G.F + 1})
-	return true
 
 
 ## Ports the "assault" case of dispatchPending().
@@ -1537,6 +1543,10 @@ func sim_step(step: float) -> void:
 		Game.finish("Morale collapses. Your company will not hold the line any longer.", false)
 	elif not G.men.any(func(s): return s.alive and s.side == 0 and not s.wounded) and p.reserve < 6:
 		Game.finish("There is no one left fit to hold the line.", false)
+	elif G.tour != null and e.morale <= 0:
+		Game.finish("The enemy company breaks and abandons its trenches. The sector is yours.", true)
+	elif G.tour != null and not G.men.any(func(s): return s.alive and s.side == 1) and e.reserve <= 0:
+		Game.finish("The enemy has no one left to hold the line. The sector is yours.", true)
 
 
 ## Riflemen at a rear stock refill their pouches, one round every 2 s (supplyReadinessStep).

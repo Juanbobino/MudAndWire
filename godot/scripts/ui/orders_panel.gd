@@ -75,7 +75,8 @@ func _init(company_remarks: CompanyRemarks) -> void:
 
 ## Opens the panel for a battlefield object; the selection is cleared.
 func open_object(kind: String) -> void:
-	if not Game.G.selection.is_empty():
+	# A gun keeps the selection: the selected riflemen may be its new crew.
+	if not Game.G.selection.is_empty() and not kind.begins_with("mg:"):
 		Game.set_selection([])
 	object = kind
 	tab = ""
@@ -167,13 +168,14 @@ func _refresh_selection(men: Array) -> void:
 	_state.visible = status != ""
 	_show_note()
 
-	var line: Array = men.filter(func(s): return s.role == "line" and not s.wounded)
+	var line: Array = men.filter(func(s): return Duties.on_duty(s))
 	var one_line := not line.is_empty() and line.all(func(s): return s.t == line[0].t)
 	var move_ready: bool = G.running and one_line
 	var rotate_ready: bool = G.running and t >= 0 and t <= G.F and G.get("rotation") == null
 	var night := Game.is_night()
 	var key := str(["sel", tab, t, front, night, move_ready, rotate_ready, G.running, Game.artillery.flare_blocker(),
-		Game.combat.attack_blocker() if front else "", _more_key(men, t), Game.move_destinations()])
+		Game.combat.attack_blocker() if front else "", _more_key(men, t), Game.move_destinations(),
+		men.map(func(s): return [Game.duties.rest_description(s) if Duties.rest_role(s) else "", s.get("sleepOrder")])])
 	if key == _key:
 		return
 	_key = key
@@ -196,6 +198,37 @@ func _refresh_selection(men: Array) -> void:
 			_raid_section(men)
 		"more":
 			_more_section(men, t)
+	_rest_note(men)
+
+
+## Ports the rest-order note: who is asleep, and the order waiting for them.
+func _rest_note(men: Array) -> void:
+	var sleepers := men.filter(func(s): return Duties.rest_role(s))
+	var waiting = null
+	for s in men:
+		if waiting == null:
+			waiting = Game.duties.rest_order_of(s)
+	if sleepers.is_empty() and waiting == null:
+		return
+	_body.visible = true
+	var lines := sleepers.map(func(s): return "%s: %s" % [Game.combat.label(s), Game.duties.rest_description(s)])
+	_para("\n".join(lines) if not lines.is_empty() else "The party is waiting to carry out its order.", true)
+	if waiting != null:
+		_para("Order queued · it will be checked again when the men are awake.", false, true)
+		var id: int = waiting.id
+		var row := _row()
+		_button("Cancel waiting order", func(): Game.duties.cancel_rest_order(id), false, row)
+	else:
+		_para("Movement and reassignment requests will wake these men first.", false, true)
+		var row := _row()
+		_button("Wake selected men", func():
+			var n := 0
+			for s in Game.selected_men():
+				if Game.duties.wake(s, "the captain’s call"):
+					n += 1
+			if n:
+				Game.msg("%d resting %s waking. They will be available after standing up and leaving shelter." % [n, "soldier is" if n == 1 else "soldiers are"]),
+			not Game.G.running, row)
 
 
 func _attack_state() -> String:
@@ -239,7 +272,7 @@ func _assault_section(men: Array, t: int) -> void:
 	if blocker != "":
 		_para(blocker)
 		return
-	var fit: Array = men.filter(func(s): return s.role == "line" and not s.wounded and Game.soldier_morale(s) > 20)
+	var fit: Array = men.filter(func(s): return Duties.on_duty(s) and Game.soldier_morale(s) > 20)
 	_para("%d riflemen against the %s." % [fit.size(), Game.tn(G.F + 1)], true)
 	_para("Men use their carried rounds. The party assembles at the parapet before crossing.", false, true)
 	var order := func():
@@ -280,14 +313,22 @@ func _route_hp(i: int) -> int:
 	return roundi(minf(routes.top.hp, routes.bottom.hp))
 
 
+## The selection is fit riflemen of one friendly trench.
+static func one_line_fit(men: Array) -> bool:
+	var line: Array = men.filter(func(s): return Duties.on_duty(s))
+	return not line.is_empty() and line.all(func(s): return s.t == line[0].t) and line[0].t <= Game.G.F
+
+
 func _more_section(men: Array, t: int) -> void:
 	var G := Game.G
 	var D := Game.duties
 	var R := Game.raids
 	var row := _row()
-	var line: Array = men.filter(func(s): return s.role == "line" and not s.wounded)
+	var line: Array = men.filter(func(s): return Duties.on_duty(s))
 	var one_line := not line.is_empty() and line.all(func(s): return s.t == line[0].t)
 	var front: bool = t == G.F
+	if one_line_fit(men) and not Game.gun_crews.unmanned(men[0].t).is_empty():
+		_button("Crew machine gun", func(): Game.gun_crews.crew_nearest(Game.selected_men().filter(func(s): return Duties.on_duty(s))), not G.running, row)
 	if men.any(func(s): return s.role == "work" or s.role == "mg" or Duties.rest_role(s)):
 		_button("Return to firing line", D.order_back_to_line, not G.running, row)
 	if one_line:
@@ -358,6 +399,21 @@ func _refresh_object() -> void:
 				_title.text = "Ammunition · " + Game.tn(t).capitalize()
 				_detail.text = "%d rounds · %d hand grenades in this stock" % [st.stored + st.carried + st.belts, st.grenades]
 				key = str(["stock", t, st])
+			if object.begins_with("mg:"):
+				var t := int(object.get_slice(":", 1))
+				var index := int(object.get_slice(":", 2))
+				var gun = Game.combat.gun_state(t, index)
+				if gun == null or t > G.F:
+					close_panel()
+					return
+				var crew := Game.gun_crew(t, index)
+				_title.text = "Machine gun %d · %s" % [index + 1, Game.tn(t).capitalize()]
+				_detail.text = "DESTROYED · rebuild required" if gun.mgDestroyed else "%d/2 crew · %d/%d rounds · condition %d%% · %s" % [
+					crew.size(), int(gun.mgAmmo), int(gun.get("mgCapacity", 120)), roundi(gun.get("mgCondition", 100.0)),
+					"Out of action" if G.seconds < gun.get("mgJam", 0.0) else ("%ds reload" % ceili(gun.mgClock) if gun.get("mgClock", 0.0) > 0 else "Ready")]
+				var relief = Game.gun_crews.relief_at(t, index)
+				key = str(["mg", t, index, gun.mgDestroyed, crew.map(func(s): return [s.id, roundi(s.fat), roundi(Game.soldier_morale(s))]),
+					G.running, G.selection, relief != null and relief.blocked, relief != null and relief.returning, relief != null])
 			if object.begins_with("dugout:"):
 				var t := int(object.get_slice(":", 1))
 				_title.text = "Dugout · %s" % Game.tn(t).capitalize()
@@ -375,7 +431,9 @@ func _refresh_object() -> void:
 		"hospital":
 			_hospital()
 		_:
-			if object.begins_with("dugout:"):
+			if object.begins_with("mg:"):
+				_gun_panel(int(object.get_slice(":", 1)), int(object.get_slice(":", 2)))
+			elif object.begins_with("dugout:"):
 				_dugout(int(object.get_slice(":", 1)))
 			elif object.begins_with("stock:"):
 				_stock_panel(int(object.get_slice(":", 1)))
@@ -400,6 +458,41 @@ func _stock_panel(t: int) -> void:
 	_para("%d stored hand grenades · %d carried grenades" % [st.grenades, st.carried_grenades], true)
 	_para("Both crates share this stock. Riflemen at a safe stock receive one rifle round every two seconds and one grenade every nine seconds, up to two grenades. Men must be ordered back; no one moves for stores automatically.", false, true)
 	_button("Company Journal", func(): journal_requested.emit(""), false, _row())
+
+
+## One of our machine guns (the original's mg panel): man or stand down its
+## crew, relieve tired gunners, or send for a rebuild.
+func _gun_panel(t: int, index: int) -> void:
+	var G := Game.G
+	var GC := Game.gun_crews
+	var gun = Game.combat.gun_state(t, index)
+	var crew := Game.gun_crew(t, index)
+	var relief = GC.relief_at(t, index)
+	var waiting: bool = relief != null
+	var row := _row()
+	if gun.mgDestroyed:
+		_button("Rebuild in Trench works", func(): command_requested.emit("works"), false, row)
+	elif not crew.is_empty():
+		_button("Unman machine gun", func(): GC.unman(t, index), not G.running or waiting, row)
+	else:
+		var fit := Game.selected_men().filter(func(s): return s.t == t and s.role == "line" and not s.wounded)
+		var man := _button("Man machine gun", func(): GC.assign(t, index, Game.selected_men()), not G.running or waiting or fit.is_empty(), row)
+		man.tooltip_text = "Assign the selected fit riflemen to man this gun." if not fit.is_empty() else "Select fit riflemen in this trench, then choose Man machine gun."
+	var why: String = GC.rotate_blocker(t, index)
+	if not gun.mgDestroyed:
+		var rotate := _button("Rotate crew", func(): GC.rotate(t, index), not G.running or why != "" or waiting, row)
+		rotate.tooltip_text = why
+	if crew.is_empty() and not gun.mgDestroyed:
+		_para("Select fit riflemen from this trench to assign a crew.")
+	for s in crew:
+		_para("%s: fatigue %d%% · morale %d%%" % [Game.combat.label(s), roundi(s.fat), roundi(Game.soldier_morale(s))], true)
+	if relief != null:
+		_para("Crew relief halted at a cut connection. Repair the route the party is using to resume." if relief.blocked else (
+			"The exchange was interrupted; both soldiers are walking back to their starting places." if relief.returning else
+			"Crew relief and the old gunner are walking to exchange billets."))
+	elif not gun.mgDestroyed:
+		_para(why if why != "" else "Fresh relief is available. Rotation exchanges the crew and sends tired gunners to rest.")
+	_para("This gun fires automatically at visible threats when crewed, loaded and ready. Each burst uses five rounds. Fatigue and morale affect the crew’s reload speed. Guns cannot hit soldiers protected inside a trench.", false, true)
 
 
 func _dugout_sleepers(t: int) -> Array:

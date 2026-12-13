@@ -33,6 +33,7 @@ var vision := SoldierVision.new()
 var combat := Combat.new()
 var artillery := Artillery.new()
 var duties := Duties.new()
+var gun_crews := GunCrews.new()
 var command := Command.new()
 var raids := Raids.new()
 var campaign := Campaign.new()
@@ -195,6 +196,7 @@ func new_game(mode := "classic", difficulty := "line") -> void:
 	combat.init_state()
 	artillery.init_state()
 	duties.init_state()
+	gun_crews.init_state()
 	command.init_state()
 	raids.init_state()
 	campaign.init_state()
@@ -741,6 +743,10 @@ func pos_of(s: Dictionary) -> Dictionary:
 		var duty := duties.pos_override(s)
 		if not duty.is_empty():
 			return duty
+	if s.role == "gunRelief":
+		var relief := gun_crews.position(s)
+		if not relief.is_empty():
+			return relief
 	if s.role == "raid":
 		var raid: Dictionary = raids.raid_position(s)
 		if not raid.is_empty():
@@ -826,6 +832,8 @@ func move_destinations() -> Array:
 
 ## Orders the selection to an adjacent line; returns how many set off.
 func order_move(to: int) -> int:
+	if duties.hold_for_sleepers("move", {"to": to}, selected_men()):
+		return 0
 	var men := selected_men().filter(func(s): return s.role == "line")
 	if men.is_empty():
 		toast("Select riflemen first.")
@@ -873,6 +881,7 @@ func tick(dt: float) -> void:
 	_advance_moves(dt)
 	life.step(dt)
 	duties.step(dt)
+	gun_crews.step(dt)
 	command.step(dt)
 	raids.step(dt)
 	campaign.step(dt)

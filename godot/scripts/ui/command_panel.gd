@@ -649,6 +649,10 @@ func _build_company() -> void:
 		_heading("Waiting for billets")
 		_live_label(func(): return "%d men wait with the officers: the trenches are full. They join as soon as billets open." % C.surplus_men().size())
 		_button("Send them to the depot · +%d rations, +%d munitions" % [waiting, waiting * 2], C.surplus_trade)
+		if C.surplus_attack_available():
+			_button("Launch a full assault on the %s with all %d" % [Game.tn(G.F + 1), waiting], C.surplus_attack,
+				"" if C.can_commit_surplus() else "Available when the line is live, consolidated, and no other attack is underway.",
+				"Commit every waiting man. The order forms at your forward trench.")
 
 
 # ---------- intelligence ----------

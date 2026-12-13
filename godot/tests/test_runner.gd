@@ -27,6 +27,8 @@ func _ready() -> void:
 	_test_rest()
 	_test_hospital()
 	_test_rotation()
+	_test_gun_crews()
+	_test_sleep_orders()
 	_test_support()
 	_test_deployment()
 	_test_stretcher()
@@ -567,6 +569,41 @@ func _test_rotation() -> void:
 	run_for(90.0, func(): return G.rotation == null)
 	check(G.rotation == null, "the relief completes")
 	check(out_ids.all(func(id): return Game.by_id(id).t == 1) and in_ids.all(func(id): return Game.by_id(id).t == 2), "the parties exchange lines")
+
+
+func _test_gun_crews() -> void:
+	var G := _quiet_game()
+	var GC := Game.gun_crews
+	var crew := Game.gun_crew(2, 0)
+	check(not crew.is_empty(), "the front-line gun starts crewed")
+	GC.unman(2, 0)
+	check(Game.gun_crew(2, 0).is_empty() and crew.all(func(s): return s.role == "line"), "an unmanned gun's crew returns to rifle duty")
+	var riflemen: Array = Game.in_t(2, 0).filter(func(s): return s.role == "line").slice(0, 3)
+	check(GC.assign(2, 0, riflemen) == 2, "two selected riflemen man the gun")
+	var old_ids: Array = Game.gun_crew(2, 0).map(func(s): return s.id)
+	for s in Game.gun_crew(2, 0):
+		s.fat = 80.0
+	GC.rotate(2, 0)
+	check(GC.changing_crew(2, 0), "a crew relief starts")
+	run_for(60.0, func(): return not GC.changing_crew(2, 0))
+	var new_ids: Array = Game.gun_crew(2, 0).map(func(s): return s.id)
+	check(not GC.changing_crew(2, 0) and new_ids.size() == 2 and not new_ids.any(func(id): return id in old_ids), "fresh men take over the gun")
+	check(old_ids.all(func(id): return Game.by_id(id).role == "line"), "the tired gunners go back to rifle duty")
+
+
+func _test_sleep_orders() -> void:
+	var G := _quiet_game()
+	var D := Game.duties
+	var men: Array = Game.in_t(1, 0).filter(func(s): return s.role == "line").slice(0, 2)
+	for s in men:
+		s.nextRestAt = 0.0
+		D.begin_rest(s)
+	check(men.all(func(s): return Duties.rest_role(s)), "two riflemen are resting")
+	Game.set_selection(men.map(func(s): return s.id))
+	check(Game.order_move(2) == 0 and not G.restOrders.is_empty(), "a move to sleeping men is held while they wake")
+	check(men.all(func(s): return s.get("sleepOrder") != null), "the order waits on both men")
+	run_for(40.0, func(): return G.restOrders.is_empty())
+	check(G.restOrders.is_empty() and men.all(func(s): return s.role == "move" or s.t == 2), "once awake, the men carry out the move")
 
 
 func _test_support() -> void:

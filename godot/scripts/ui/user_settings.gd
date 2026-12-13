@@ -96,6 +96,13 @@ static func set_binding(action: String, keycode: int) -> String:
 	return "%s swapped with %s." % [CONTROLS[action].label, CONTROLS[other].label] if other != "" and other != action else ""
 
 
+## Sound, colours and keys back to their defaults (resetAll).
+static func reset_all() -> void:
+	Sound.settings.merge(Sound.DEFAULTS, true)
+	colour_mode = "off"
+	reset_keys()
+
+
 static func reset_keys() -> void:
 	for action in CONTROLS:
 		bindings[action] = CONTROLS[action].key

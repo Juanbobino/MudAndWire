@@ -9,6 +9,9 @@ var _box: VBoxContainer
 var _waiting := ""
 var _message: Label
 var _key_buttons := {}
+## The sound controls and colour menu, so Reset all can show the defaults.
+var _sound_controls := {}
+var _colours: OptionButton
 
 
 func _ready() -> void:
@@ -51,6 +54,7 @@ func _ready() -> void:
 		colours.add_item(UserSettings.COLOUR_MODES[mode].label, i)
 		if mode == UserSettings.colour_mode:
 			colours.select(i)
+	_colours = colours
 	colours.item_selected.connect(func(i):
 		UserSettings.colour_mode = UserSettings.COLOUR_ORDER[i]
 		UserSettings.save()
@@ -89,7 +93,16 @@ func _ready() -> void:
 		UserSettings.reset_keys()
 		_message.text = "Default keys restored."
 		_refresh_keys())
-	_box.add_child(reset)
+	var reset_all := Button.new()
+	reset_all.text = "Reset all settings"
+	reset_all.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	reset_all.tooltip_text = "Sound, colours and keys back to their defaults"
+	reset_all.pressed.connect(_reset_all)
+	var resets := HBoxContainer.new()
+	resets.add_theme_constant_override("separation", 8)
+	_box.add_child(resets)
+	resets.add_child(reset)
+	resets.add_child(reset_all)
 	_message = UiTheme.muted("", 12)
 	_message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_message.custom_minimum_size = Vector2(420, 0)
@@ -116,6 +129,7 @@ func _slider(text: String, key: String) -> void:
 	slider.max_value = 1.0
 	slider.step = 0.05
 	slider.value = Sound.settings[key]
+	_sound_controls[key] = slider
 	slider.custom_minimum_size = Vector2(240, 0)
 	slider.value_changed.connect(func(v):
 		Sound.settings[key] = v
@@ -127,10 +141,27 @@ func _check(text: String, key: String) -> void:
 	var box := CheckBox.new()
 	box.text = text
 	box.button_pressed = Sound.settings[key]
+	_sound_controls[key] = box
 	box.toggled.connect(func(on):
 		Sound.settings[key] = on
 		UserSettings.save())
 	_box.add_child(box)
+
+
+## Ports the resetAll action: every setting back to its default.
+func _reset_all() -> void:
+	UserSettings.reset_all()
+	for key in _sound_controls:
+		var control = _sound_controls[key]
+		if control is HSlider:
+			control.set_value_no_signal(Sound.settings[key])
+		else:
+			control.set_pressed_no_signal(Sound.settings[key])
+	_colours.select(UserSettings.COLOUR_ORDER.find(UserSettings.colour_mode))
+	colours_changed.emit()
+	_waiting = ""
+	_message.text = "All settings restored to their defaults."
+	_refresh_keys()
 
 
 func _refresh_keys() -> void:

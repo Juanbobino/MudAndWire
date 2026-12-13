@@ -484,6 +484,12 @@ func _click(at: Vector2, additive: bool) -> void:
 			best = d
 			best_id = id
 	if best_id:
+		# A gunner at his gun opens the gun's orders (mwGunPanel), unless adding to a selection.
+		var gunner = Game.by_id(best_id)
+		if not additive and gunner.role == "mg" and gunner.t <= Game.G.F:
+			Game.set_selection([])
+			command_clicked.emit("mg:%d:%d" % [gunner.t, int(gunner.get("mgGun", 0))])
+			return
 		var ids: Array = Game.G.selection.duplicate()
 		if additive:
 			if best_id in ids:
@@ -519,6 +525,14 @@ func _click(at: Vector2, additive: bool) -> void:
 			var h := TrenchTerrain.relief_at(c) * TrenchTerrain.LIFT + 0.3
 			if at.distance_to(rig.camera.unproject_position(TrenchTerrain.world(c.x, c.y, h))) < 34.0 / rig.zoom:
 				command_clicked.emit("dugout:%d" % t)
+				return
+	# Our machine guns: their emplacement opens the gun's orders.
+	for t in range(Game.G.F + 1):
+		for gun in Game.combat.guns(t):
+			var g := Game.combat.gun_position(t, gun.index)
+			var gp := Vector2(g.x, g.y)
+			if at.distance_to(rig.camera.unproject_position(TrenchTerrain.world(gp.x, gp.y, _ground(gp) + 4.0 * S))) < 30.0 / rig.zoom:
+				command_clicked.emit("mg:%d:%d" % [t, gun.index])
 				return
 	var flag := _flag_at(at)
 	if flag and flag.own:
