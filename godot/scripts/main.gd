@@ -48,6 +48,7 @@ func _ready() -> void:
 			_show_start())
 	hud.new_battle_requested.connect(_show_start)
 	hud.aim_requested.connect(func(kind): battlefield.set_aim("" if battlefield.aiming == kind else kind))
+	hud.orders.sight_toggled.connect(func(on): battlefield.sight.enabled = on)
 	battlefield.aim_changed.connect(hud.set_aiming)
 	battlefield.remark_requested.connect(hud.company_remark)
 	battlefield.guns_clicked.connect(hud.show_guns)
@@ -235,6 +236,12 @@ func _parse_capture_args() -> void:
 		hud.show_settings(true)
 	if _capture.has("guide"):
 		hud.journal_panel.guide = _capture.guide
+	if "--tired" in args:
+		# Three men of the front line are tired, and the journal marks them.
+		for s in Game.in_t(Game.G.F, 0).slice(0, 3):
+			s.fat = 50.0
+		if "--attention" in args:
+			hud.journal_panel.focus_attention(Game.G.F, "tired")
 	if _capture.has("journal"):
 		hud.show_journal(true, _capture.journal)
 	if "--smoke" in args:
@@ -316,6 +323,9 @@ func _parse_capture_args() -> void:
 		hud.show_object(_capture.object)
 	if _capture.has("tab"):
 		hud.orders.tab = _capture.tab
+	if "--sight" in OS.get_cmdline_user_args():
+		hud.orders.sight_shown = true
+		battlefield.sight.enabled = true
 	if "--speed-menu" in OS.get_cmdline_user_args():
 		hud.toggle_speed_menu()
 	if "--paused" in OS.get_cmdline_user_args():

@@ -35,6 +35,8 @@ var ordnance: OrdnanceEffects
 var rear: RearArea
 var props: TrenchProps
 var machine_guns: MachineGuns
+var sight: SightOverlay
+var _hover: Label
 var atmosphere: AtmosphereOverlay
 ## The field gun's shell while the player picks a target, or "".
 var aiming := ""
@@ -108,6 +110,19 @@ func _ready() -> void:
 	atmosphere = AtmosphereOverlay.new()
 	atmosphere.rig = rig
 	overlay.add_child(atmosphere)
+	sight = SightOverlay.new()
+	sight.rig = rig
+	sight.soldier_screen = func(id):
+		var view = soldiers.get(id)
+		return _soldier_screen(view) if view != null and view.visible else null
+	overlay.add_child(sight)
+	_hover = UiTheme.text_label("", 12, Color("#efe6cc"))
+	var tip := PanelContainer.new()
+	tip.add_theme_stylebox_override("panel", UiTheme.box(Color(0.1, 0.1, 0.08, 0.92), Color("#847959"), 2, 8.0, 5.0))
+	tip.mouse_filter = Control.MOUSE_FILTER_IGNORE
+	tip.visible = false
+	tip.add_child(_hover)
+	overlay.add_child(tip)
 	selection_box = ColorRect.new()
 	selection_box.color = Color(0.945, 0.843, 0.478, 0.12)
 	selection_box.visible = false
@@ -451,6 +466,8 @@ func _unhandled_input(event: InputEvent) -> void:
 				selection_box.visible = false
 		elif event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
 			_order_at(event.position)
+	elif event is InputEventMouseMotion and not _pressed:
+		_show_hover(event.position)
 	elif event is InputEventMouseMotion and _pressed:
 		if not _dragging and event.position.distance_to(_drag_start) > DRAG_THRESHOLD:
 			_dragging = true
@@ -459,6 +476,90 @@ func _unhandled_input(event: InputEvent) -> void:
 			selection_box.position = rect.position
 			selection_box.size = rect.size
 			selection_box.visible = true
+
+
+## The hover text of the original's <title> elements: a soldier's state,
+## a gun, a dugout or a trench flag under the pointer.
+func _hover_text(at: Vector2) -> String:
+	var best := _pick_radius()
+	var found = null
+	for id in soldiers:
+		if not soldiers[id].visible:
+			continue
+		var d := _soldier_screen(soldiers[id]).distance_to(at)
+		if d < best:
+			best = d
+			found = Game.by_id(id)
+	if found != null:
+		return soldier_hover(found)
+	for t in range(Game.G.F + 1):
+		for gun in Game.combat.guns(t):
+			var g := Game.combat.gun_position(t, gun.index)
+			var gp := Vector2(g.x, g.y)
+			if at.distance_to(rig.camera.unproject_position(TrenchTerrain.world(gp.x, gp.y, _ground(gp) + 4.0 * S))) < 30.0 / rig.zoom:
+				return "Machine gun %d · click for orders" % (gun.index + 1)
+	for t in Game.G.trenches.size():
+		if Game.G.trenches[t].dugout and t <= Game.G.F:
+			var c := RearArea.dugout_centre(t)
+			if at.distance_to(rig.camera.unproject_position(TrenchTerrain.world(c.x, c.y, TrenchTerrain.relief_at(c) * TrenchTerrain.LIFT + 0.3))) < 34.0 / rig.zoom:
+				return "%s dugout · click to open or close the resting roster" % Game.tn(t).capitalize()
+	var flag := _flag_at(at)
+	if flag:
+		return "Your trench — click to select its garrison" if flag.own else "Enemy trench"
+	return ""
+
+
+## Ports desc() with the idle activity: what the hover says about a man.
+static func soldier_hover(s: Dictionary) -> String:
+	if s.side != 0:
+		return "Enemy soldier"
+	var d: String = Game.combat.label(s)
+	if s.xp >= 1:
+		d += " · section NCO"
+	d += " · morale %d%%" % roundi(Game.soldier_morale(s))
+	if s.role != "mg":
+		d += " · rifle %d/10 rounds" % int(s.rounds)
+	if s.wounded:
+		d += " ✚ wounded"
+	else:
+		if s.fat >= 70:
+			d += " · exhausted"
+		elif s.fat >= 35:
+			d += " · tired"
+		if s.get("shaken", 0.0) > 0:
+			d += " · shaken"
+		if s.role == "mg":
+			d += " · MG crew"
+		if s.role == "work":
+			d += " · digging"
+		if Duties.rest_role(s):
+			d += " · " + Game.duties.rest_description(s).to_lower()
+	var idle = s.get("idle")
+	var activity: String = {"walk": "walking the trench", "smoke": "having a smoke"}.get(idle.kind, "") if idle is Dictionary else ""
+	var where: String = Game.tn(s.t) if s.t >= 0 else ""
+	var parts: Array = [d, Config.XPN[int(s.xp)]]
+	if where != "":
+		parts.append(where)
+	if activity != "":
+		parts.append(activity)
+	if s.rounds == 0 and not s.wounded and s.role != "mg":
+		parts.append("empty rifle — order back to rear stock")
+	elif Game.soldier_morale(s) < 20:
+		parts.append("morale low · relieve this soldier")
+	return " · ".join(parts)
+
+
+func _show_hover(at: Vector2) -> void:
+	var tip := _hover.get_parent() as Control
+	var text := _hover_text(at) if aiming == "" else ""
+	tip.visible = text != ""
+	if text == "":
+		return
+	_hover.text = text
+	tip.reset_size()
+	var size := tip.get_combined_minimum_size()
+	var view := get_viewport().get_visible_rect().size
+	tip.position = Vector2(minf(at.x + 16, view.x - size.x - 8), minf(at.y + 18, view.y - size.y - 8))
 
 
 ## Screen position of a soldier's body (half his height above the feet).

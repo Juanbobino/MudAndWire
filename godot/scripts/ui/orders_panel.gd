@@ -8,11 +8,15 @@ extends PanelContainer
 
 signal journal_requested(page: String)
 signal command_requested(page: String)
+## Show sight / Hide sight.
+signal sight_toggled(shown: bool)
 ## Send on recon: open the patrol order with this soldier picked.
 signal recon_requested(id: int)
 signal aim_requested(kind: String)
 
 ## The clicked object: "", "cannon", "hq" or "hospital" (G.ui.radial.type).
+## The watch-sight overlay is on (G.ui.visionOverlay).
+var sight_shown := false
 var object := ""
 ## The open section (G.ui.ordersTab): "move", "assault", "raid", "more", ...
 var tab := ""
@@ -363,6 +367,12 @@ func _more_section(men: Array, t: int) -> void:
 	if t >= 0 and t <= G.F:
 		_button("Trench works", func(): command_requested.emit("works"), false, row)
 	_button("Company Journal", func(): journal_requested.emit(""), false, row)
+	_button("Hide sight" if sight_shown else "Show sight", func():
+		sight_shown = not sight_shown
+		sight_toggled.emit(sight_shown)
+		_key = ""
+		refresh(), false, row)
+	_para(SightOverlay.summary(), false, true)
 	if front and not Game.is_night():
 		_para("Night raids become available after dark.", false, true)
 

@@ -427,7 +427,104 @@ static func sector_status(t: int) -> Dictionary:
 
 func _key_journal() -> String:
 	var G := Game.G
-	return str([floori(G.seconds), G.dayMinute, _folds, G.feed.size(), G.mail.size(), G.news.size()])
+	var a = G.get("attention")
+	return str([floori(G.seconds), G.dayMinute, _folds, G.feed.size(), G.mail.size(), G.news.size(),
+		[a.key, a.cycle] if a != null and Time.get_ticks_msec() < a.until else null])
+
+
+# ---------- attention (journal-guides.js mwAttention*) ----------
+
+## Ports mwAttentionKind(): which men a warning is about.
+static func attention_kind(text: String) -> String:
+	var t := text.to_lower()
+	if "fatigue of 70" in t or "exhausted" in t:
+		return "exhausted"
+	if "fatigue of 35" in t or "tired" in t:
+		return "tired"
+	if "below 20" in t or "worn down" in t:
+		return "morale"
+	if "empty rifle" in t or ("rifles" in t and "empty" in t):
+		return "empty"
+	if "1–2 rounds" in t or "running low" in t:
+		return "low"
+	if "wound" in t or "recover" in t:
+		return "wounded"
+	return ""
+
+
+## Ports mwAttentionMen().
+static func attention_men(t: int, kind: String) -> Array:
+	return Game.G.men.filter(func(s):
+		if not s.alive or s.side != 0 or (t >= 0 and s.t != t):
+			return false
+		match kind:
+			"exhausted":
+				return not s.wounded and s.fat >= 70
+			"tired":
+				return not s.wounded and s.fat >= 35 and s.fat < 70
+			"morale":
+				return Game.soldier_morale(s) < 20
+			"empty":
+				return not s.wounded and s.role == "line" and s.rounds <= 0
+			"low":
+				return not s.wounded and s.role == "line" and s.rounds > 0 and s.rounds <= 2
+			"wounded":
+				return s.wounded
+		return false)
+
+
+## Ports mwFocusAttention(): mark the men; a second click cycles through them.
+func focus_attention(t: int, kind: String) -> void:
+	var G := Game.G
+	var men := attention_men(t, kind)
+	if men.is_empty():
+		Game.toast("Those men no longer need this attention.")
+		return
+	var key := "%d:%s" % [t, kind]
+	var previous = G.get("attention")
+	var cycle := -1
+	if previous != null and previous.key == key and Time.get_ticks_msec() < previous.until:
+		cycle = (int(previous.cycle) + 1) % men.size()
+	G.attention = {"key": key, "kind": kind, "t": t, "ids": men.map(func(s): return s.id), "cycle": cycle,
+		"until": Time.get_ticks_msec() + 6500}
+
+
+## A warning that names men becomes a link that finds them (mwAttentionText).
+func _attention_text(text: String, t: int) -> Control:
+	var kind := attention_kind(text)
+	if kind == "":
+		return _para(text)
+	var b := _button(text, func(): focus_attention(t, kind), "", "Find the men concerned; click again to cycle")
+	b.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
+	if b.get_parent() != null:
+		b.get_parent().remove_child(b)
+	return b
+
+
+## Ports mwAttentionMarkup(): the marked men, Next soldier and Show battlefield.
+func _attention_box() -> void:
+	var G := Game.G
+	var a = G.get("attention")
+	if a == null or Time.get_ticks_msec() > a.until:
+		return
+	var men: Array = a.ids.map(func(id): return Game.by_id(id)).filter(func(s): return s != null and s.alive)
+	var chosen = men[a.cycle] if a.cycle >= 0 and a.cycle < men.size() else null
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 2)
+	_body.add_child(box)
+	box.add_child(_text(Game.combat.label(chosen) if chosen != null else "%d men marked" % men.size(), 14, J_INK, UiTheme.bold()))
+	for s in men:
+		var id: int = s.id
+		var b := _button(("▸ " if chosen != null and chosen.id == id else "") + "%s · %d%% morale · %d fatigue" % [Game.combat.label(s), roundi(Game.soldier_morale(s)), roundi(s.fat)],
+			func():
+				a.cycle = a.ids.find(id)
+				a.until = Time.get_ticks_msec() + 6500, "", "", box)
+	var row := _row(box)
+	_button("Next soldier", func(): focus_attention(a.t, a.kind), "", "", row)
+	_button("Show battlefield", func():
+		a.until = Time.get_ticks_msec() + 6500
+		visible = false, "", "", row)
+	_body.add_child(rule(1, J_RULE))
 
 
 func _build_journal() -> void:
@@ -529,12 +626,13 @@ func _overview() -> void:
 		clear.add_child(note)
 		_body.add_child(clear)
 	else:
+		_attention_box()
 		_body.add_child(_text("%d urgent · %d warning%s" % [urgent, warnings.size() - urgent, "" if warnings.size() - urgent == 1 else "s"], 12, J_MUTED, UiTheme.bold()))
 		for w in warnings.slice(0, 4):
 			var line := HBoxContainer.new()
 			line.add_theme_constant_override("separation", 6)
 			line.add_child(_flag(w.level, "Urgent" if w.level == "urgent" else "Warning"))
-			var text := _para(("%s · " % Game.tn(w.sector) if w.has("sector") else "") + w.text)
+			var text := _attention_text(("%s · " % Game.tn(w.sector) if w.has("sector") else "") + w.text, w.get("sector", -1))
 			text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 			line.add_child(text)
 			_body.add_child(line)
@@ -708,7 +806,7 @@ func _sector_return(grid: GridContainer, sector: Dictionary) -> void:
 		var line := HBoxContainer.new()
 		line.add_theme_constant_override("separation", 6)
 		line.add_child(_flag(issue.level, "Urgent" if issue.level == "urgent" else "Warning"))
-		var text := _text(issue.text, 13, J_INK)
+		var text := _attention_text(issue.text, sector.t)
 		text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		line.add_child(text)
 		box.add_child(line)
