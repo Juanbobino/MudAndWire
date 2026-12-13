@@ -8,6 +8,8 @@ extends PanelContainer
 
 signal journal_requested(page: String)
 signal command_requested(page: String)
+## Send on recon: open the patrol order with this soldier picked.
+signal recon_requested(id: int)
 signal aim_requested(kind: String)
 
 ## The clicked object: "", "cannon", "hq" or "hospital" (G.ui.radial.type).
@@ -356,7 +358,7 @@ func _more_section(men: Array, t: int) -> void:
 			_button("Cancel recon", func(): R.cancel_recon(), false, row)
 		elif s.role == "line" or Duties.rest_role(s):
 			var why: String = R.recon_blocker(s)
-			var b := _button("Send on recon", func(): R.plan_recon(s), why != "", row)
+			var b := _button("Send on recon", func(): recon_requested.emit(s.id), why != "", row)
 			b.tooltip_text = why if why != "" else "A one-man night patrol: leaves after dark with 2 rations, due back at first light (06:00)."
 	if t >= 0 and t <= G.F:
 		_button("Trench works", func(): command_requested.emit("works"), false, row)

@@ -930,6 +930,8 @@ func advance_rotation(dt: float) -> void:
 		s.idleNext = G.seconds + Game.rnd(12, 30)
 	G.rotation = null
 	Game.settle_friendly_billets()
+	if rotation.get("reconPlanId") != null:
+		return
 	Game.msg("The relief party is back. Review the routes before ordering another rotation." if rotation.interrupted \
 		else "%d men relieved, %d remain in the %s. The exchanged parties have reached their billets." % [rotation.relieved, rotation.remaining, Game.tn(rotation.from)])
 

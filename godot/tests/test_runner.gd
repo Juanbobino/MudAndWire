@@ -830,9 +830,14 @@ func _test_recon() -> void:
 	check(scout.role == "line" and G.reconPlan != null, "he stays on duty until the night watch")
 	check(not R.plan_recon(_raiders(2)[1]), "only one patrol at a time")
 	G.dayMinute = 19.5 * 60.0
-	run_for(0.5)
+	var front: int = G.F
+	run_for(1.0)
+	check(G.rotation != null and G.rotation.get("reconPlanId") != null, "a support rifleman walks up to relieve the front-line scout")
+	var cover_id = G.reconPlan.coverId
+	run_for(120.0, func(): return G.reconMission != null)
+	check(Game.by_id(cover_id).t == front, "the relief holds the scout's front-line billet")
 	check(scout.role == "recon" and scout.t == -1 and G.reconMission != null, "after dark he goes out")
-	near(G.sides[0].rations, rations - 2, "two rations go with him", 0.05)
+	near(G.sides[0].rations, rations - 2, "two rations go with him", 0.3)
 	check(G.reconMission.returnDay == G.dayCount + 1, "he is due back at first light")
 	R.resolve_recon(0.05)
 	check(G.reconMission == null and scout.role == "line" and scout.t >= 0, "he returns to the line")
@@ -841,7 +846,8 @@ func _test_recon() -> void:
 	# A patrol that does not return.
 	G.dayMinute = 23.0 * 60.0
 	R.plan_recon(scout)
-	check(scout.role == "recon", "a second patrol leaves at once at night")
+	run_for(120.0, func(): return G.reconMission != null)
+	check(scout.role == "recon", "a second patrol leaves the same night")
 	var losses: int = G.campaignLosses
 	R.resolve_recon(0.95)
 	check(not scout.alive and G.campaignLosses == losses + 1, "a lost scout is presumed killed or captured")

@@ -108,6 +108,9 @@ func _ready() -> void:
 	orders.set_anchors_and_offsets_preset(Control.PRESET_CENTER_BOTTOM, Control.PRESET_MODE_MINSIZE, 14)
 	orders.journal_requested.connect(func(page): show_journal(true, page))
 	orders.command_requested.connect(func(page): show_command(true, page))
+	orders.recon_requested.connect(func(id):
+		command_panel.recon_soldier = id
+		show_command(true, "intel"))
 	orders.aim_requested.connect(func(kind): aim_requested.emit(kind))
 
 	# Aiming and raid bars (.aim-hint, .raid-hud).

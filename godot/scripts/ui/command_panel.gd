@@ -38,6 +38,8 @@ var _clock_label: Label
 var _live: Array = []
 var _key := ""
 var _clock := 0.0
+## The soldier picked on the recon roster (the original's G.ui.reconSoldier).
+var recon_soldier := 0
 
 
 func _ready() -> void:
@@ -759,7 +761,8 @@ func _key_intel() -> String:
 	var k: Dictionary = G.captainKnowledge
 	return "%d|%d|%d|%d|%d|%d|%s|%s" % [G.dayCount, k.reports.size(), k.notes.size(), G.raidRecords.size(),
 		G.raidRecords.filter(func(r): return r.finished).size(),
-		G.nightWatch.records.filter(func(r): return r.visible).size(), G.reconPlan != null, G.reconMission != null]
+		G.nightWatch.records.filter(func(r): return r.visible).size(), G.reconPlan != null, G.reconMission != null] + str([recon_soldier, G.running, Game.raids.recon_candidates().map(func(s): return [s.id, s.t, Duties.rest_role(s)]),
+		G.reconPlan.status if G.reconPlan != null else "", G.dayMinute >= 1140 or G.dayMinute < 300])
 
 
 func _build_intel() -> void:
@@ -775,13 +778,11 @@ func _build_intel() -> void:
 		if p != null:
 			return "%s is detailed for tonight's patrol. %s" % [p.soldierName, p.status]
 		var aim := "Artillery aim is improved by fresh scouting for %ds." % ceili(Game.G.intel - Game.G.seconds) if Game.G.intel > Game.G.seconds else ""
-		return "No patrol assigned. Select one fit soldier and choose Send on recon; he leaves after dark with 2 rations. " + aim)
+		return ("No patrol assigned. " + aim).strip_edges())
 	if G.reconPlan != null:
-		_button("Cancel the patrol", func(): R.cancel_recon())
-	else:
-		var scout = R.best_scout()
-		_button("Send %s on recon" % (Game.combat.label(scout) if scout != null else "a fit soldier"), func(): R.plan_recon(R.best_scout()),
-			R.recon_blocker(scout), "The freshest fit rifleman goes out tonight; reports are estimates and he may not return.")
+		_recon_plan_card()
+	elif G.reconMission == null:
+		_recon_setup()
 	_heading("Reported intelligence")
 	_body.add_child(_para("Reports describe what was observed. They do not reveal exact enemy schedules or guarantee an attack."))
 	var reports: Array = G.captainKnowledge.reports.slice(-8)
@@ -818,6 +819,86 @@ func _build_intel() -> void:
 		notes.reverse()
 		for n in notes:
 			_body.add_child(_para("%s · day %d — %s" % [n.source, n.day, n.text]))
+
+
+## Two-column preview rows of the recon order (recon-preview).
+func _preview(rows: Array) -> void:
+	var grid := GridContainer.new()
+	grid.columns = 2
+	grid.add_theme_constant_override("h_separation", 16)
+	grid.add_theme_constant_override("v_separation", 4)
+	for r in rows:
+		var k := _para(r[0], true)
+		k.custom_minimum_size = Vector2(150, 0)
+		k.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+		grid.add_child(k)
+		var v := _para(r[1])
+		v.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		grid.add_child(v)
+	_body.add_child(grid)
+
+
+## Ports reconSetupOverlay(): pick the soldier, read the order, confirm it.
+func _recon_setup() -> void:
+	var G := Game.G
+	var R := Game.raids
+	_heading("Assign reconnaissance")
+	_body.add_child(_para("Write the order at any hour. The soldier stays on duty until the night watch; attacks postpone departure."))
+	var men: Array = R.recon_candidates()
+	var scout = Game.by_id(recon_soldier) if recon_soldier else null
+	if scout == null or not R.recon_fit(scout):
+		scout = R.best_scout()
+		recon_soldier = scout.id if scout != null else 0
+	var roster := HFlowContainer.new()
+	roster.add_theme_constant_override("h_separation", 6)
+	roster.add_theme_constant_override("v_separation", 6)
+	_body.add_child(roster)
+	for s in men:
+		var id: int = s.id
+		var b := _button("%s · %s%s" % [Game.combat.label(s), Game.tn(s.t), " · " + Game.duties.rest_description(s) if Duties.rest_role(s) else ""],
+			func():
+				recon_soldier = id
+				_key = ""
+				_refresh(), "", "", roster)
+		if scout != null and id == scout.id:
+			b.add_theme_color_override("font_color", Color("#f2e3b3"))
+			b.text = "● " + b.text
+	var ready: bool = R.night_watch_ready()
+	var cover = R.recon_cover(scout)
+	_preview([
+		["Assigned", Game.combat.label(scout) if scout != null else "Select a soldier"],
+		["Planned departure", "%s · %s" % [Command.date_text(R.watch_day()), "this night watch" if ready else "after 19:00"]],
+		["Expected return", "%s · first light, 06:00, subject to departure" % Command.date_text(R.recon_due_day())],
+		["Cost", "Two rations on departure · no ammunition"],
+		["Relief", ("%s from the %s walks forward; the scout exchanges billets before leaving." % [Game.combat.label(cover), Game.tn(cover.t)] \
+			if cover != null else "No fit relief ready. The patrol will wait for cover and a usable route.") \
+			if scout != null and scout.t == G.F else "Scout is behind the front; no front-line relief required."],
+	])
+	_body.add_child(_para("A fit rear rifleman can fill the freed support billet after departure. All relief uses the communication trenches, including damaged-route travel delays. No one is moved during daylight for this order."))
+	_body.add_child(_para("10% complete intelligence · 30% one report missing · 40% two reports missing · 20% killed or captured. Reports remain uncertain.", true))
+	var why: String = R.recon_blocker(scout) if scout != null else "Select a fit soldier"
+	_button(why if why != "" else "Assign night patrol", func(): R.plan_recon(Game.by_id(recon_soldier)), why)
+
+
+## Ports mwReconPlanMarkup(): the patrol that is ordered and waiting.
+func _recon_plan_card() -> void:
+	var G := Game.G
+	var R := Game.raids
+	var p: Dictionary = G.reconPlan
+	var scout = Game.by_id(p.soldierId)
+	var cover = Game.by_id(p.coverId) if p.get("coverId") != null else R.recon_cover(scout)
+	_heading("Reconnaissance assigned")
+	_body.add_child(_para("%s remains with the company until departure." % p.soldierName, true))
+	_preview([
+		["Departure", "%s · %s" % [Command.date_text(R.watch_day()), "night watch, once preparations are complete" if R.night_watch_ready() else "after 19:00"]],
+		["Expected return", "%s · first light, 06:00, if dispatched this watch" % Command.date_text(R.recon_due_day())],
+		["Provisions", "2 rations issued only on actual departure"],
+		["Front-line cover", p.coverName + " is in position" if p.covered else ("%s from the %s" % [Game.combat.label(cover), Game.tn(cover.t)] if cover != null \
+			else ("Waiting for an available support rifleman" if scout != null and scout.t == G.F else "Not required; scout is behind the front"))],
+	])
+	_body.add_child(_para(p.status, true))
+	_body.add_child(_para("Attacks take priority. If relief cannot arrive by a usable route, the scout stays with the company. A rear rifleman fills the freed support billet after departure when available; the last rear watchman is retained."))
+	_button("Cancel planned patrol", func(): R.cancel_recon())
 
 
 func _para(text: String, bright := false) -> Label:

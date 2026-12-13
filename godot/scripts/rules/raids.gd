@@ -833,10 +833,11 @@ func scatter_factor() -> float:
 
 # ---------- reconnaissance (recon-reports.js, planned-recon.js) ----------
 
-## Ports mwReconFit().
-func recon_fit(s: Variant) -> bool:
+## Ports mwReconFit(): a relief must also carry full rounds and morale 40.
+func recon_fit(s: Variant, relief := false) -> bool:
 	return s != null and s.alive and s.side == 0 and not s.wounded and (s.role == "line" or Duties.rest_role(s)) \
-		and s.fat < 70 and Game.soldier_morale(s) >= 20
+		and s.get("sleepOrder") == null and s.fat < 70 and Game.soldier_morale(s) >= (40 if relief else 20) \
+		and (not relief or s.rounds == 10)
 
 
 ## The patrol's night watch: after 19:00 or before 05:00.
@@ -845,21 +846,53 @@ func night_watch_ready() -> bool:
 	return Game.is_night() and (m >= 1140 or m < 300)
 
 
+## The day the patrol is planned to leave (mwReconWatch).
+func watch_day() -> int:
+	return G.dayCount
+
+
+## The day the patrol would be back at first light.
+func recon_due_day() -> int:
+	return G.dayCount + (1 if G.dayMinute >= 360 else 0)
+
+
 ## Ports mwReconBusy().
 func recon_busy() -> bool:
 	return G.attackPending or G.assault.any(func(a): return a != null) or G.raid != null \
 		or (G.eraid != null and G.eraid.spotted)
 
 
+## Every man who could be ordered out (the setup roster).
+func recon_candidates() -> Array:
+	return G.men.filter(func(s): return recon_fit(s) and s.t >= 0 and s.t <= G.F)
+
+
 ## The freshest fit man for a patrol, keeping the front line manned.
 func best_scout() -> Variant:
-	var men: Array = G.men.filter(func(s): return recon_fit(s) and s.t >= 0 and s.t <= G.F and s.role == "line")
+	var men: Array = recon_candidates()
 	men.sort_custom(func(a, b):
 		var front_a: bool = a.t == G.F
 		var front_b: bool = b.t == G.F
 		if front_a != front_b:
 			return front_b
 		return a.fat < b.fat)
+	return men[0] if not men.is_empty() else null
+
+
+## Ports mwReconCover(): a fit support rifleman takes a front-line scout's place.
+func recon_cover(s: Variant) -> Variant:
+	if s == null or s.t != G.F:
+		return null
+	var t: int = s.t - 1
+	if t < 0 or Game.link_state(t) == "cut":
+		return null
+	var p = G.reconPlan
+	if p != null and p.get("prepCoverId") != null:
+		var chosen = Game.by_id(p.prepCoverId)
+		if chosen != null and chosen.t == t and recon_fit(chosen, true):
+			return chosen
+	var men: Array = Game.in_t(t, 0).filter(func(x): return recon_fit(x, true))
+	men.sort_custom(func(a, b): return a.fat < b.fat if a.fat != b.fat else Game.soldier_morale(a) > Game.soldier_morale(b))
 	return men[0] if not men.is_empty() else null
 
 
@@ -875,48 +908,204 @@ func recon_blocker(s: Variant) -> String:
 	return ""
 
 
-## Ports the recon order: the scout stays on duty until the night watch.
+func _recon_status(p: Dictionary, text: String, report := false) -> void:
+	if p.status == text:
+		return
+	p.status = text
+	if report:
+		Game.msg("Reconnaissance update: " + text)
+
+
+## Ports the reconConfirm order: the scout stays on duty until the night watch.
 func plan_recon(s: Variant) -> bool:
 	var why := recon_blocker(s)
 	if why != "":
 		Game.toast(why)
 		return false
-	G.reconPlan = {"soldierId": s.id, "soldierName": Game.combat.label(s), "day": G.dayCount, "status": ""}
-	Game.msg("%s is assigned to a night reconnaissance patrol. He leaves after dark with two rations and is due back at first light." % Game.combat.label(s))
+	G.reconPlanSerial = int(G.get("reconPlanSerial", 0)) + 1
+	G.reconPlan = {"id": G.reconPlanSerial, "soldierId": s.id, "soldierName": Game.combat.label(s), "day": G.dayCount,
+		"status": "Assigned for the night watch. Normal duties continue until departure.",
+		"covered": false, "reliefStarted": false, "attackHeld": false, "coverId": null, "coverName": "", "front": -1, "support": -1}
+	Game.msg("Night patrol assigned: %s for %s. %sHe remains with the company until night; attacks postpone the patrol." % [
+		Game.combat.label(s), Command.date_text(watch_day()), "A support rifleman must reach his front-line billet before departure. " if s.t == G.F else ""])
 	recon_plan_step()
 	return true
+
+
+func _clear_recon_duty() -> void:
+	for s in G.men:
+		s.erase("reconDuty")
+
+
+## Ports mwReconReturnRelief(): an unfinished recon relief walks back.
+func _return_recon_relief() -> void:
+	var r = G.rotation
+	if r == null or r.get("reconPlanId") == null:
+		return
+	for trip in r.trips:
+		if trip.returning:
+			continue
+		var progress := clampf(trip.age / trip.duration, 0.0, 1.0)
+		var walked := Duties.route_prefix(trip.route.pts, trip.route.total * progress)
+		walked.reverse()
+		if walked.is_empty():
+			walked = [Combat.route_point(trip.route.pts, progress)]
+		trip.route = {"pts": walked, "total": Duties.path_length(walked)}
+		trip.duration = maxf(0.2, trip.route.total / 24.0 * (1.5 if Game.is_rain() else 1.0))
+		trip.age = 0.0
+		trip.returning = true
+		trip.to = trip.from
+		trip.target = trip.home.duplicate()
+		var s = Game.by_id(trip.id)
+		if s != null and s.role == "rotation":
+			s.moveTarget = trip.home.duplicate()
+	r.interrupted = true
 
 
 func cancel_recon(reason := "Cancelled by the captain") -> void:
 	if G.reconPlan == null:
 		return
-	Game.msg("Reconnaissance patrol cancelled: %s." % reason.to_lower())
+	_return_recon_relief()
+	_clear_recon_duty()
 	G.reconPlan = null
+	Game.msg("Reconnaissance cancelled: %s. No patrol provisions were spent." % reason)
 
 
-## Ports mwReconPlanStep(): waits for a quiet night watch, then the scout leaves.
+## Ports mwReconHoldForAttack(): fighting postpones the patrol and its relief.
+func hold_recon_for_attack() -> void:
+	var p = G.reconPlan
+	if p == null or p.attackHeld:
+		return
+	p.attackHeld = true
+	if G.rotation != null and G.rotation.get("reconPlanId") == p.id:
+		p.reliefStarted = false
+		p.covered = false
+	p.erase("prepCoverId")
+	_return_recon_relief()
+	_clear_recon_duty()
+	_recon_status(p, "Patrol postponed by fighting. The assigned soldier stays with the company; any relief party is walking back to its original billets.", true)
+
+
+## Ports mwReconStartRelief(): scout and cover exchange billets through the
+## communication trench before the scout may leave.
+func _start_recon_relief(p: Dictionary, scout: Dictionary, cover: Dictionary) -> bool:
+	if G.rotation != null or G.moves.any(func(m): return m.side == 0) or not G.get("gunReliefs", []).is_empty():
+		return false
+	var front = Game.ensure_waiting_spot(scout)
+	var support = Game.ensure_waiting_spot(cover)
+	if front == null or support == null:
+		return false
+	var trips: Array = []
+	for leg in [[scout, support.duplicate()], [cover, front.duplicate()]]:
+		var s: Dictionary = leg[0]
+		var target: Dictionary = leg[1]
+		var at := Game.pos_of(s)
+		var route := Game.make_move_route(Vector2(at.x, at.y), Vector2(target.x, target.y), s.t, int(target.t), true)
+		if route.is_empty() or route.get("blocked", false):
+			return false
+		var water: float = maxf(G.trenches[s.t].water, G.trenches[target.t].water)
+		var weather: float = (1.5 if Game.is_rain() else 1.0) * (1.0 + 0.6 * water / 100.0)
+		trips.append({"id": s.id, "from": s.t, "to": int(target.t), "home": s.fixedSpot.duplicate() if s.fixedSpot is Dictionary else target.duplicate(),
+			"target": target, "route": route, "age": 0.0, "returning": false,
+			"duration": maxf(16.0, route.total / 24.0 * route.get("penalty", 1.0) * weather)})
+	for trip in trips:
+		var s = Game.by_id(trip.id)
+		Game.clear_billet_movement(s)
+		s.moveTarget = trip.target.duplicate()
+		s.role = "rotation"
+		s.reconDuty = p.id
+		G.selection.erase(s.id)
+	p.coverId = cover.id
+	p.coverName = Game.combat.label(cover)
+	p.front = scout.t
+	p.support = cover.t
+	p.reliefStarted = true
+	G.rotation = {"trips": trips, "from": scout.t, "to": cover.t, "relieved": 1, "remaining": Game.in_t(scout.t, 0).size(),
+		"interrupted": false, "reconPlanId": p.id}
+	G.deploymentAuto = false
+	_recon_status(p, "%s is relieving %s in the %s. Both men walk through the communication trench; the scout cannot depart until the relief arrives." % [
+		p.coverName, p.soldierName, Game.tn(p.front)], true)
+	return true
+
+
+## Ports mwReconPlanStep(): waits for a quiet night watch, has a front-line
+## scout relieved by a support rifleman, then the scout leaves.
 func recon_plan_step() -> void:
 	var p = G.reconPlan
 	if p == null or not G.running or G.result != "":
 		return
 	var scout = Game.by_id(p.soldierId)
-	if scout == null or not scout.alive or scout.wounded:
+	if scout == null or not scout.alive or scout.wounded or scout.side != 0:
 		cancel_recon("The assigned scout is no longer fit for patrol")
 		return
 	if recon_busy():
-		p.status = "Held while fighting is underway."
+		hold_recon_for_attack()
 		return
+	if p.attackHeld:
+		p.attackHeld = false
+		_recon_status(p, "Fighting has ended. Departure waits for a quiet night watch and completed relief.", true)
 	if not night_watch_ready():
-		p.status = "Assigned for tonight. He remains on normal duties until the night watch (19:00)."
+		_clear_recon_duty()
+		if G.rotation == null or G.rotation.get("reconPlanId") == null:
+			_recon_status(p, "Assigned for tonight. The soldier remains on normal duties until the night watch (19:00).")
 		return
+	if G.rotation != null:
+		if G.rotation.get("reconPlanId") != p.id:
+			_recon_status(p, "Waiting for the current relief to finish.")
+		return
+	if p.reliefStarted:
+		var cover = Game.by_id(p.coverId) if p.coverId != null else null
+		p.reliefStarted = false
+		if scout.t == p.support and cover != null and cover.alive and not cover.wounded and cover.t == p.front and cover.role == "line" and p.front <= G.F:
+			p.covered = true
+			_recon_status(p, "%s has reached the front-line billet. The scout is ready in the %s." % [p.coverName, Game.tn(scout.t)], true)
+		else:
+			p.covered = false
+			_recon_status(p, "The relief did not complete. Patrol remains with the company.", true)
 	if not recon_fit(scout) or scout.role != "line" and not Duties.rest_role(scout):
-		p.status = "Waiting: the scout must be fit and free from other duties."
+		_recon_status(p, "Waiting: the assigned scout must be fit and free from other duties.")
+		return
+	if G.moves.any(func(m): return m.side == 0) or not G.get("gunReliefs", []).is_empty():
+		_recon_status(p, "Waiting for other trench journeys to finish.")
 		return
 	if G.sides[0].rations < RECON_RATIONS:
-		p.status = "Held: two rations must be kept for provisions. Nothing has been spent."
+		_recon_status(p, "Patrol held: retain two rations for provisions. Nothing has been spent.")
+		return
+	if p.covered and p.front == G.F:
+		var cover = Game.by_id(p.coverId)
+		if cover == null or cover.t != p.front or not recon_fit(cover, true):
+			_recon_status(p, "Patrol held: %s is no longer available to hold the front-line position. Restore the relief, or cancel and reassign the patrol." % p.coverName)
+			return
+		if Duties.rest_role(cover):
+			cover.reconDuty = p.id
+			Game.duties.wake(cover, "taking watch for the night patrol")
+			_recon_status(p, "Waiting for %s to wake and take watch before the scout leaves." % p.coverName)
+			return
+	if scout.t == G.F:
+		var cover = recon_cover(scout)
+		if cover == null:
+			_recon_status(p, "Patrol held: both routes from the support line are cut. Repair a route before relief can reach the front." \
+				if Game.link_state(maxi(0, G.F - 1)) == "cut" else \
+				"Patrol held: a fit support rifleman with 10 rounds, morale at least 40 and fatigue below 70 is needed to cover the front.")
+			return
+		p.prepCoverId = cover.id
+		scout.reconDuty = p.id
+		cover.reconDuty = p.id
+		if Duties.rest_role(scout) or Duties.rest_role(cover):
+			var names: Array = []
+			for x in [scout, cover]:
+				if Duties.rest_role(x):
+					names.append(Game.combat.label(x))
+					Game.duties.wake(x, "the night patrol relief")
+			_recon_status(p, "Waking %s for the relief." % " and ".join(names))
+			return
+		_start_recon_relief(p, scout, cover)
 		return
 	if Duties.rest_role(scout):
-		Game.duties.end_rest(scout)
+		scout.reconDuty = p.id
+		Game.duties.wake(scout, "the night patrol order")
+		_recon_status(p, "The scout is waking and leaving shelter before departure.")
+		return
 	dispatch_recon(scout)
 
 
@@ -935,9 +1124,21 @@ func dispatch_recon(scout: Dictionary) -> void:
 	scout.t = -1
 	G.selection.erase(scout.id)
 	Game.command.ration_change(-RECON_RATIONS, "Reconnaissance provisions")
+	var p = G.reconPlan
+	_clear_recon_duty()
+	var backfill := ""
+	var home: int = G.reconMission.home
+	if p != null and p.covered and home > 0 and Game.link_state(home - 1) != "cut":
+		var rear := Game.in_t(home - 1, 0)
+		var fit: Array = rear.filter(func(x): return recon_fit(x, true)) if rear.size() > 1 else []
+		fit.sort_custom(func(a, b): return a.fat < b.fat)
+		if not fit.is_empty():
+			var man: Dictionary = fit[0]
+			if Game.start_move([man.id], home - 1, home, 0) > 0:
+				backfill = " %s is walking from the %s to fill the vacated support billet." % [Game.combat.label(man), Game.tn(home - 1)]
 	G.reconPlan = null
-	Game.msg("Night reconnaissance dispatched: %s leaves on patrol. Expected %s at 06:00. Two rations issued." % [
-		Game.combat.label(scout), Command.date_text(due_day)])
+	Game.msg("Night reconnaissance dispatched: %s leaves on patrol. %sExpected %s at 06:00. Two rations issued.%s" % [
+		Game.combat.label(scout), "%s holds his front-line position. " % p.coverName if p != null and p.covered else "", Command.date_text(due_day), backfill])
 
 
 func recon_return_step() -> void:
