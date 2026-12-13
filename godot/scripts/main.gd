@@ -304,6 +304,12 @@ func _parse_capture_args() -> void:
 				e.alive = false
 		Game.G.trenches[3].captured = true
 		Game.G.F = 3
+	if "--lost" in OS.get_cmdline_user_args():
+		# Our front line taken by the enemy: its garrison gone, our front back a line.
+		for m in Game.G.men:
+			if m.side == 0 and m.t == 2:
+				m.alive = false
+		Game.G.F = 1
 	if "--idle" in OS.get_cmdline_user_args():
 		# The support line off watch: two men at cards, one looking about.
 		var men: Array = Game.in_t(1, 0).filter(func(s): return s.role == "line")

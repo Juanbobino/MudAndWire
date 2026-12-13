@@ -822,7 +822,8 @@ func rear_revealed() -> bool:
 	return G.intel > G.seconds or float(G.get("rearSeenUntil", -1.0)) > G.seconds
 
 
-## The first enemy trench hidden in fog: everything beyond their front line.
+## The first enemy trench hidden in fog: everything beyond their front line,
+## wherever that now is.
 func fogged_from() -> int:
 	return G.F + 2
 
