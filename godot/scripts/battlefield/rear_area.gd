@@ -17,7 +17,7 @@ var hospital_label: Label3D
 var _crates: Array[Node3D] = []
 ## Dugout models by trench, rebuilt when the relief changes.
 var _dugouts: Dictionary = {}
-var _dugout_relief := false
+var _dugout_relief := ""
 ## One label per trench for works underway (trenchManagementOverlay()).
 var _work_labels: Array[Label3D] = []
 
@@ -235,8 +235,9 @@ func refresh(top_view: bool) -> void:
 				crate.rotation.y = -atan(slope)
 				crate.scale = Vector3.ONE * 1.25
 			n += 1
-	if _dugout_relief != TrenchTerrain.with_sap:
-		_dugout_relief = TrenchTerrain.with_sap
+	var relief := str([TrenchTerrain.with_sap, TrenchTerrain.built_front])
+	if _dugout_relief != relief:
+		_dugout_relief = relief
 		for t in _dugouts.keys():
 			_dugouts[t].queue_free()
 		_dugouts.clear()

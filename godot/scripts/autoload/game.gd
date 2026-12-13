@@ -764,7 +764,11 @@ func pos_of(s: Dictionary) -> Dictionary:
 			var cover: bool = not a.engaged and not a.returning and cover_phase > 7.5 and cover_phase < 9.2
 			var position := combat.assault_soldier_position(a, s)
 			if position.has("ladder"):
-				return {"x": position.x, "y": position.y, "walk": position.walk, "cover": false, "flip": a.returning, "ladder": true}
+				var shown := {"x": position.x, "y": position.y, "walk": position.walk, "cover": false, "flip": a.returning, "ladder": true}
+				if position.has("climb"):
+					shown.climb = position.climb
+					shown.climbTop = position.climbTop
+				return shown
 			return {"x": position.x, "y": position.y, "walk": position.get("walk", false) if a.engaged else not cover,
 				"cover": cover, "flip": a.returning}
 	if s.role == "move":

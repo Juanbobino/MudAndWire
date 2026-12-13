@@ -180,7 +180,7 @@ func _update_ground(delta: float) -> void:
 	if _ground_check > 0:
 		return
 	_ground_check = 0.4
-	if Game.central_sap_built() != TrenchTerrain.with_sap:
+	if Game.central_sap_built() != TrenchTerrain.with_sap or TrenchTerrain.front() != TrenchTerrain.built_front:
 		_build_relief()
 	var key := MapArt.ground_key()
 	if key == _ground_key:
@@ -249,6 +249,8 @@ func _process(delta: float) -> void:
 		view.set_upright(rig.view != "top")
 		pose = _presented(s, pose)
 		_place(view, Vector2(pose.x, pose.y), pose.get("lift", 0.0))
+		if pose.has("climb") and rig.view != "top":
+			view.position.y = _climb_height(pose)
 		# The ring circles the body: in the top-down view the figure extends up the screen.
 		view.ring.position.z = -Config.FEET_OFFSET * S if rig.view == "top" else 0.0
 		view.refresh(s, pose, delta * (Game.G.timeSpeed if Game.G.running else 0), light)
@@ -272,6 +274,17 @@ func _process(delta: float) -> void:
 ## ground at that point, so a man walking a trench walks on its floor. The
 ## top-down view draws the figure upright on the map with its feet 17 units
 ## below the point, as the original does.
+## A climber's feet rise from the fire step to the parapet as he goes up the
+## rungs, then he steps off onto the ground beyond.
+func _climb_height(pose: Dictionary) -> float:
+	var f: float = pose.climb
+	var foot := TrenchTerrain.STEP_HEIGHT * TrenchTerrain.LIFT
+	var top := _ground(Vector2(pose.climbTop[0], pose.climbTop[1]))
+	var rise := clampf(f / 0.85, 0.0, 1.0)
+	return lerpf(foot, top + 0.6 * TrenchTerrain.LIFT, rise) if f < 0.85 \
+		else lerpf(top + 0.6 * TrenchTerrain.LIFT, top, (f - 0.85) / 0.15)
+
+
 func _place(view: SoldierView, p: Vector2, lift := 0.0) -> void:
 	if rig.view == "top":
 		view.position = TrenchTerrain.world(p.x, p.y + Config.FEET_OFFSET, 0.6)

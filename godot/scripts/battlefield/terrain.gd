@@ -53,9 +53,20 @@ const OPENINGS := [[48.0, 102.0], [438.0, 492.0]]
 const CRATE_ROWS := [140.0, 420.0]
 
 
-## The enemy side of trench t: +1 (east) for our lines, -1 for the enemy's.
+## The enemy side of trench t: +1 (east) while we hold it, -1 while the enemy
+## does. A captured trench turns round: its new holders dig the fire step and
+## set the ladders against the other wall.
 static func facing(t: int) -> float:
-	return 1.0 if t < 3 else -1.0
+	return 1.0 if t <= front() else -1.0
+
+
+## Our foremost held trench (G.F); the opening line before a battle.
+static func front() -> int:
+	return int(Game.G.get("F", 2)) if not Game.G.is_empty() else 2
+
+
+## The front the relief was last built for.
+static var built_front := 2
 
 
 static func is_open(y: float) -> bool:
@@ -162,6 +173,7 @@ static func relief_document(sap: bool) -> String:
 ## Samples the relief strokes into the height grid.
 static func build_relief(sap: bool) -> void:
 	with_sap = sap
+	built_front = front()
 	var image := Image.new()
 	image.load_svg_from_string(relief_document(sap), 1.0)
 	var w := image.get_width()

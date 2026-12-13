@@ -76,7 +76,7 @@ func refresh() -> void:
 	var G := Game.G
 	if G.is_empty() or TrenchTerrain.heights.is_empty():
 		return
-	var key := str([G.trenches.map(func(T): return T.upgrade), TrenchTerrain.with_sap])
+	var key := str([G.trenches.map(func(T): return T.upgrade), TrenchTerrain.with_sap, TrenchTerrain.built_front])
 	if key == _key:
 		return
 	_key = key

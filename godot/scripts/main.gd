@@ -267,10 +267,19 @@ func _parse_capture_args() -> void:
 			battlefield.rig._apply()
 		if arg.begins_with("--walk-strip="):
 			_save_walk_strip(arg.get_slice("=", 1))
+		if arg.begins_with("--climb-strip="):
+			_save_climb_strip(arg.get_slice("=", 1))
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--upgrades="):
 			for T in Game.G.trenches:
 				T.upgrade = int(arg.get_slice("=", 1))
+	if "--captured" in OS.get_cmdline_user_args():
+		# The enemy front line taken: its garrison gone, our front moved up.
+		for e in Game.G.men:
+			if e.side == 1 and e.t == 3:
+				e.alive = false
+		Game.G.trenches[3].captured = true
+		Game.G.F = 3
 	if "--dugouts" in OS.get_cmdline_user_args():
 		for t in [0, 1, 2]:
 			Game.G.trenches[t].dugout = true
@@ -431,6 +440,20 @@ func _stage_duties() -> void:
 
 
 ## For checking the walker: one stride of every gait, both sides, side by side.
+func _save_climb_strip(path: String) -> void:
+	var out := Image.create(SoldierView.CLIMB_PHASES * 80, 2 * 110, false, Image.FORMAT_RGBA8)
+	out.fill(Color(0.47, 0.39, 0.31))
+	var row := 0
+	for team in ["blue", "red"]:
+		for i in SoldierView.CLIMB_PHASES:
+			var img: Image = SoldierView.climb_frame(team, i).texture.get_image()
+			img.convert(Image.FORMAT_RGBA8)
+			out.blend_rect(img, Rect2i(Vector2i.ZERO, img.get_size()), Vector2i(i * 80 + 5, row * 110 + 3))
+		row += 1
+	out.resize(out.get_width() * 3, out.get_height() * 3, Image.INTERPOLATE_NEAREST)
+	out.save_png(path)
+
+
 func _save_walk_strip(path: String) -> void:
 	var out := Image.create(12 * 80, 4 * 100, false, Image.FORMAT_RGBA8)
 	out.fill(Color(0.47, 0.39, 0.31))

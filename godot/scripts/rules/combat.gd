@@ -654,7 +654,8 @@ func assault_soldier_position(a: Dictionary, s: Dictionary) -> Dictionary:
 		var foot := ladder_queue_point(a.from, lane, 999)
 		var f := (travel - climb_start) / LADDER_CLIMB
 		var p := foot.lerp(top, f)
-		return {"x": p.x, "y": p.y, "walk": true, "ladder": true}
+		return {"x": p.x, "y": p.y, "walk": false, "ladder": true, "climb": f,
+			"climbFoot": [foot.x, foot.y], "climbTop": [top.x, top.y]}
 	var start_frac := climb_end / maxf(1.0, a.get("crossTime", 40.0))
 	var q := clampf((a.pos - start_frac) / maxf(0.01, 1.0 - start_frac), 0.0, 1.0)
 	var spread := smoothstep(0.0, 0.2, q)
