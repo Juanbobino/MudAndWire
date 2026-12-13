@@ -65,7 +65,7 @@ static func frame(key: String) -> Dictionary:
 		return _frames[key]
 	var kind := key.get_slice("-", 1)
 	var sheet_key := "gunner" if kind == "gunner" else ("march" if kind.begins_with("march") \
-		else ("idle" if kind == "ease" or kind == "cower" or kind.begins_with("cards") or kind.begins_with("climb") \
+		else ("idle" if kind == "ease" or kind == "cower" or kind == "guard" or kind.begins_with("cards") or kind.begins_with("climb") \
 			or kind.begins_with("letter") or kind.begins_with("clean") else key.get_slice("-", 0)))
 	var sheet: String = Config.SOLDIER_SHEETS[sheet_key]
 	var vb: Array = Config.FRAME_VIEWBOX[key]
@@ -546,6 +546,8 @@ func refresh(s: Dictionary, pose: Dictionary, delta: float, light: Color) -> voi
 		key = colour + "-ease"
 	elif pose_frame == "cower":
 		key = colour + "-cower"
+	elif pose_frame == "guard":
+		key = colour + "-guard"
 	elif pose_frame in ["letter", "clean"] and not pose.walk:
 		# The pencil or the rag at work, each man in his own time.
 		key = "%s-%s%d" % [colour, pose_frame, int(Game.G.seconds / (0.9 if pose_frame == "letter" else 0.6) + s.id) % 2]

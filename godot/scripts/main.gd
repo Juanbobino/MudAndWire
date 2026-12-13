@@ -443,6 +443,17 @@ func _parse_capture_args() -> void:
 				await get_tree().process_frame
 				waited += get_process_delta_time()
 			await get_tree().create_timer(_capture.get("burst", 0.12)).timeout
+	if "--melee" in OS.get_cmdline_user_args():
+		# The assault (with --attack) carried into the enemy front trench at
+		# once: the hand-to-hand fight for it.
+		var waited := 0.0
+		while Game.G.assault[0] == null and waited < 30.0:
+			await get_tree().process_frame
+			waited += get_process_delta_time()
+		var a = Game.G.assault[0]
+		if a != null:
+			a.pos = 1.0
+			Game.combat.begin_trench_fight(0, a)
 	var series := 0
 	var gap := 0.25
 	for arg in OS.get_cmdline_user_args():

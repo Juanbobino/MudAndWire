@@ -392,7 +392,21 @@ func visible_combat_target(shooter_side: int, target: Variant) -> bool:
 
 ## Ports fireRifleRound() with the sight check of soldier-vision.js.
 func fire_rifle_round(shooter: Dictionary, target: Dictionary) -> void:
-	if not Game.vision.can_target(shooter, target) or shooter.rounds <= 0:
+	if not Game.vision.can_target(shooter, target):
+		return
+	if face_to_face(shooter, target):
+		# Inside the trench, man to man: the bayonet, not a shot. The same
+		# chance of bringing him down as the round would have had.
+		var at := Game.pos_of(shooter)
+		var to := Game.pos_of(target)
+		var reach := Vector2(to.x - at.x, to.y - at.y).length()
+		var odds := clampf(0.32 * (1.0 - reach / 720.0) * (0.72 if Game.is_rain() else 1.0) * (0.68 if Game.is_night() else 1.0), 0.08, 0.34)
+		var nerve := 0.35 + 0.65 * Game.soldier_morale(shooter) / 100.0 if shooter.side == 0 else 1.0
+		strike(shooter, target)
+		if Game.rng.randf() < odds * nerve * fog_hit():
+			casualty(target, to.x, to.y, "with the bayonet in the trench fighting")
+		return
+	if shooter.rounds <= 0:
 		return
 	shooter.rounds -= 1
 	if shooter.side == 0 and shooter.rounds == 0:
@@ -416,6 +430,35 @@ func fire_rifle_round(shooter: Dictionary, target: Dictionary) -> void:
 	shooter.firedAt = G.seconds
 	Game.vision.invalidate()
 	Game.sound_event.emit("rifle", from.x, shooter.side)
+
+
+## Whether two men face each other inside a trench being fought over: one
+## an attacker in it, the other one of its defenders.
+func face_to_face(a: Dictionary, b: Dictionary) -> bool:
+	if a.side == b.side:
+		return false
+	return (in_close_fight(a) and in_close_fight(b))
+
+
+## Whether a man is in the hand-to-hand fight for a trench: an attacker who
+## has got into it, or a defender of a trench the enemy has got into.
+func in_close_fight(s: Dictionary) -> bool:
+	if not s.alive or s.wounded:
+		return false
+	if assault_in_trench(s):
+		return true
+	var a = G.assault[1 - s.side]
+	return a != null and a.engaged and not a.returning and s.role == "line" and s.t == a.to
+
+
+## A man lunges at another with the bayonet (shown by Battlefield).
+func strike(striker: Dictionary, target: Dictionary) -> void:
+	var to := Game.pos_of(target)
+	striker.meleeAt = G.seconds
+	striker.meleeX = to.x
+	striker.meleeY = to.y
+	striker.visionFiredAt = G.seconds
+	Game.vision.invalidate()
 
 
 ## Ports rifleCombatStep(): during an assault each side fires one aimed round every 2-3 s.
@@ -979,6 +1022,14 @@ func trench_fight_step(side: int, a: Dictionary, step: float) -> void:
 		var hit_att := def_power / (att_power + def_power)
 		var victim: Dictionary = Game.pick(att) if Game.rng.randf() < hit_att else Game.pick(defs)
 		var p := Game.pos_of(victim)
+		# The blow comes from the nearest man on the other side.
+		var foes: Array = defs if victim in att else att
+		var nearest: Dictionary = foes[0]
+		for f in foes:
+			var q := Game.pos_of(f)
+			if Vector2(q.x - p.x, q.y - p.y).length() < Vector2(Game.pos_of(nearest).x - p.x, Game.pos_of(nearest).y - p.y).length():
+				nearest = f
+		strike(nearest, victim)
 		casualty(victim, p.x, p.y, "in the trench fighting")
 		T.cond = maxf(0.0, T.cond - Game.rnd(0.8, 2.2))
 		att = _fit_attackers(a)

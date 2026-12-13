@@ -277,6 +277,7 @@ func _process(delta: float) -> void:
 		view.set_upright(rig.view != "top")
 		pose = _gripping(s, pose)
 		pose = _presented(s, pose)
+		pose = _hand_to_hand(s, pose)
 		if (pose.has("climb") or pose.get("grip", false)) and rig.view != "top":
 			var spot := _climb_spot(pose)
 			# The body hangs just behind the ladder, boots and hands on its
@@ -400,6 +401,51 @@ func _gripping(s: Dictionary, pose: Dictionary) -> Dictionary:
 	held.grip = true
 	held.climbTop = [ladder.head.x, ladder.head.y]
 	return held
+
+
+## In the fight for a trench, men face each other crouched with bayonets
+## fixed; a man striking lunges at his opponent and back (Combat.strike).
+func _hand_to_hand(s: Dictionary, pose: Dictionary) -> Dictionary:
+	if rig.view == "top" or not Game.combat.in_close_fight(s):
+		return pose
+	# Where the fight has him, not up on the fire step.
+	var base := Game.pos_of(s)
+	var shown := pose.duplicate()
+	shown.frame = "guard"
+	shown.walk = false
+	shown.x = base.x
+	shown.y = base.y
+	var me := Vector2(base.x, base.y)
+	var foe := Vector2.INF
+	for m in Game.G.men:
+		if m.side != s.side and Game.combat.in_close_fight(m):
+			var q := Game.pos_of(m)
+			var v := Vector2(q.x, q.y)
+			if me.distance_to(v) < me.distance_to(foe):
+				foe = v
+	var age: float = Game.G.seconds - float(s.get("meleeAt", -100.0))
+	if age < LUNGE:
+		foe = Vector2(s.meleeX, s.meleeY)
+		var gap := me.distance_to(foe)
+		var lunge := minf(maxf(0.0, gap - 4.0), 14.0) * sin(PI * age / LUNGE) - GUARD_BACK * (1.0 - sin(PI * age / LUNGE))
+		var at := me + (foe - me).normalized() * lunge
+		shown.x = at.x
+		shown.y = at.y
+	if foe != Vector2.INF:
+		var faces_right := foe.x > me.x
+		shown.flip = faces_right == (s.side == 1)
+		if age >= LUNGE:
+			# On guard a pace back from his man, so the two stand apart.
+			var back := Vector2(shown.x, shown.y) - Vector2(signf(foe.x - me.x), 0.0) * GUARD_BACK
+			shown.x = back.x
+			shown.y = back.y
+	return shown
+
+
+## Seconds of a bayonet lunge, out and back.
+const LUNGE := 0.55
+## How far back from his opponent a man stands on guard (map units).
+const GUARD_BACK := 5.0
 
 
 func _climb_spot(pose: Dictionary) -> Array:

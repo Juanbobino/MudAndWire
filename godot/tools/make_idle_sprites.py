@@ -10,6 +10,7 @@ original sheets for men out of the fighting, and for climbing the ladders.
            turn, the rifle slung across the back;
 - climbgrip: at the ladder's foot, bent over it with hands on the top rungs;
 - letter0-1, clean0-1: sitting alone, writing home or cleaning his rifle;
+- guard:   hand to hand in a trench, crouched with the bayonet fixed;
 - cower:   pinned down, crouched against the trench wall, hands on the helmet.
 
 Everything is painted pixel by pixel at the sheets' own resolution with the
@@ -31,10 +32,12 @@ FRAMES = {
     "blue": {"stand": ([145, 75, 225, 334], [-5.556, -17.0, 22.904, 34.0]),
              "walk": ([566, 75, 239, 334], [-7.846, -17.0, 24.329, 34.0]),
              "injured": ([541, 615, 248, 185], [-10.391, -1.832, 25.246, 18.832]),
+             "ready": ([1429, 113, 275, 296], [-10.289, -13.132, 27.994, 30.132]),
              "hip": -1.3, "boot": (37, 35, 14), "chest": 0.0},
     "red": {"stand": ([166, 56, 196, 366], [-3.119, -17.0, 18.208, 34.0]),
             "walk": ([576, 56, 209, 366], [-6.231, -17.0, 19.415, 34.0]),
             "injured": ([526, 586, 252, 200], [-10.876, -1.579, 23.41, 18.579]),
+            "ready": ([1445, 94, 228, 328], [-7.903, -13.47, 21.18, 30.47]),
             "hip": -0.7, "boot": (30, 29, 28), "chest": 1.6},
 }
 CARD, CARD_EDGE, CARD_RED = (236, 230, 210), (60, 54, 44), (170, 40, 34)
@@ -315,6 +318,32 @@ def climb_frame(sheet, team, spec, phase, grip=False):
     return c
 
 
+def bayonet_frame(sheet, team, spec):
+    """Hand to hand in the trench: the crouched ready stance with a bayonet
+    fixed, the blade past the muzzle."""
+    vb, m = spec["ready"]
+    base, _ = crop(sheet, vb)
+    k = (vb[3] / 4) / m[3]
+    pad = 26
+    c = Canvas(base.width + pad, base.height, (-m[0] * k, -m[1] * k), k)
+    c.paste(base, vb, m)
+    img = c.img
+    # The muzzle: the right-most dark pixel of the rifle (in the upper half).
+    best = None
+    for y in range(img.height // 2):
+        for x in range(img.width - 1, -1, -1):
+            if img.getpixel((x, y))[3] > 110:
+                if best is None or x > best[0]:
+                    best = (x, y)
+                break
+    tip = (best[0] + round(4.6 * k), best[1])
+    paint_segment(img, (best[0] + 0.5, best[1] + 0.5), (tip[0], tip[1] + 0.5), 1.6, BLADE, INK)
+    return c
+
+
+BLADE = (196, 198, 190)
+
+
 def cower_frame(sheet, team, spec):
     """Pinned down in the trench: crouched low against the wall, bent over,
     both hands clamped on the helmet."""
@@ -406,6 +435,7 @@ def main():
             frames.append(("%s-climb%d" % (team_key, i), climb_frame(sheet, team, spec, i)))
         frames.append(("%s-climbgrip" % team_key, climb_frame(sheet, team, spec, 0, grip=True)))
         frames.append(("%s-cower" % team_key, cower_frame(sheet, team, spec)))
+        frames.append(("%s-guard" % team_key, bayonet_frame(sheet, team, spec)))
         for task in ("letter", "clean"):
             for i in range(2):
                 frames.append(("%s-%s%d" % (team_key, task, i), seated_frame(sheet, team, spec, task, i)))
