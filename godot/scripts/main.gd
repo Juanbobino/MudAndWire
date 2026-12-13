@@ -139,7 +139,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		return
 	match action:
 		"pause":
-			Game.toggle_pause()
+			if not hud.dispatch.visible:
+				Game.toggle_pause()
 		"calendar":
 			_toggle_command("stores")
 		"works":

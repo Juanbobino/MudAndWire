@@ -446,7 +446,7 @@ func in_close_fight(s: Dictionary) -> bool:
 	if not s.alive or s.wounded:
 		return false
 	if assault_in_trench(s):
-		return true
+		return arrived(G.assault[s.side], s)
 	var a = G.assault[1 - s.side]
 	return a != null and a.engaged and not a.returning and s.role == "line" and s.t == a.to
 
@@ -748,6 +748,9 @@ func assault_soldier_position(a: Dictionary, s: Dictionary) -> Dictionary:
 	var lane = a.lanes.get(s.id)
 	if lane == null:
 		return {"x": assault_x(a, a.pos), "y": 85.0 + int(a.slot.get(s.id, 0)) % 10 * 40.0}
+	if a.engaged and not arrived(a, s):
+		# The second wave is still crossing, WAVE_GAP behind the first.
+		return _crossing(a, lane, maxf(1.0, a.get("crossTime", 40.0)) + a.engageTime)
 	if a.engaged:
 		var phase: float = a.engageTime * 1.2 + s.id * 0.7
 		var step_phase: float = fmod(a.engageTime + s.id * 0.83, 5.8)
@@ -757,9 +760,23 @@ func assault_soldier_position(a: Dictionary, s: Dictionary) -> Dictionary:
 		return {"x": Game.trench_x_at(a.to, y) - direction * 7.0 + step * direction * 3.0, "y": y, "walk": step_phase < 1.8}
 	if not lane.has("ladder"):
 		return {"x": lane.x + (lane.targetX - lane.x) * a.pos, "y": lane.y}
-	# Over the top by the ladders: wait on the fire step, climb, then spread
-	# out into the lane and catch up with the line by the far wire.
-	var travel: float = a.pos * maxf(1.0, a.get("crossTime", 40.0))
+	return _crossing(a, lane, a.pos * maxf(1.0, a.get("crossTime", 40.0)))
+
+
+## Whether a man of an assault in the enemy trench has got there: the
+## second wave of a two-wave attack comes in WAVE_GAP after the first.
+func arrived(a: Dictionary, s: Dictionary) -> bool:
+	if not a.engaged:
+		return false
+	var lane = a.lanes.get(s.id)
+	return lane == null or int(lane.get("wave", 1)) != 2 or a.engageTime >= WAVE_GAP
+
+
+## Where a man going over by a ladder is, `travel` seconds into the attack:
+## waiting on the fire step, climbing, then out into his lane. The first
+## wave reaches the far trench when the attack does; the second wave keeps
+## its WAVE_GAP behind all the way across.
+func _crossing(a: Dictionary, lane: Dictionary, travel: float) -> Dictionary:
 	var climb_start: float = lane.delay
 	var climb_end: float = climb_start + LADDER_CLIMB
 	var top := Vector2(Game.trench_x_at(a.from, lane.ladder) + float(lane.facing) * 21.0, lane.ladder + lane.col * 2.0)
@@ -775,8 +792,10 @@ func assault_soldier_position(a: Dictionary, s: Dictionary) -> Dictionary:
 		var p := foot.lerp(top, f)
 		return {"x": p.x, "y": p.y, "walk": false, "ladder": true, "climb": f,
 			"climbFoot": [foot.x, foot.y], "climbTop": [top.x, top.y]}
-	var start_frac := climb_end / maxf(1.0, a.get("crossTime", 40.0))
-	var q := clampf((a.pos - start_frac) / maxf(0.01, 1.0 - start_frac), 0.0, 1.0)
+	var cross := maxf(1.0, a.get("crossTime", 40.0))
+	var lag := WAVE_GAP if int(lane.get("wave", 1)) == 2 else 0.0
+	# Out of the trench at climb_end, in at the far trench at cross + lag.
+	var q := clampf((travel - climb_end) / maxf(0.01, cross + lag - climb_end), 0.0, 1.0)
 	var spread := smoothstep(0.0, 0.2, q)
 	return {"x": top.x + (lane.targetX - top.x) * q, "y": lerpf(top.y, lane.y, spread)}
 
@@ -1016,16 +1035,20 @@ func trench_fight_step(side: int, a: Dictionary, step: float) -> void:
 			capture(side, a, att)
 		return
 	a.resolveClock = 0.0
+	# The second wave fights once it is in; until then it is on its way.
 	var att_power := _attack_power(side, a, att)
+	var in_now := att.filter(func(s): return arrived(a, s))
+	if in_now.is_empty():
+		in_now = att
 	var def_power := _defence_power(def, T, defs)
 	a.clash += step
 	if a.clash >= 4.2:
 		a.clash = 0.0
 		var hit_att := def_power / (att_power + def_power)
-		var victim: Dictionary = Game.pick(att) if Game.rng.randf() < hit_att else Game.pick(defs)
+		var victim: Dictionary = Game.pick(in_now) if Game.rng.randf() < hit_att else Game.pick(defs)
 		var p := Game.pos_of(victim)
 		# The blow comes from the nearest man on the other side.
-		var foes: Array = defs if victim in att else att
+		var foes: Array = defs if victim in att else in_now
 		var nearest: Dictionary = foes[0]
 		for f in foes:
 			var q := Game.pos_of(f)
