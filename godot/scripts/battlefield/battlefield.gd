@@ -43,6 +43,10 @@ var atmosphere: AtmosphereOverlay
 ## The field gun's shell while the player picks a target, or "".
 var aiming := ""
 var _aim_ring: MeshInstance3D
+## The object whose orders are open ("hq", "cannon", "dugout:T", "mg:T:I" …),
+## asked of the HUD each frame, and the yellow rings marking it.
+var object_shown: Callable
+var _object_rings: Array[MeshInstance3D] = []
 var _target_ring: MeshInstance3D
 
 var _fire_trenches: Array[PackedVector2Array] = []
@@ -101,6 +105,8 @@ func _ready() -> void:
 	machine_guns.ground = _ground
 	add_child(machine_guns)
 	_aim_ring = _ring(Color(0.95, 0.84, 0.48, 0.85))
+	for i in 2:
+		_object_rings.append(_ring(Color("#f2c94c")))
 	_target_ring = _ring(Color(0.95, 0.84, 0.48, 0.45))
 	for t in Config.XS.size():
 		var flag := TrenchFlag.new(t)
@@ -260,15 +266,19 @@ func _process(delta: float) -> void:
 		if s.side == 1 and s.role == "raid" and Game.G.eraid != null:
 			view.visible = Game.raids.enemy_raider_visible(s)
 		else:
-			view.visible = (s.side == 0 or Game.vision.target_detected(0, s)) and not duty.get("hidden", false)
+			view.visible = (s.side == 0 or Game.vision.target_detected(0, s) or _at_the_lip(s) or _manning_fire(s)) \
+				and not duty.get("hidden", false)
 		if not view.visible:
 			continue
 		var pose: Dictionary = duty if not duty.is_empty() else Game.pos_of(s)
 		view.set_upright(rig.view != "top")
 		pose = _presented(s, pose)
-		_place(view, Vector2(pose.x, pose.y), pose.get("lift", 0.0))
 		if pose.has("climb") and rig.view != "top":
-			view.position.y = _climb_height(pose)
+			var spot := _climb_spot(pose)
+			_place(view, spot[0])
+			view.position.y = spot[1]
+		else:
+			_place(view, Vector2(pose.x, pose.y), pose.get("lift", 0.0))
 		# The ring circles the body: in the top-down view the figure extends up the screen.
 		view.ring.position.z = -Config.FEET_OFFSET * S if rig.view == "top" else 0.0
 		view.refresh(s, pose, delta * (Game.G.timeSpeed if Game.G.running else 0), light)
@@ -285,6 +295,7 @@ func _process(delta: float) -> void:
 	machine_guns.refresh(light)
 	props.refresh()
 	_update_rings()
+	_update_object_highlight()
 	_update_daylight()
 	_update_ground(delta)
 	_update_ground_tint()
@@ -363,15 +374,23 @@ func _update_rats(light: Color) -> void:
 ## ground at that point, so a man walking a trench walks on its floor. The
 ## top-down view draws the figure upright on the map with its feet 17 units
 ## below the point, as the original does.
-## A climber's feet rise from the fire step to the parapet as he goes up the
-## rungs, then he steps off onto the ground beyond.
-func _climb_height(pose: Dictionary) -> float:
+## A climber goes up the rungs of the ladder he stands at (TrenchProps
+## .ladders), from its foot to its head on the parapet, then steps off onto
+## the ground beyond. Returns the map point and the height of his feet.
+func _climb_spot(pose: Dictionary) -> Array:
 	var f: float = pose.climb
-	var foot := TrenchTerrain.STEP_HEIGHT * TrenchTerrain.LIFT
-	var top := _ground(Vector2(pose.climbTop[0], pose.climbTop[1]))
+	var top := Vector2(pose.climbTop[0], pose.climbTop[1])
+	var ladder := TrenchProps.ladder_near(top)
+	if ladder.is_empty():
+		var foot := TrenchTerrain.STEP_HEIGHT * TrenchTerrain.LIFT
+		return [Vector2(pose.x, pose.y), lerpf(foot, _ground(top), clampf(f, 0.0, 1.0))]
 	var rise := clampf(f / 0.85, 0.0, 1.0)
-	return lerpf(foot, top + 0.6 * TrenchTerrain.LIFT, rise) if f < 0.85 \
-		else lerpf(top + 0.6 * TrenchTerrain.LIFT, top, (f - 0.85) / 0.15)
+	if f < 0.85:
+		var p: Vector2 = (ladder.foot as Vector2).lerp(ladder.head, rise)
+		return [p, lerpf(ladder.low, ladder.high - 0.4 * TrenchTerrain.LIFT, rise)]
+	var off := (f - 0.85) / 0.15
+	var q: Vector2 = (ladder.head as Vector2).lerp(top, off)
+	return [q, lerpf(ladder.high - 0.4 * TrenchTerrain.LIFT, _ground(top), off)]
 
 
 func _place(view: SoldierView, p: Vector2, lift := 0.0) -> void:
@@ -394,7 +413,7 @@ func _presented(s: Dictionary, pose: Dictionary) -> Dictionary:
 	var G := Game.G
 	var threat = G.assault[1 - s.side]
 	var defending: bool = threat != null and threat.to == s.t and not threat.engaged
-	var fired: bool = SoldierVision.recent_shot(s)
+	var fired: bool = _at_the_lip(s)
 	if s.side == 1 and Game.vision.shelter(s, pose).protected:
 		if not fired and not defending:
 			return pose
@@ -423,6 +442,27 @@ func _presented(s: Dictionary, pose: Dictionary) -> Dictionary:
 		shown.frame = "ease"
 		return shown
 	return pose
+
+
+## A rifleman shows himself to shoot: he rises a moment before his round
+## (the man chosen for the next shot, Combat.shooter_plan), fires, and ducks
+## back down just after.
+const RISE_BEFORE := 0.75
+const DUCK_AFTER := 0.5
+
+
+func _at_the_lip(s: Dictionary) -> bool:
+	var now: float = Game.G.seconds
+	if now - float(s.get("visionFiredAt", -100.0)) < DUCK_AFTER and s.role == "line":
+		return true
+	var aim: float = s.get("aimAt", -100.0)
+	return Game.combat.shooter_plan(s.side) == s.id and aim - now <= RISE_BEFORE and aim - now > -0.3
+
+
+## An enemy gun's operator is seen at his gun while it is firing.
+func _manning_fire(s: Dictionary) -> bool:
+	return s.side == 1 and s.role == "mg" and Game.G.seconds - float(s.get("visionFiredAt", -100.0)) < 2.5 \
+		and Game.gun_crew(s.t, s.get("mgGun", 0)).find(s) == 0
 
 
 ## The supply and replacement parties walking up the rear route.
@@ -488,6 +528,38 @@ func _update_rings() -> void:
 		_place_ring(_target_ring, Vector2(last.x, last.y), last.r)
 	else:
 		_target_ring.visible = false
+
+
+## Marks the chosen object plainly: a thick yellow ring on the ground round
+## it, and its models lit yellow (RearArea.highlight, MachineGuns.highlight).
+func _update_object_highlight() -> void:
+	var kind: String = object_shown.call() if object_shown.is_valid() else ""
+	var marks := []
+	match kind.get_slice(":", 0):
+		"hq":
+			marks.append([RearArea.OFFICERS + Vector2(4, 5), 44.0])
+		"hospital":
+			marks.append([RearArea.HOSPITAL + Vector2(4, 5), 44.0])
+		"cannon":
+			marks.append([RearArea.GUNS + Vector2(4, 13), 52.0])
+		"dugout":
+			marks.append([RearArea.dugout_centre(int(kind.get_slice(":", 1))), 22.0])
+		"stock":
+			for c in Game.rifle_crate_positions(int(kind.get_slice(":", 1))):
+				marks.append([Vector2(c.x + 2.5, c.y), 13.0])
+		"mg":
+			var t := int(kind.get_slice(":", 1))
+			var i := int(kind.get_slice(":", 2))
+			marks.append([MachineGuns.stand_point(t, i), 17.0])
+	for k in _object_rings.size():
+		if k < marks.size():
+			_place_ring(_object_rings[k], marks[k][0], marks[k][1])
+			_object_rings[k].scale.y = 0.2
+			(_object_rings[k].mesh as TorusMesh).inner_radius = 0.9
+		else:
+			_object_rings[k].visible = false
+	rear.highlight(kind)
+	machine_guns.highlight(kind)
 
 
 ## Starts or stops aiming the field gun.

@@ -67,39 +67,125 @@ func _box(p: Vector2, size: Vector3, colour: Color) -> MeshInstance3D:
 	return _mesh(mesh, colour, _at(p, size.y * S / 2.0))
 
 
-## A field gun facing the enemy (fieldGunArt): trail, wheels, shield and barrel.
+## The field guns' parts, for the highlight when the battery is chosen.
+var _gun_parts: Array[MeshInstance3D] = []
+const INK := Color("#201f1a")
+
+
+## A material in the manner of the painted rear art (the tents): flat colour
+## in two or three bands of light, and a dark ink edge round the shape.
+static func _painted(colour: Color) -> StandardMaterial3D:
+	var m := StandardMaterial3D.new()
+	m.albedo_color = colour
+	m.roughness = 1.0
+	m.diffuse_mode = BaseMaterial3D.DIFFUSE_TOON
+	m.specular_mode = BaseMaterial3D.SPECULAR_DISABLED
+	var ink := StandardMaterial3D.new()
+	ink.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	ink.albedo_color = INK
+	ink.cull_mode = BaseMaterial3D.CULL_FRONT
+	ink.grow = true
+	ink.grow_amount = 0.022
+	m.next_pass = ink
+	return m
+
+
+func _gun_part(mesh: Mesh, colour: Color, at: Vector3, basis := Basis()) -> MeshInstance3D:
+	var node := MeshInstance3D.new()
+	node.mesh = mesh
+	node.material_override = _painted(colour)
+	node.transform = Transform3D(basis, at)
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(node)
+	_gun_parts.append(node)
+	return node
+
+
+static func _disc(radius: float, thick: float) -> CylinderMesh:
+	var c := CylinderMesh.new()
+	c.top_radius = radius * S
+	c.bottom_radius = radius * S
+	c.height = thick * S
+	c.radial_segments = 14
+	return c
+
+
+## A field gun facing the enemy, in the colours of the original's
+## fieldGunArt: an olive trail and shield, a long barrel lit along its top,
+## and spoked wheels with a light rim, all edged in ink like the tents.
 func _field_gun(p: Vector2) -> void:
-	var steel := Color("#4b4938")
 	var trail := BoxMesh.new()
 	trail.size = Vector3(34, 4, 5) * S
-	_mesh(trail, steel, _at(p + Vector2(-16, 4), 3.0 * S), Basis(Vector3.FORWARD, -0.18))
+	_gun_part(trail, Color("#5a5742"), _at(p + Vector2(-16, 4), 3.0 * S), Basis(Vector3.FORWARD, -0.18))
+	var up := Basis(Vector3.RIGHT, PI / 2.0)
 	for side in [-1, 1]:
-		var wheel := CylinderMesh.new()
-		wheel.top_radius = 11.0 * S
-		wheel.bottom_radius = 11.0 * S
-		wheel.height = 2.5 * S
-		_mesh(wheel, Color("#3a3227"), _at(p + Vector2(0, side * 9), 11.0 * S), Basis(Vector3.RIGHT, PI / 2.0))
-		var hub := CylinderMesh.new()
-		hub.top_radius = 2.5 * S
-		hub.bottom_radius = 2.5 * S
-		hub.height = 3.2 * S
-		_mesh(hub, Color("#8a7a55"), _at(p + Vector2(0, side * 9), 11.0 * S), Basis(Vector3.RIGHT, PI / 2.0))
-	var axle := CylinderMesh.new()
-	axle.top_radius = 1.2 * S
-	axle.bottom_radius = 1.2 * S
-	axle.height = 18.0 * S
-	_mesh(axle, steel, _at(p, 11.0 * S), Basis(Vector3.RIGHT, PI / 2.0))
+		var at := p + Vector2(0, side * 9)
+		var face := 1.5 * S
+		_gun_part(_disc(10.5, 2.4), Color("#2e2c24"), _at(at, 10.5 * S), up)
+		_gun_part(_disc(9.0, 2.6), Color("#9a875c"), _at(at, 10.5 * S), up)
+		_gun_part(_disc(7.0, 2.8), Color("#4a4434"), _at(at, 10.5 * S), up)
+		for k in 4:
+			var spoke := BoxMesh.new()
+			spoke.size = Vector3(13.0, 1.2, 0.8) * S
+			var turn := Basis(Vector3.FORWARD, k * PI / 4.0)
+			var node := _gun_part(spoke, Color("#b09a66"), _at(at, 10.5 * S) + Vector3(0, 0, face), turn)
+			node.material_override.next_pass = null
+		_gun_part(_disc(2.4, 3.4), Color("#b8a06a"), _at(at, 10.5 * S), up)
+	_gun_part(_disc(1.2, 18.0), Color("#4b4938"), _at(p, 10.5 * S), up)
 	var shield := BoxMesh.new()
 	shield.size = Vector3(1.5, 16, 20) * S
-	_mesh(shield, Color("#63583e"), _at(p + Vector2(4, 0), 18.0 * S), Basis(Vector3.FORWARD, 0.12))
+	_gun_part(shield, Color("#6f6446"), _at(p + Vector2(4, 0), 18.0 * S), Basis(Vector3.FORWARD, 0.12))
 	var cradle := BoxMesh.new()
 	cradle.size = Vector3(14, 6, 6) * S
-	_mesh(cradle, Color("#303027"), _at(p + Vector2(2, 0), 15.0 * S))
+	_gun_part(cradle, Color("#3d3c31"), _at(p + Vector2(2, 0), 15.0 * S))
 	var barrel := CylinderMesh.new()
 	barrel.top_radius = 2.2 * S
 	barrel.bottom_radius = 3.0 * S
 	barrel.height = 40.0 * S
-	_mesh(barrel, Color("#676047"), _at(p + Vector2(24, 0), 17.0 * S), Basis(Vector3.FORWARD, -PI / 2.0 + 0.08))
+	barrel.radial_segments = 10
+	_gun_part(barrel, Color("#7a7253"), _at(p + Vector2(24, 0), 17.0 * S), Basis(Vector3.FORWARD, -PI / 2.0 + 0.08))
+	var muzzle := _disc(3.0, 4.0)
+	_gun_part(muzzle, Color("#8f8461"), _at(p + Vector2(43, 0), 18.6 * S), Basis(Vector3.FORWARD, -PI / 2.0 + 0.08))
+
+
+## Lights up the chosen object in yellow: the battery ("cannon"), a dugout
+## ("dugout:T") or a trench's ammunition crates ("stock:T").
+func highlight(kind: String) -> void:
+	var lit: Array = []
+	if kind == "cannon":
+		lit = _gun_parts
+	elif kind.begins_with("dugout:") and _dugouts.has(int(kind.get_slice(":", 1))):
+		lit = _meshes(_dugouts[int(kind.get_slice(":", 1))])
+	elif kind.begins_with("stock:"):
+		var t := int(kind.get_slice(":", 1))
+		for i in _crates.size():
+			if _crate_trench.get(i, -1) == t:
+				lit.append_array(_meshes(_crates[i]))
+	var all: Array = _gun_parts.duplicate()
+	for d in _dugouts.values():
+		all.append_array(_meshes(d))
+	for c in _crates:
+		all.append_array(_meshes(c))
+	for node in all:
+		var m: StandardMaterial3D = node.material_override
+		var on: bool = node in lit
+		if m.emission_enabled != on:
+			m.emission_enabled = on
+			m.emission = HIGHLIGHT
+			m.emission_energy_multiplier = 0.4
+
+
+const HIGHLIGHT := Color("#f2c94c")
+var _crate_trench: Dictionary = {}
+
+
+static func _meshes(root: Node) -> Array:
+	var out := []
+	for child in root.get_children():
+		if child is MeshInstance3D:
+			out.append(child)
+		out.append_array(_meshes(child))
+	return out
 
 
 ## A dugout entrance dug into the trench's rear wall (the original's
@@ -239,6 +325,7 @@ func refresh(top_view: bool) -> void:
 			if n >= _crates.size():
 				_crates.append(_crate())
 			var crate := _crates[n]
+			_crate_trench[n] = t
 			crate.visible = show
 			if show:
 				# In its alcove in the rear wall, on the trench floor, square to the line.

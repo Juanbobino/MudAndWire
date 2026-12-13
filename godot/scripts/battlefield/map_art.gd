@@ -663,19 +663,6 @@ static func dugout_transform(t: int) -> String:
 	return "translate(%s %s) rotate(%s) scale(%d 1) translate(-23 0)" % [f2(x), n(y), f2(-deg(atan(slope))), 1 if t < 3 else -1]
 
 
-## The fire step along each trench's enemy-facing wall: a trodden earth ledge
-## edged with a revetting board, so it reads as a step up from the floor.
-static func fire_step_art() -> String:
-	var out := PackedStringArray()
-	var w := TrenchTerrain.STEP_WIDTH
-	for line in TrenchTerrain.fire_step_lines():
-		var d := path_d(line)
-		out.append("<path d=\"%s\" stroke=\"#3a2f25\" stroke-width=\"%s\"/>" % [d, n(w + 1.6)])
-		out.append("<path d=\"%s\" stroke=\"#6b5843\" stroke-width=\"%s\"/>" % [d, n(w - 1.0)])
-		out.append("<path d=\"%s\" stroke=\"#8a7253\" stroke-width=\"1.4\" stroke-dasharray=\"7 3\"/>" % d)
-	return "<g fill=\"none\" stroke-linecap=\"butt\" stroke-linejoin=\"round\">%s</g>" % "".join(out)
-
-
 static func rifle_crate_alcoves() -> String:
 	var out := PackedStringArray()
 	for t in [0, 1]:
@@ -1172,7 +1159,7 @@ static func ground_document(scale := 1.0, with_earth := false) -> String:
 		ground_texture_uses(R),
 		field_scars(R),
 		craters(true),
-		"<g mask=\"url(#trench-condition-mask)\"><g>", a.body, "</g>", fire_step_art(), "</g>",
+		"<g mask=\"url(#trench-condition-mask)\"><g>", a.body, "</g></g>",
 		trench_upgrade_art(), mg_emplacements(), water_svg(), link_svg(), rifle_crate_alcoves(), craters(false),
 		wire_svg(b),
 		rear_art(), gun_wrecks(),

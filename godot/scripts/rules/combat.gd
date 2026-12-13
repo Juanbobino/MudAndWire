@@ -45,6 +45,7 @@ var G: Dictionary:
 ## Combat fields added to a fresh game (initial-state.js, mwCombatState, mwGrenadeState).
 func init_state() -> void:
 	G.rifleClock = [1.4, 2.1]
+	G.rifleNext = [-1, -1]
 	G.ai = {"timer": Game.rnd(600, 900), "phase": "wait", "reinf": Game.rnd(600, 900), "shuffle": 45.0}
 	G.snipe = 6.0
 	G.flow = 0.0
@@ -449,7 +450,10 @@ func rifle_combat_step(step: float) -> void:
 		if armed.is_empty():
 			G.rifleClock[side] = 1.0
 			continue
-		var shooter: Dictionary = Game.pick(armed)
+		# The man who rose to aim last time fires if he still can; then the next
+		# man is chosen now, so he can be seen to rise before his shot.
+		var planned = Game.by_id(int(shooter_plan(side)))
+		var shooter: Dictionary = planned if planned != null and planned in armed else Game.pick(armed)
 		var from := Game.pos_of(shooter)
 		var visible := targets.filter(func(x):
 			var p := Game.pos_of(x)
@@ -459,6 +463,16 @@ func rifle_combat_step(step: float) -> void:
 		else:
 			fire_rifle_round(shooter, Game.pick(visible))
 			G.rifleClock[side] = Game.rnd(2.2, 3.2)
+			var next: Dictionary = Game.pick(armed)
+			G.rifleNext[side] = next.id
+			next.aimAt = G.seconds + G.rifleClock[side]
+
+
+## The id of the man of `side` chosen to fire the next rifle round, or -1.
+func shooter_plan(side: int) -> int:
+	if not G.has("rifleNext"):
+		G.rifleNext = [-1, -1]
+	return int(G.rifleNext[side])
 
 
 ## Moves bullets and resolves hits on arrival (from tick()).

@@ -57,6 +57,7 @@ func _ready() -> void:
 	battlefield.remark_requested.connect(hud.company_remark)
 	battlefield.guns_clicked.connect(hud.show_guns)
 	battlefield.command_clicked.connect(hud.show_object)
+	battlefield.object_shown = func() -> String: return hud.orders.object if hud.orders.visible else ""
 	_parse_capture_args()
 
 

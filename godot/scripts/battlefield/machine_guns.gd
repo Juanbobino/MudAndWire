@@ -110,6 +110,14 @@ func _nudge() -> Vector3:
 	return camera.global_transform.basis.z * NUDGE
 
 
+## The gun whose orders are open ("mg:T:I") is tinted yellow.
+var _lit := ""
+
+
+func highlight(kind: String) -> void:
+	_lit = kind if kind.begins_with("mg:") else ""
+
+
 func refresh(light: Color) -> void:
 	if Game.G.is_empty():
 		return
@@ -133,6 +141,8 @@ func refresh(light: Color) -> void:
 			s.flip_h = d < 0
 			var crewed: bool = Game.owner(t) == 1 or not Game.combat.gun_crew(t, gun.index).is_empty()
 			s.modulate = Color(light, 1.0 if crewed else 0.78)
+			if key == _lit.substr(3):
+				s.modulate = Color(light.lerp(Color("#ffd75a"), 0.55) * 1.25, 1.0)
 	for key in _sprites.keys():
 		if not seen.has(key):
 			_sprites[key].queue_free()

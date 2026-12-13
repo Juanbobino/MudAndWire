@@ -16,6 +16,8 @@ const S := TrenchTerrain.S
 const LIFT := TrenchTerrain.LIFT
 ## How far a ladder's rails stand off the wall and parapet, in world units.
 const LADDER_CLEAR := 0.9 * LIFT
+## How close a ladder's rails lie along the wall, in world units.
+const HUG := 0.35 * LIFT
 ## A sandbag, in map units: long, high, deep. Heights are stretched as the
 ## figures are (1 / cos 52°) so the bags stand true beside the men.
 const BAG := Vector3(9.0, 2.8 / 0.6157, 5.6)
@@ -26,6 +28,22 @@ const COLOURS := {
 }
 
 var _key := ""
+## Where each ladder stands, by "trench:row": foot and head on the map and
+## their heights, for the men climbing them.
+static var ladders: Dictionary = {}
+
+
+## The ladder nearest a map point (a climber's way up), or {}.
+static func ladder_near(p: Vector2) -> Dictionary:
+	var best := {}
+	var gap := 40.0
+	for k in ladders:
+		var l: Dictionary = ladders[k]
+		var d: float = (l.head as Vector2).distance_to(p)
+		if d < gap:
+			gap = d
+			best = l
+	return best
 var _layers: Array = []
 ## Collected pieces by mesh ("box" or "bag"): [transform, colour] pairs.
 var _parts: Dictionary = {}
@@ -129,31 +147,33 @@ func refresh() -> void:
 	_build()
 
 
-## A ladder from the trench floor up onto the parapet: two rails and seven
-## rungs. Every ladder is set the same way: its head rests on the crest of
-## the enemy-side wall, a little proud of it, and its foot stands as close
-## under the wall as it can while the rails stay clear of the earth the whole
-## way up (where the wall bulges, the foot moves out into the trench).
+## A ladder up the enemy-side wall onto the parapet: two rails and seven
+## rungs. Every ladder is set the same way, steep against the edge of the
+## trench: its head rests on the crest of the wall and its foot stands seven
+## to eleven units in from it (as close in as the rails can lie along the
+## wall without passing into the earth). Where each one stands is kept in `ladders`, for the climbers.
 func _ladders(t: int) -> void:
 	for y in Combat.LADDER_ROWS:
 		var crest := _crest(t, y)
-		var head: Dictionary = TrenchTerrain.across(t, y, crest + 1.0)
+		var head: Dictionary = TrenchTerrain.across(t, y, crest + 0.5)
 		var along := Vector2(sin(head.angle), cos(head.angle)) # down the trench line
-		var high := _ground_under(head.p, along) + 1.6 * LIFT
+		var high := _ground_under(head.p, along) + 1.2 * LIFT
 		var foot: Dictionary = {}
 		var low := 0.0
-		for o in range(int(crest) - 8, -8, -1):
-			foot = TrenchTerrain.across(t, y, float(o))
+		for k in range(0, 9):
+			var o := crest - 7.0 - k * 0.5
+			foot = TrenchTerrain.across(t, y, o)
 			low = _ground_under(foot.p, along) + 0.2 * LIFT
 			var clear := true
-			for k in range(1, 16):
-				var f := k / 16.0
-				var need := _ground_under(foot.p.lerp(head.p, f), along) + LADDER_CLEAR
+			for j in range(1, 16):
+				var f := j / 16.0
+				var need := _ground_under(foot.p.lerp(head.p, f), along) + HUG
 				if lerpf(low, high, f) < need:
 					clear = false
 					break
 			if clear:
 				break
+		ladders["%d:%d" % [t, int(y)]] = {"foot": foot.p, "low": low, "head": head.p, "high": high}
 		var a := TrenchTerrain.world(foot.p.x, foot.p.y, low)
 		var b := TrenchTerrain.world(head.p.x, head.p.y, high)
 		var length := a.distance_to(b) / S
