@@ -110,7 +110,7 @@ func refresh() -> void:
 	for t in Config.XS.size():
 		for gun in Game.combat.guns(t):
 			guns.append([t, gun.index, Game.owner(t)])
-	var key := str([G.trenches.map(func(T): return T.upgrade), TrenchTerrain.with_sap, TrenchTerrain.built_front, guns])
+	var key := str([G.trenches.map(func(T): return [T.upgrade, T.dugout]), TrenchTerrain.with_sap, TrenchTerrain.built_front, guns, G.F])
 	if key == _key:
 		return
 	_key = key
@@ -129,21 +129,31 @@ func refresh() -> void:
 	_build()
 
 
-## A ladder from the fire step up over the parapet: two rails and six rungs.
+## A ladder from the trench floor up onto the parapet: two rails and seven
+## rungs. Every ladder is set the same way: its head rests on the crest of
+## the enemy-side wall, a little proud of it, and its foot stands as close
+## under the wall as it can while the rails stay clear of the earth the whole
+## way up (where the wall bulges, the foot moves out into the trench).
 func _ladders(t: int) -> void:
 	for y in Combat.LADDER_ROWS:
-		var foot: Dictionary = TrenchTerrain.across(t, y, TrenchTerrain.STEP_OFFSET + 1.5)
-		var head: Dictionary = TrenchTerrain.across(t, y, 21.0)
-		var along := Vector2(sin(foot.angle), cos(foot.angle)) # down the trench line
-		# Standing on the fire step and resting on the parapet, the ladder lies
-		# clear of the wall the whole way up: wherever the ground along either
-		# rail would come through it, the head is raised until it does not.
-		var low := maxf(TrenchTerrain.STEP_HEIGHT * LIFT, _ground_under(foot.p, along) + 0.3 * LIFT)
-		var high := maxf(9.0 * LIFT, _ground_under(head.p, along) + LADDER_CLEAR)
-		for k in range(1, 25):
-			var f := k / 24.0
-			var need := _ground_under(foot.p.lerp(head.p, f), along) + LADDER_CLEAR
-			high = maxf(high, low + (need - low) / f)
+		var crest := _crest(t, y)
+		var head: Dictionary = TrenchTerrain.across(t, y, crest + 1.0)
+		var along := Vector2(sin(head.angle), cos(head.angle)) # down the trench line
+		var high := _ground_under(head.p, along) + 1.6 * LIFT
+		var foot: Dictionary = {}
+		var low := 0.0
+		for o in range(int(crest) - 8, -8, -1):
+			foot = TrenchTerrain.across(t, y, float(o))
+			low = _ground_under(foot.p, along) + 0.2 * LIFT
+			var clear := true
+			for k in range(1, 16):
+				var f := k / 16.0
+				var need := _ground_under(foot.p.lerp(head.p, f), along) + LADDER_CLEAR
+				if lerpf(low, high, f) < need:
+					clear = false
+					break
+			if clear:
+				break
 		var a := TrenchTerrain.world(foot.p.x, foot.p.y, low)
 		var b := TrenchTerrain.world(head.p.x, head.p.y, high)
 		var length := a.distance_to(b) / S
@@ -273,8 +283,14 @@ static func _wall(t: int, y: float, sign: float) -> Vector2:
 func _revetments(t: int) -> void:
 	var y := 4.0
 	var board := 7.0
+	# Rows kept clear on the rear wall: the dugout door and the crate alcoves.
+	var keep := []
+	if Game.G.trenches[t].dugout:
+		keep.append(333.0)
+	for c in Game.rifle_crate_positions(t):
+		keep.append(c.y)
 	while y < 516.0:
-		if TrenchTerrain.is_open(y):
+		if TrenchTerrain.is_open(y) or _near(y + board * 0.5, keep, 15.0):
 			y += board
 			continue
 		_planks(t, y, board, -1.0, 4)

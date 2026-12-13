@@ -138,12 +138,24 @@ func _dugout(t: int) -> Node3D:
 		var m := _mesh(mesh, colour, TrenchTerrain.world(at.x, at.y, h), basis * Basis(Vector3.FORWARD, tilt))
 		m.reparent(node)
 		return m
-	# Earth bank and roof: a low mound over the shelter, its face cut back to the frame.
-	piece.call(Vector3(23, 5, 28), place.call(-1.5, 0), top_h + 2.0 * S, Color("#5a4a39"))
-	piece.call(Vector3(25, 1.2, 24), place.call(-0.5, 0), top_h + 5.0 * S, Color("#5e6355"), -0.08)
+	# Earth bank and roof: a mound over the shelter, its face cut back to the
+	# frame. The bank reaches down to the trench floor, so it stands on the
+	# ground the whole way and never hangs out over the open trench.
+	var bank_top := top_h + 4.5 * S
+	piece.call(Vector3(23, (bank_top - floor_h) / S, 28), place.call(-1.5, 0), (bank_top + floor_h) / 2.0, Color("#5a4a39"))
+	piece.call(Vector3(23, 1.2, 24), place.call(-1.5, 0), bank_top + 0.4 * S, Color("#5e6355"), -0.06)
+	# Sandbags over the iron, rounded like the ones on the parapets.
 	for row in 3:
 		for k in 4:
-			piece.call(Vector3(6.5, 3, 5), place.call(-9.0 + row * 7.0, -9.0 + k * 6.0 + (row % 2) * 2.0), top_h + 7.0 * S, Color("#8f7b5b") if (row + k) % 2 else Color("#7a6648"))
+			var bag := SphereMesh.new()
+			bag.radius = 0.5
+			bag.height = 1.0
+			bag.radial_segments = 8
+			bag.rings = 4
+			var at: Vector2 = place.call(-9.0 + row * 6.5, -9.5 + k * 6.2 + (row % 2) * 2.5)
+			var m := _mesh(bag, Color("#7d6a4c") if (row + k) % 2 else Color("#6b5a3f"),
+				TrenchTerrain.world(at.x, at.y, bank_top + 2.4 * S), basis.scaled_local(Vector3(6.4, 3.6, 8.6) * S))
+			m.reparent(node)
 	# The doorway, from the trench floor up to the lintel.
 	var door_h := top_h + 4.0 * S - floor_h
 	var door_at: Vector2 = place.call(7.0, 0)

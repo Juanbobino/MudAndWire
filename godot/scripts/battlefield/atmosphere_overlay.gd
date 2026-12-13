@@ -10,7 +10,7 @@ extends Control
 var rig: CameraRig
 ## The spotter plane's pixel sheet: two propeller frames and the shadow.
 const PLANE_SHEET := "res://assets/sprites/plane.png"
-const PLANE_SIZE := Vector2(76, 34)
+const PLANE_SIZE := Vector2(76, 62)
 ## Map units to one plane pixel: the spotter reads a few soldiers long.
 const PLANE_PIXEL := 1.1
 
@@ -192,7 +192,8 @@ func _draw() -> void:
 		var tx := size.x + 35.0 * k if d > 0 else -35.0 * k
 		var pos := Vector2(sx + (tx - sx) * p, size.y * plane.height)
 		pos.y += sin(clock * 1.3 + plane.height * 20.0) * 2.0 * k
-		# The pixel biplane side-on (tools/make_plane_sprite.py), its propeller
+		# The pixel biplane as the camera sees it, from above and to the south
+		# (tools/make_plane_sprite.py), its propeller
 		# turning, and its shadow on the mud below and behind it.
 		var scale := PLANE_PIXEL * k
 		var light_tint := Color(1, 1, 1).darkened(night * 0.45 + rain_shade * 0.5)

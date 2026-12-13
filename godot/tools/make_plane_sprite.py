@@ -3,15 +3,21 @@
 the pixel style of the soldier sheets (flat colours, a light and a shade,
 a one-pixel ink outline round everything).
 
-Three frames side by side, each W x H: the plane side-on facing right with
-its propeller in two positions, then its shadow as seen on the ground (a soft
-dark top-down silhouette).
+The battlefield camera looks down from the south at 52 degrees, so the plane
+is drawn as that camera sees it flying level, east to west: mostly from
+above, the wings spread north and south (foreshortened by sin 52), the upper
+wing standing a little north of the lower one, a sliver of the fuselage's
+south side below its top, the fin rising above the tail.
+
+Three frames side by side, each W x H: the plane facing right with its
+propeller in two positions, then its shadow on the ground (the same
+foreshortened silhouette, soft and dark).
 
 Run from the godot folder:  python3 tools/make_plane_sprite.py
 """
 from PIL import Image
 
-W, H = 76, 34
+W, H = 76, 62
 INK = (30, 28, 20)
 CANVAS = (176, 164, 128)       # doped linen
 CANVAS_LIGHT = (205, 194, 156)
@@ -59,77 +65,82 @@ def outline(img):
     return out
 
 
+YC = 33            # screen row of the fuselage's top centre line
+UPPER = 6          # the upper wing stands this many rows north of the lower
+
+
+def roundel(img, x, y):
+    rect(img, x - 2, y - 2, x + 2, y + 2, BLUE)
+    rect(img, x - 1, y - 1, x + 1, y + 1, WHITE)
+    img.putpixel((x, y), RED + (255,))
+
+
 def plane(prop):
     img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
-    # Tail: fin and rudder with the national stripes, the tailplane.
-    rect(img, 4, 7, 9, 15, CANVAS)
-    rect(img, 4, 7, 5, 15, BLUE)
-    rect(img, 6, 7, 7, 15, WHITE)
-    rect(img, 8, 7, 9, 15, RED)
-    rect(img, 3, 17, 16, 18, CANVAS_SHADE)
-    # Fuselage, tapering from the cowling back to the tail.
-    for x in range(6, 58):
+    # Lower wing first: only its southern edge shows from under the upper.
+    rect(img, 40, YC - 21, 51, YC + 22, OLIVE)
+    rect(img, 40, YC + 21, 51, YC + 22, CANVAS_SHADE)
+    # Tailplane, on top of the rear fuselage.
+    rect(img, 5, YC - 9, 13, YC + 9, OLIVE)
+    rect(img, 5, YC - 9, 13, YC - 9, OLIVE_LIGHT)
+    # Fuselage: its top (doped linen) and, below, the sliver of its south side.
+    for x in range(6, 59):
         t = (x - 6) / 52.0
-        top = round(16 - 4 * t)
-        bottom = round(19 + 4 * t)
-        rect(img, x, top, x, bottom, CANVAS)
-        img.putpixel((x, top), CANVAS_LIGHT + (255,))
-        img.putpixel((x, bottom), CANVAS_SHADE + (255,))
-    # Fuselage roundel and a longeron line.
-    rect(img, 30, 15, 34, 19, BLUE)
-    rect(img, 31, 16, 33, 18, WHITE)
-    img.putpixel((32, 17), RED + (255,))
-    line(img, (12, 17), (28, 16), CANVAS_SHADE)
-    # Cockpits: the pilot and the observer in leather helmets.
-    rect(img, 40, 10, 42, 12, LEATHER)
-    rect(img, 41, 11, 42, 12, SKIN)
-    rect(img, 47, 9, 49, 11, LEATHER)
-    rect(img, 48, 10, 49, 11, SKIN)
-    rect(img, 39, 12, 51, 12, METAL)
+        half = round(1 + 2 * t)
+        side = round(2 + 2 * t)
+        rect(img, x, YC - half, x, YC + half, CANVAS)
+        img.putpixel((x, YC - half), CANVAS_LIGHT + (255,))
+        rect(img, x, YC + half + 1, x, YC + half + side, CANVAS_SHADE)
+    line(img, (12, YC + 4), (30, YC + 5), WOOD)
+    # Fin and rudder rising above the tail, with the national stripes.
+    rect(img, 4, YC - 7, 9, YC - 1, CANVAS)
+    rect(img, 4, YC - 7, 5, YC - 1, BLUE)
+    rect(img, 6, YC - 7, 7, YC - 1, WHITE)
+    rect(img, 8, YC - 7, 9, YC - 1, RED)
+    # Cockpits seen from above: the observer behind, the pilot under the wing's edge.
+    rect(img, 28, YC - 2, 31, YC + 2, METAL)
+    rect(img, 29, YC - 1, 30, YC + 1, LEATHER)
+    rect(img, 34, YC - 2, 37, YC + 2, METAL)
+    rect(img, 35, YC - 1, 36, YC + 1, LEATHER)
+    # The wheels just showing below the body.
+    rect(img, 49, YC + 7, 53, YC + 9, TYRE)
+    # Upper wing over everything, with its roundels near the tips.
+    top = YC - UPPER
+    rect(img, 38, top - 24, 50, top + 24, OLIVE)
+    rect(img, 38, top - 24, 50, top - 23, OLIVE_LIGHT)
+    rect(img, 50, top - 24, 50, top + 24, OLIVE_LIGHT)
+    rect(img, 38, top + 24, 50, top + 24, CANVAS_SHADE)
+    for k in range(-20, 21, 5):
+        rect(img, 39, top + k, 49, top + k, OLIVE_LIGHT if k % 2 else OLIVE)
+    roundel(img, 44, top - 17)
+    roundel(img, 44, top + 17)
     # Engine cowling and the propeller hub.
-    rect(img, 58, 11, 64, 23, OLIVE)
-    rect(img, 58, 11, 64, 12, OLIVE_LIGHT)
-    rect(img, 60, 14, 63, 15, METAL_LIGHT)
-    rect(img, 65, 15, 66, 19, METAL)
-    # Wings side-on: the upper plane over the cockpit, the lower under the body.
-    rect(img, 36, 4, 62, 6, OLIVE)
-    rect(img, 36, 4, 62, 4, OLIVE_LIGHT)
-    rect(img, 38, 23, 60, 25, OLIVE)
-    rect(img, 38, 25, 60, 25, CANVAS_SHADE)
-    # Interplane and cabane struts, and the bracing wires.
-    for x in (40, 58):
-        line(img, (x, 7), (x, 22), WOOD)
-    line(img, (52, 7), (55, 11), WOOD)
-    line(img, (41, 8), (57, 22), METAL_LIGHT)
-    # Undercarriage: V legs, axle and wheel.
-    line(img, (50, 24), (53, 30), WOOD)
-    line(img, (57, 24), (54, 30), WOOD)
-    rect(img, 51, 29, 56, 32, TYRE)
-    rect(img, 53, 30, 54, 31, METAL_LIGHT)
-    rect(img, 6, 20, 7, 22, WOOD)
-    # The propeller: blades up-and-down, then a blur of the turning disc.
+    rect(img, 57, YC - 3, 63, YC + 5, OLIVE)
+    rect(img, 57, YC - 3, 63, YC - 3, OLIVE_LIGHT)
+    rect(img, 64, YC - 1, 65, YC + 3, METAL)
+    # The propeller, turning across the line of flight: blades, then a blur.
     if prop == 0:
-        rect(img, 67, 6, 68, 16, WOOD)
-        rect(img, 67, 18, 68, 28, WOOD)
-        rect(img, 67, 6, 67, 15, WOOD_LIGHT)
+        rect(img, 66, YC - 9, 67, YC, WOOD)
+        rect(img, 66, YC + 3, 67, YC + 11, WOOD)
+        rect(img, 66, YC - 9, 66, YC - 1, WOOD_LIGHT)
     else:
-        for y in range(8, 27, 2):
-            img.putpixel((68, y), WOOD_LIGHT + (255,))
-        rect(img, 67, 16, 68, 18, WOOD)
+        for y in range(YC - 8, YC + 12, 2):
+            img.putpixel((67, y), WOOD_LIGHT + (255,))
+        rect(img, 66, YC, 67, YC + 2, WOOD)
     return outline(img)
 
 
 def shadow():
-    """The cross of wings and body as it falls on the mud, soft-edged."""
+    """The plane's silhouette as it falls on the mud, soft-edged."""
     img = Image.new("RGBA", (W, H), (0, 0, 0, 0))
     solid = Image.new("L", (W, H), 0)
     def fill(x0, y0, x1, y1):
         for y in range(y0, y1 + 1):
             for x in range(x0, x1 + 1):
                 solid.putpixel((x, y), 255)
-    fill(10, 15, 64, 18)   # body
-    fill(40, 2, 52, 31)    # wings (span across)
-    fill(4, 11, 12, 22)    # tailplane
+    fill(6, YC - 3, 64, YC + 3)       # body
+    fill(39, YC - 24, 51, YC + 24)    # wings (span across, foreshortened)
+    fill(5, YC - 9, 13, YC + 9)       # tailplane
     for y in range(H):
         for x in range(W):
             # A one-pixel feather: edge pixels half strength.
