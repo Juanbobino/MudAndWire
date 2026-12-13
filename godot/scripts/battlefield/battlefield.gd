@@ -87,6 +87,7 @@ func _ready() -> void:
 	add_child(_soldier_layer)
 	effects = CombatEffects.new()
 	effects.ground = _ground
+	effects.muzzle_of = _muzzle_of
 	add_child(effects)
 	ordnance = OrdnanceEffects.new()
 	ordnance.ground = _ground
@@ -654,6 +655,19 @@ func _show_hover(at: Vector2) -> void:
 	var size := tip.get_combined_minimum_size()
 	var view := get_viewport().get_visible_rect().size
 	tip.position = Vector2(minf(at.x + 16, view.x - size.x - 8), minf(at.y + 18, view.y - size.y - 8))
+
+
+## Where a round leaves from in the angled view: the tip of the firing man's
+## rifle as his sprite draws it, or the end of a machine gun's barrel (the
+## gun sprite's muzzle anchor). Null in the top-down view.
+func _muzzle_of(b: Dictionary) -> Variant:
+	if rig.view == "top":
+		return null
+	if b.get("machineGun", false):
+		var o := Vector2(b.originX, b.originY)
+		return TrenchTerrain.world(o.x, o.y, _ground(o))
+	var view = soldiers.get(b.get("shooter", -1))
+	return view.muzzle_world() if view != null else null
 
 
 ## Screen position of a soldier's body (half his height above the feet).

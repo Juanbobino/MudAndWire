@@ -18,7 +18,7 @@ const WIRE_SECTIONS := 20
 const GUN_POSITIONS: Array[float] = [264.0, 370.0, 159.0]
 ## The scaling ladders on each trench's fire step, clear of the guns: an
 ## assault party climbs out two at a time at the nearest one.
-const LADDER_ROWS: Array[float] = [128.0, 217.0, 410.0]
+const LADDER_ROWS: Array[float] = [128.0, 217.0, 315.0, 410.0]
 const GUN_CAPACITY := 120
 const GUN_REBUILD_DAYS := 3
 const ENEMY_GUN_COUNTS := {"reserve": 1, "line": 1, "front": 2, "verdun": 3}
@@ -591,39 +591,44 @@ const LADDER_GAP := 1.6
 const LADDER_CLIMB := 1.4
 
 
-## The ladder plan for a party going over the top from trench t: each man
-## takes the nearest ladder; at each ladder the men pair off and queue along
-## the fire step, nearest first, and the pairs climb out one after another.
+## The ladder plan for a party going over the top from trench t: the men are
+## shared out evenly over the ladders, each to the nearest ladder that still
+## has room, and at each ladder they queue in single file along the fire
+## step, nearest first, climbing out one at a time.
 func ladder_plan(t: int, ids: Array, starts: Dictionary) -> Dictionary:
-	var queues := {}
+	var start_y := func(id) -> float: return float(starts.get(id, {"y": 258.0}).y)
+	var room := ceili(float(ids.size()) / LADDER_ROWS.size())
+	var choices := []
 	for id in ids:
-		var start: Dictionary = starts.get(id, {"y": 258.0})
-		var best: float = LADDER_ROWS[0]
 		for y in LADDER_ROWS:
-			if absf(y - start.y) < absf(best - start.y):
-				best = y
-		if not queues.has(best):
-			queues[best] = []
-		queues[best].append(id)
+			choices.append([absf(y - start_y.call(id)), id, y])
+	choices.sort_custom(func(a, b): return a[0] < b[0])
+	var queues := {}
+	var placed := {}
+	for c in choices:
+		if placed.has(c[1]) or queues.get(c[2], []).size() >= room:
+			continue
+		if not queues.has(c[2]):
+			queues[c[2]] = []
+		queues[c[2]].append(c[1])
+		placed[c[1]] = true
 	var plan := {}
 	for ladder in queues:
 		var queue: Array = queues[ladder]
-		queue.sort_custom(func(a, b): return absf(starts.get(a, {"y": 258.0}).y - ladder) < absf(starts.get(b, {"y": 258.0}).y - ladder))
+		queue.sort_custom(func(a, b): return absf(start_y.call(a) - ladder) < absf(start_y.call(b) - ladder))
 		for k in queue.size():
-			var row := k / 2
-			var col := -1.0 if k % 2 == 0 else 1.0
 			# The queue runs back along the step on the side the men came from.
-			var behind := 1.0 if starts.get(queue[k], {"y": ladder}).y >= ladder else -1.0
-			plan[queue[k]] = {"ladder": ladder, "col": col, "row": row, "behind": behind,
-				"delay": row * LADDER_GAP}
+			var behind := 1.0 if start_y.call(queue[k]) >= ladder else -1.0
+			plan[queue[k]] = {"ladder": ladder, "col": 0.0, "row": k, "behind": behind,
+				"delay": k * LADDER_GAP}
 	return plan
 
 
-## Where a man waits his turn on the fire step: pairs side by side at the
-## foot of the ladder, each later pair a pace further back along the trench.
+## Where a man waits his turn on the fire step: in single file back from the
+## foot of the ladder, each a pace further along the trench.
 func ladder_queue_point(t: int, entry: Dictionary, rows_gone := 0) -> Vector2:
 	var row := maxi(0, int(entry.row) - rows_gone)
-	var y: float = entry.ladder + entry.col * 4.5 + row * 13.0 * entry.behind
+	var y: float = entry.ladder + entry.col * 4.5 + row * 10.0 * entry.behind
 	var x := Game.trench_x_at(t, y) + TrenchTerrain.facing(t) * TrenchTerrain.STEP_OFFSET
 	return Vector2(x, y)
 

@@ -11,6 +11,9 @@ const PUFFS := [[6.0, -15.0, 2.2, 0.0], [9.0, -20.0, 2.8, 0.8], [12.0, -26.0, 3.
 const PUFF_CYCLE := 2.8
 
 static var _frames: Dictionary = {}
+## The muzzle of each frame (its rightmost inked pixel, which is the rifle's
+## tip in every firing pose), in texture pixels.
+static var _muzzles: Dictionary = {}
 static var _sheet_images: Dictionary = {}
 
 ## The original's walker (soldier-rendering.js, walkerGeometry): the legs are
@@ -566,6 +569,38 @@ func refresh(s: Dictionary, pose: Dictionary, delta: float, light: Color) -> voi
 	_update_status(s)
 	var idle = Game.life.visible_idle(s) if s.side == 0 and s.alive and s.role == "line" else null
 	_update_smoke(idle != null and idle.kind == "smoke" and not pose.walk, flip, delta, light)
+
+
+## Where the rifle's tip is drawn now, in world space: the bullets of this
+## man leave from here. Null while he has no picture.
+func muzzle_world() -> Variant:
+	var texture := sprite.texture
+	if texture == null or not visible:
+		return null
+	if not _muzzles.has(_frame_key):
+		var image := texture.get_image()
+		var tip := Vector2(-1, -1)
+		var rows := 0.0
+		var count := 0
+		for x in range(image.get_width() - 1, -1, -1):
+			for y in image.get_height():
+				if image.get_pixel(x, y).a > 0.5:
+					rows += y
+					count += 1
+			if count > 0:
+				tip = Vector2(x, rows / count)
+				break
+		_muzzles[_frame_key] = tip
+	var px: Vector2 = _muzzles[_frame_key]
+	if px.x < 0.0:
+		return null
+	var size := Vector2(texture.get_width(), texture.get_height())
+	var u := px.x + 0.5
+	if sprite.flip_h:
+		u = size.x - u
+	var local := Vector3((sprite.offset.x + u - size.x / 2.0) * sprite.pixel_size,
+		(sprite.offset.y + size.y / 2.0 - (px.y + 0.5)) * sprite.pixel_size, 0.0)
+	return sprite.global_transform * local
 
 
 ## Follows the distance walked (soldierGait): a stride advances with the

@@ -311,6 +311,10 @@ func _parse_capture_args() -> void:
 		for s in [men[1], men[2]]:
 			s.idle.start -= 3.0
 		Game.life.set_idle(men[4], "look", 60.0)
+	if "--plane" in OS.get_cmdline_user_args():
+		# The spotter plane halfway across the sky.
+		var sky := battlefield.atmosphere
+		sky.planes.append({"at": sky.clock - 10.0, "duration": 22.0, "direction": 1, "height": 0.3})
 	if "--wounded" in OS.get_cmdline_user_args():
 		# Wounded men lying out in no man's land and one sitting in the front trench.
 		var men: Array = Game.in_t(Game.G.F, 0)
@@ -377,6 +381,17 @@ func _parse_capture_args() -> void:
 		while Game.G.bullets.is_empty() and waited < 20.0:
 			await get_tree().process_frame
 			waited += get_process_delta_time()
+	if "--at-shot" in OS.get_cmdline_user_args():
+		# Waits for one of our riflemen (or guns, with --at-shot-mg) to fire,
+		# then holds the battle a moment later so the round is just out of the muzzle.
+		var mg := "--at-shot-mg" in OS.get_cmdline_user_args()
+		var waited := 0.0
+		while waited < 40.0 and not Game.G.bullets.any(func(b): return b.side == 0 and bool(b.machineGun) == mg \
+				and Vector2(b.x - b.originX, b.y - b.originY).length() < 40.0):
+			await get_tree().process_frame
+			waited += get_process_delta_time()
+		await get_tree().process_frame
+		Game.G.running = false
 	if "--when-shelling" in OS.get_cmdline_user_args():
 		var waited := 0.0
 		while Game.G.shells.is_empty() and waited < 20.0:

@@ -8,11 +8,16 @@ const S := TrenchTerrain.S
 const TRACER_RIFLE := 30.0
 const TRACER_MG := 44.0
 const FLASH_TIME := 0.09
+## Rounds are aimed at a man's chest: this far over the ground at the target, in world units.
+const TARGET_CHEST := 1.15
 const BURST_TIME := 1.85
 
 ## Returns the ground height at a map point (Vector2) in world units.
 var ground: Callable
 var top_view := true
+## The world point a bullet leaves from (a rifle's tip, a gun's barrel end),
+## or null to start it low over its map origin as before.
+var muzzle_of: Callable
 
 var _tracer_mesh: BoxMesh
 var _quad: QuadMesh
@@ -141,15 +146,29 @@ func _draw_bullets() -> void:
 	for b in Game.G.bullets:
 		if not b.get("flashed", false):
 			b.flashed = true
-			_flashes.append({"x": b.originX, "y": b.originY, "age": 0.0, "mg": b.machineGun})
+			var m = muzzle_of.call(b) if muzzle_of.is_valid() else null
+			# Kept as plain numbers so the round stays saveable.
+			b.mz = [m.x, m.y, m.z] if m is Vector3 else null
+			_flashes.append({"x": b.originX, "y": b.originY, "age": 0.0, "mg": b.machineGun, "at": m})
 		var length := TRACER_MG if b.machineGun else TRACER_RIFLE
 		var head := Vector2(b.x, b.y)
+		var origin := Vector2(b.originX, b.originY)
 		# A fresh round's streak never reaches back past the muzzle.
-		var travelled := head.distance_to(Vector2(b.originX, b.originY))
-		var tail := head - Vector2(b.ux, b.uy) * minf(length, maxf(travelled, 2.0))
-		var lift := 0.55
-		var a := TrenchTerrain.world(tail.x, tail.y, _height(tail.x, tail.y, lift))
-		var c := TrenchTerrain.world(head.x, head.y, _height(head.x, head.y, lift))
+		var travelled := head.distance_to(origin)
+		var a: Vector3
+		var c: Vector3
+		if b.get("mz") is Array and not top_view:
+			# From the muzzle as drawn toward the target's chest, along the line of fire.
+			var muzzle := Vector3(b.mz[0], b.mz[1], b.mz[2])
+			var aim := TrenchTerrain.world(b.tx, b.ty, _height(b.tx, b.ty, TARGET_CHEST))
+			var total := maxf(origin.distance_to(Vector2(b.tx, b.ty)), 1.0)
+			c = muzzle.lerp(aim, travelled / total)
+			a = muzzle.lerp(aim, maxf(0.0, travelled - length) / total)
+		else:
+			var tail := head - Vector2(b.ux, b.uy) * minf(length, maxf(travelled, 2.0))
+			var lift := 0.55
+			a = TrenchTerrain.world(tail.x, tail.y, _height(tail.x, tail.y, lift))
+			c = TrenchTerrain.world(head.x, head.y, _height(head.x, head.y, lift))
 		var node := _take("tracer", n, _tracer_mesh, _tracer_material)
 		var axis := c - a
 		if axis.length() < 0.0001:
@@ -171,7 +190,7 @@ func _draw_flashes(step: float) -> void:
 			continue
 		var node := _take("flash", n, _quad, _flash_material)
 		var size: float = (0.9 if f.mg else 0.6) * (1.0 - f.age / FLASH_TIME * 0.5)
-		node.position = TrenchTerrain.world(f.x, f.y, _height(f.x, f.y, 0.6))
+		node.position = f.at if f.get("at") is Vector3 and not top_view else TrenchTerrain.world(f.x, f.y, _height(f.x, f.y, 0.6))
 		node.scale = Vector3.ONE * size
 		n += 1
 	_flashes = _flashes.filter(func(f): return f.age <= FLASH_TIME)

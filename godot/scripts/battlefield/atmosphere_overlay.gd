@@ -8,6 +8,11 @@ extends Control
 ## Sizes are in map units, scaled by the camera's zoom.
 
 var rig: CameraRig
+## The spotter plane's pixel sheet: two propeller frames and the shadow.
+const PLANE_SHEET := "res://assets/sprites/plane.png"
+const PLANE_SIZE := Vector2(76, 34)
+## Map units to one plane pixel: the spotter reads a few soldiers long.
+const PLANE_PIXEL := 1.1
 
 var clock := 0.0
 var rain_amount := 0.0
@@ -34,6 +39,7 @@ var _streaks: Control
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
 	_haze = ColorRect.new()
 	_haze.set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	_haze.mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -185,23 +191,17 @@ func _draw() -> void:
 		var sx := -35.0 * k if d > 0 else size.x + 35.0 * k
 		var tx := size.x + 35.0 * k if d > 0 else -35.0 * k
 		var pos := Vector2(sx + (tx - sx) * p, size.y * plane.height)
-		var turn := Transform2D(PI / 2.0, Vector2.ZERO)
-		draw_set_transform_matrix(Transform2D(0.0, Vector2(d * 1.4 * k, 1.4 * k), 0.0, pos + Vector2(27, 45) * k) * turn)
-		var shadow := Color(Color("#171914"), 0.18)
-		for r in [Rect2(-12, -7, 24, 3), Rect2(-10, 4, 20, 3), Rect2(-2, -13, 4, 25)]:
-			draw_rect(r, shadow)
-		draw_set_transform_matrix(Transform2D(0.0, Vector2(d * 1.4 * k, 1.4 * k), 0.0, pos) * turn)
-		var line := Color("#29271f")
-		for r in [Rect2(-11, -6, 22, 3), Rect2(-10, 3, 20, 3)]:
-			draw_rect(r, Color("#746b4d"))
-			draw_rect(r, line, false, 0.8)
-		var body := _points([-2, -12, 2, -12, 2, 10, 0, 13, -2, 10])
-		draw_colored_polygon(body, Color("#938875"))
-		draw_polyline(body + PackedVector2Array([body[0]]), line, 0.8)
-		draw_rect(Rect2(-5, 9, 10, 2), Color("#746b4d"))
-		for seg in [[-8, -5, -8, 5], [8, -5, 8, 5], [-3, -12, 3, -12]]:
-			draw_line(Vector2(seg[0], seg[1]), Vector2(seg[2], seg[3]), line, 0.7)
-		draw_rect(Rect2(-0.8, -3, 1.6, 3), line)
+		pos.y += sin(clock * 1.3 + plane.height * 20.0) * 2.0 * k
+		# The pixel biplane side-on (tools/make_plane_sprite.py), its propeller
+		# turning, and its shadow on the mud below and behind it.
+		var scale := PLANE_PIXEL * k
+		var light_tint := Color(1, 1, 1).darkened(night * 0.45 + rain_shade * 0.5)
+		var flip := Vector2(d * scale, scale)
+		var frame := int(clock * 18.0) % 2
+		draw_set_transform_matrix(Transform2D(0.0, flip, 0.0, pos + Vector2(30.0, 62.0) * k))
+		draw_texture_rect_region(_plane_sheet(), Rect2(-PLANE_SIZE / 2.0, PLANE_SIZE), Rect2(Vector2(PLANE_SIZE.x * 2.0, 0.0), PLANE_SIZE), Color(1, 1, 1, 0.8))
+		draw_set_transform_matrix(Transform2D(0.0, flip, 0.0, pos))
+		draw_texture_rect_region(_plane_sheet(), Rect2(-PLANE_SIZE / 2.0, PLANE_SIZE), Rect2(Vector2(PLANE_SIZE.x * frame, 0.0), PLANE_SIZE), light_tint)
 		draw_set_transform_matrix(Transform2D.IDENTITY)
 
 
@@ -238,6 +238,15 @@ func _draw_rain() -> void:
 		var radius := 0.8 + phase * 5.0
 		var pts := PackedVector2Array([Vector2(x - radius, y) * k, Vector2(x, y - 0.6) * k, Vector2(x + radius, y) * k])
 		_streaks.draw_polyline(pts, Color(colour, 0.45 * rain_amount), maxf(1.0, 0.9 * k))
+
+
+static var _plane_texture: Texture2D
+
+
+static func _plane_sheet() -> Texture2D:
+	if _plane_texture == null:
+		_plane_texture = load(PLANE_SHEET)
+	return _plane_texture
 
 
 func _points(values: Array) -> PackedVector2Array:
