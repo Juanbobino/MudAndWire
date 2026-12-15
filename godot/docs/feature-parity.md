@@ -12,12 +12,12 @@ Compared on 13 December 2026, from `mud-and-wire.html`, whose code is the 58 fil
 
 | | Count |
 |---|---|
-| ✅ Present | 155 |
-| 🟡 Partial / different | 11 |
-| ❌ Missing | 2 |
-| ⛔ Removed on purpose | 3 |
+| ✅ Present | 161 |
+| 🟡 Partial / different | 8 |
+| ❌ Missing | 0 |
+| ⛔ Removed on purpose | 2 |
 
-**Update, 13 December 2026.** Everything you asked for is now back, except the three you left out: the status labels over trenches (#33), the mask service at the hospital (#72, and #143, which depends on it), and the assault crossing assessment notes (#54). Old browser saves (#167) are marked as removed, as you said they are not needed.
+**Update, 15 December 2026.** All remaining parity items requested are now ported: the 2D top-down / 2.5D angled camera view toggle (#16), status labels and OP markers over trenches (#33), assault crossing forecast notes (#54), hospital gas-mask servicing (#72 and #143), and calendar previous/next month paging (#106). Old browser saves (#167) remain excluded.
 
 What is still missing or partial:
 
@@ -45,7 +45,7 @@ What is still missing or partial:
 | 13 | Save and load (one slot) with a load confirmation | ✅ | | |
 | 14 | Pause card showing mode, difficulty and day | ✅ | | |
 | 15 | Game speed ×1 / ×2 / ×4 / ×8; attacks drop it back to ×1 | ✅ | | |
-| 16 | Top-down view and angled (2.5D) view | ⛔ | 2.5D only, as you asked | |
+| 16 | Top-down view and angled (2.5D) view | ✅ | Toggle on start screen and pause menu (`2D · Top-down` / `2.5D · Angled`), saved in settings | |
 
 ## 2. Battlefield display
 
@@ -67,7 +67,7 @@ What is still missing or partial:
 | 30 | Trench lamps at night, night tint, Very-light glow | ✅ | | |
 | 31 | Rain streaks, rain lighting, fog and mist | ✅ | | |
 | 32 | Flags on every trench showing who owns it; clicking a flag selects its garrison | ✅ | | |
-| 33 | **Status labels over each trench**: CONTESTED, PINNED, DIGGING IN n%, CUT OFF, WORKS, an observation-post marker, and raid findings (WIRE n%, MG WRECK OBSERVED, MG SILENCED n s, MG STATUS UNCONFIRMED) | ❌ | `trenchHud()`; Godot only labels works underway near the rear | |
+| 33 | **Status labels over each trench**: CONTESTED, PINNED, DIGGING IN n%, CUT OFF, WORKS, an observation-post marker, and raid findings (WIRE n%, MG WRECK OBSERVED, MG SILENCED n s, MG STATUS UNCONFIRMED) | ✅ | Added (`Battlefield.trench_hud_data()` / `_update_trench_hud()`) | |
 | 34 | "YOUR SECTOR / ENEMY SECTOR" labels during training | ✅ | Added
 | 35 | Rats shown on the battlefield during an infestation | ✅ | Added: four rats run along the rear trenches | |
 | 36 | Supply and replacement parties walking up the rear route | ✅ | | |
@@ -98,7 +98,7 @@ What is still missing or partial:
 |---|---|---|---|---|
 | 52 | Select soldiers by click, Shift-click and box; select a garrison from its flag | ✅ | | |
 | 53 | Move to an adjacent trench, with destinations lit on the map; "trench full" and "route cut" warnings | ✅ | | |
-| 54 | Assault: order it, form at the parapet, see the crossing assessment | 🟡 | The order works. The assessment notes are missing: "long, exposed crossing", "mud slows the crossing", "smoke screens the crossing", "visible wire remains at n%", "% have rifle rounds", "recent enemy report available / strength unconfirmed" | |
+| 54 | Assault: order it, form at the parapet, see the crossing assessment | ✅ | Added (`Combat.forecast()`): Prospects rating + wire, mud, smoke, ammo, crossing risk and intel notes | |
 | 55 | Recall an assault early in the crossing | ✅ | | |
 | 56 | Rotate (relief exchange with an adjacent line), with a plan to review first | ✅ | | |
 | 57 | **Machine-gun panel**: click your own gun to see crew, rounds, readiness and condition | ✅ | Added: click a friendly gun or gunner | |
@@ -116,7 +116,7 @@ What is still missing or partial:
 | 69 | Officers' tent: Support / Reports / Recon / More; acknowledge a battalion order | ✅ | | |
 | 70 | Cannons: Shell / Gas / Smoke, aiming, gas warning, shell reload and shell wagon | ✅ | | |
 | 71 | Hospital: Recovery list / Gas masks / Journal | ✅ | | |
-| 72 | **Order mask service** at the hospital (2 work munitions, 10-minute cooldown, masks restored after 90 s) | ❌ | The Godot "Gas masks" tab only shows a percentage | |
+| 72 | **Order mask service** at the hospital (2 work munitions, 10-minute cooldown, masks restored after 90 s) | ✅ | Added (`Command.order_mask_service()` + `serviceMasks` pending action) | |
 | 73 | Rat controls: rat hunt (2 munitions · 120 s) / accept the losses | ✅ | | |
 | 74 | Ammunition stock panel (crates) | ✅ | | |
 | 75 | Dugout panel showing who is resting | ✅ | | |
@@ -165,7 +165,7 @@ What is still missing or partial:
 | 103 | Front-line wiring only after dark; costs, men and time shown | ✅ | | |
 | 104 | Deployment: postures including custom, automatic redistribution, advice | ✅ | | |
 | 105 | Calendar: month grid, deliveries, weather, battalion orders, today | ✅ | | |
-| 106 | **Calendar: previous / next month** | 🟡 | Godot shows a fixed five weeks from day 1, with no paging | |
+| 106 | **Calendar: previous / next month** | ✅ | Added (`←` / `→` month paging in Company Command Calendar) | |
 | 107 | Battalion support: trust, request rations and replacements, standard stores wagon | ✅ | | |
 | 108 | Support negotiation: counteroffers, the quartermaster's reply, accept the allocation, cooldowns, trust costs of repeated demands | ✅ | Rules are ported; the page is plainer than the HTML's "support sheet" | |
 | 109 | Reconnaissance: one scout, leaves after dark, two rations, returns at 06:00 with uncertain reports, may not return | ✅ | | |
@@ -217,7 +217,7 @@ What is still missing or partial:
 | 140 | Conversations with soldiers and officers, with choices and effects | ✅ | | |
 | 141 | Daily assault orders on offensive days | ✅ | | |
 | 142 | Operation periods, campaign goals, handover review | ✅ | | |
-| 143 | Gas-mask inspection event, mask repairs | 🟡 | The event exists; the repair needs the missing mask service (#72) | |
+| 143 | Gas-mask inspection event, mask repairs | ✅ | Works end-to-end with Hospital mask service (#72) | |
 | 144 | "Response needed this watch" for conversations that expire | ✅ | | |
 | 145 | Dispatches pause the battlefield clock | ✅ | | |
 

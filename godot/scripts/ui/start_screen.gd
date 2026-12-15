@@ -7,7 +7,7 @@ signal load_requested
 signal training_requested
 signal settings_requested
 
-## The game is played in the original's 2.5D view only.
+## Battlefield view: "top" (2D top-down) or "angled" (2.5D).
 var view := "angled"
 var mode := "classic"
 var difficulty := "line"
@@ -50,6 +50,9 @@ func _ready() -> void:
 	title.add_theme_constant_override("outline_size", 0)
 	box.add_child(_spaced(title, 3))
 	box.add_child(UiTheme.text_label("Keep the company supplied, rested and ready. Select a soldier for orders, a field gun for shells or gas, and Officers for reports and support.", 14, UiTheme.SOFT))
+	UserSettings.ensure_loaded()
+	view = UserSettings.battlefield_view
+	box.add_child(_choice("Battlefield view", "view", [["top", "2D · Top-down", ""], ["angled", "2.5D · Angled", ""]]))
 	var modes := []
 	for key in Config.MODE_ORDER:
 		modes.append([key, Config.GAME_MODES[key].label, Config.GAME_MODES[key].detail])
@@ -95,6 +98,9 @@ static func _spaced(label: Label, spacing: int) -> Label:
 ## Shows the start screen again, offering the saved game if there is one.
 func refresh() -> void:
 	visible = true
+	UserSettings.ensure_loaded()
+	view = UserSettings.battlefield_view
+	_sync()
 	var save = Game.campaign.read_save()
 	_load.visible = save != null
 	_saved.visible = save != null
@@ -133,6 +139,8 @@ func _choice(title: String, field: String, options: Array) -> Control:
 		card.set_meta("value", option[0])
 		card.pressed.connect(func():
 			set(field, option[0])
+			if field == "view":
+				UserSettings.set_view(option[0])
 			_sync())
 		grid.add_child(card)
 		_groups[field].append(card)

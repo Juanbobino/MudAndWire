@@ -152,7 +152,7 @@ func highlight(kind: String) -> void:
 	_lit = kind if kind.begins_with("mg:") else ""
 
 
-func refresh(light: Color) -> void:
+func refresh(light: Color, top_view := false) -> void:
 	if Game.G.is_empty():
 		return
 	var seen := {}
@@ -168,8 +168,20 @@ func refresh(light: Color) -> void:
 			if s == null:
 				s = _sprite()
 				_sprites[key] = s
-			var d: float = Game.combat.gun_position(t, gun.index).direction
-			s.position = feet_world(t, gun.index) + _nudge()
+			var gp: Dictionary = Game.combat.gun_position(t, gun.index)
+			var d: float = gp.direction
+			if top_view:
+				s.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+				s.scale = Vector3.ONE
+				s.no_depth_test = true
+				s.render_priority = 1
+				s.position = TrenchTerrain.world(gp.x + d * FEET.x, gp.y + FEET.y, 0.62)
+			else:
+				s.billboard = BaseMaterial3D.BILLBOARD_DISABLED
+				s.scale = Vector3(1.0, 1.0 / cos(deg_to_rad(52.0)), 1.0)
+				s.no_depth_test = false
+				s.render_priority = 0
+				s.position = feet_world(t, gun.index) + _nudge()
 			# Offset of the sprite's centre from the tripod's feet, in sprite pixels (y up).
 			var centre := Vector2(LEFT + WIDTH / 2.0, TOP + HEIGHT / 2.0) - FEET
 			s.offset = Vector2(centre.x * d, -centre.y) / per_pixel

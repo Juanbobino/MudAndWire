@@ -204,6 +204,8 @@ func open(page: String) -> void:
 		page = "works"
 	if page != tab:
 		_scroll.scroll_vertical = 0
+		if page == "stores" and not Game.G.is_empty():
+			Game.G.ui["calendarShift"] = 0
 	tab = page
 	visible = true
 	_key = ""
@@ -382,9 +384,27 @@ func _weekly_orders() -> void:
 		reward.add_child(what)
 
 
-## The month grid (campaign calendar): five weeks from the Monday before day 1.
+## The month grid (campaign calendar): full month with previous/next month paging.
 func _month() -> void:
 	var G := Game.G
+	var shift: int = int(G.ui.get("calendarShift", 0))
+	var today_ymd := Command.ymd_from_day(G.dayCount)
+	var total_m: int = int(today_ymd.year) * 12 + int(today_ymd.month) + shift
+	var view_year: int = floori(total_m / 12.0)
+	var view_month: int = posmod(total_m, 12)
+	var nav := HBoxContainer.new()
+	nav.add_theme_constant_override("separation", 10)
+	_body.add_child(nav)
+	var prev_btn := _button("←", func(): G.ui["calendarShift"] = shift - 1, "", "Previous month", nav)
+	prev_btn.custom_minimum_size = Vector2(42, 0)
+	prev_btn.alignment = HORIZONTAL_ALIGNMENT_CENTER
+	var month_label := UiTheme.text_label("%s %d" % [Command.FULL_MONTHS[view_month], view_year], 16, Color("#e0c77d"), UiTheme.bold())
+	month_label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	month_label.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	nav.add_child(month_label)
+	var next_btn := _button("→", func(): G.ui["calendarShift"] = shift + 1, "", "Next month", nav)
+	next_btn.custom_minimum_size = Vector2(42, 0)
+	next_btn.alignment = HORIZONTAL_ALIGNMENT_CENTER
 	var grid := GridContainer.new()
 	grid.columns = 7
 	grid.add_theme_constant_override("h_separation", 4)
@@ -398,9 +418,11 @@ func _month() -> void:
 	var forecasts := {}
 	for f in Game.raids.forecasts():
 		forecasts[f.day] = f
-	var first: int = 1 - (Command.weekday(1) + 6) % 7
-	var start: int = maxi(first, G.dayCount - (Command.weekday(G.dayCount) + 6) % 7 - 7)
-	for day in range(start, start + 35):
+	var first_day := Command.day_from_ymd(view_year, view_month, 1)
+	var start: int = first_day - (Command.weekday(first_day) + 6) % 7
+	for day in range(start, start + 42):
+		var ymd := Command.ymd_from_day(day)
+		var in_month: bool = ymd.month == view_month and ymd.year == view_year
 		var today: bool = day == G.dayCount
 		var p := PanelContainer.new()
 		p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
@@ -409,7 +431,7 @@ func _month() -> void:
 		if today:
 			b.set_border_width_all(2)
 		p.add_theme_stylebox_override("panel", b)
-		if day < 1 or day > Campaign.TOUR_DAYS + 1:
+		if not in_month:
 			p.modulate = Color(1, 1, 1, 0.45)
 		grid.add_child(p)
 		var cell := VBoxContainer.new()
@@ -417,7 +439,7 @@ func _month() -> void:
 		p.add_child(cell)
 		var top := HBoxContainer.new()
 		cell.add_child(top)
-		var date := UiTheme.text_label(Command.date_text(day).split(" ")[1], 14, TITLE, UiTheme.bold())
+		var date := UiTheme.text_label(str(ymd.day), 14, TITLE, UiTheme.bold())
 		date.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		top.add_child(date)
 		if today:
@@ -468,7 +490,9 @@ func _event_chip(e: Dictionary) -> PanelContainer:
 # ---------- stores ----------
 
 func _key_stores() -> String:
-	return ""
+	var G := Game.G
+	return str([int(G.ui.get("calendarShift", 0)), G.dayCount, G.calendarEvents.size(),
+		G.week.objectives.map(func(o): return [o.status, Game.campaign.objective_progress(o)]) if G.week != null else []])
 
 
 func _build_stores() -> void:

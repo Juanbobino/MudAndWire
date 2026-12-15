@@ -327,6 +327,9 @@ func _dispatch_pending(p: Dictionary) -> void:
 			msg(p.data.message)
 		"headquarters":
 			campaign.receive_order(p.data.type)
+		"serviceMasks":
+			G.sides[0].gasMasks = minf(100.0, G.sides[0].gasMasks + 35.0)
+			msg("The serviced gas masks return to the hospital stores, ready for issue.")
 
 
 ## Ports finish(): the game ends.

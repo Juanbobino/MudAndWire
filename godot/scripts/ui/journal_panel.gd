@@ -596,7 +596,7 @@ func _overview() -> void:
 		warnings.append({"level": "warning", "text": "Food is available again, but hunger effects persist. Food-related recovery is %d%% of normal%s." % [
 			roundi(Game.command.food_recovery() * 100), "; fatigue is still rising" if G.hunger >= 240 else ""]})
 	if side.gasMasks < 100:
-		warnings.append({"level": "urgent" if side.gasMasks <= 0 else "warning", "text": "Gas-mask serviceability is %d%%. Replacement filters arrive with supply requests." % roundi(side.gasMasks)})
+		warnings.append({"level": "urgent" if side.gasMasks <= 0 else "warning", "text": "Gas-mask serviceability is %d%%. Hospital service costs two work munitions and takes 90s." % roundi(side.gasMasks)})
 	if not side.shells:
 		warnings.append({"level": "warning", "text": "No artillery shells. An automatic shell wagon is due in %ds." % ceili(Game.artillery.SHELL_INTERVAL - G.shellSupply)})
 	warnings.sort_custom(func(a, b):

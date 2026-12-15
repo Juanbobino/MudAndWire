@@ -35,6 +35,7 @@ const COLOUR_MODES := {
 const COLOUR_ORDER: Array[String] = ["off", "deuteranopia", "protanopia", "tritanopia"]
 
 static var colour_mode := "off"
+static var battlefield_view := "angled"
 ## Whether this player has had the first-day tour (FirstDayTour).
 static var toured := false
 static var bindings: Dictionary = {}
@@ -56,6 +57,8 @@ static func ensure_loaded() -> void:
 	toured = bool(cfg.get_value("tour", "firstDay", false))
 	var mode: String = cfg.get_value("display", "colourMode", "off")
 	colour_mode = mode if COLOUR_MODES.has(mode) else "off"
+	var view: String = cfg.get_value("display", "battlefieldView", "angled")
+	battlefield_view = view if view in ["top", "angled"] else "angled"
 	for action in CONTROLS:
 		var code = cfg.get_value("controls", action, CONTROLS[action].key)
 		if code is int and code > 0:
@@ -67,6 +70,7 @@ static func save() -> void:
 	for key in Sound.settings:
 		cfg.set_value("sound", key, Sound.settings[key])
 	cfg.set_value("display", "colourMode", colour_mode)
+	cfg.set_value("display", "battlefieldView", battlefield_view)
 	cfg.set_value("tour", "firstDay", toured)
 	for action in bindings:
 		cfg.set_value("controls", action, bindings[action])
@@ -100,10 +104,17 @@ static func set_binding(action: String, keycode: int) -> String:
 	return "%s swapped with %s." % [CONTROLS[action].label, CONTROLS[other].label] if other != "" and other != action else ""
 
 
+static func set_view(mode: String) -> void:
+	ensure_loaded()
+	battlefield_view = "top" if mode == "top" else "angled"
+	save()
+
+
 ## Sound, colours and keys back to their defaults (resetAll).
 static func reset_all() -> void:
 	Sound.settings.merge(Sound.DEFAULTS, true)
 	colour_mode = "off"
+	battlefield_view = "angled"
 	reset_keys()
 
 

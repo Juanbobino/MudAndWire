@@ -52,6 +52,7 @@ func _ready() -> void:
 	_test_trench_life()
 	_test_remarks()
 	_test_radio()
+	_test_parity_additions()
 	_test_glyphs()
 	_test_soak()
 	print("%d checks, %d failed" % [_checks, _failures])
@@ -1231,6 +1232,67 @@ func _test_radio() -> void:
 		during += Sound.radio_due(1.0)
 	check(during == "", "the set stays quiet during an assault")
 	G.attackPending = false
+
+
+func _test_parity_additions() -> void:
+	Game.new_game("classic", "line")
+	var G := Game.G
+	# 1. Hospital gas-mask servicing
+	G.sides[0].gasMasks = 60.0
+	var ammo_before: int = G.sides[0].ammo
+	check(Game.command.order_mask_service(), "hospital mask service can be ordered when masks are degraded")
+	check(G.sides[0].ammo == ammo_before - 2, "mask service spends two work munitions")
+	check(Game.command.mask_service_blocker() != "", "mask service enters cooldown after ordering")
+	G.ai.timer = 100000.0
+	G.nextShell = 100000.0
+	run_for(92.0)
+	near(G.sides[0].gasMasks, 95.0, "mask service restores 35% after 90 seconds")
+
+	# 2. Assault crossing forecast
+	var front: Array = Game.in_t(G.F, 0).filter(func(s): return s.role == "line")
+	var fc: Dictionary = Game.combat.forecast(front)
+	check(fc.rating in ["FAVOURABLE", "UNCERTAIN", "POOR"], "assault forecast returns a rating")
+	check("have rifle rounds" in fc.why and "visible wire remains at" in fc.why, "assault forecast includes ammo and wire notes")
+	G.smoke.append({"x": (Config.XS[G.F] + Config.XS[G.F + 1]) * 0.5, "y": 260.0, "r": 90.0, "age": 0.0, "max": 60.0})
+	G.mud = 60.0
+	var fc2: Dictionary = Game.combat.forecast(front)
+	check("smoke screens the crossing" in fc2.why and "mud slows the crossing" in fc2.why, "assault forecast reflects smoke and mud")
+
+	# 3. Calendar month paging date math
+	var d1 := Command.ymd_from_day(1)
+	var d0 := Command.ymd_from_day(0)
+	var d31 := Command.ymd_from_day(31)
+	check(d1.year == 1916 and d1.month == 5 and d1.day == 1, "day 1 is 1 June 1916")
+	check(d0.year == 1916 and d0.month == 4 and d0.day == 31, "day 0 is 31 May 1916")
+	check(d31.year == 1916 and d31.month == 6 and d31.day == 1, "day 31 is 1 July 1916")
+	check(Command.day_from_ymd(1916, 4, 29) == -2, "29 May 1916 maps to day -2")
+	check(Command.date_text(-2) == "Monday 29 May", "negative campaign days format cleanly for calendar paging")
+
+	# 4. Trench HUD status data
+	G.trenches[2].supp = 5.0
+	G.trenches[2].op = true
+	G.trenches[2].project = {"type": "repair"}
+	var hud_own := Battlefield.trench_hud_data(2)
+	check(hud_own.status == "PINNED" and hud_own.works and hud_own.op, "trench HUD reports PINNED, WORKS and OP on a friendly trench")
+	G.trenches[2].supp = 0.0
+	G.trenches[2].consol = 42.0
+	check(Battlefield.trench_hud_data(2).status == "DIGGING IN 42%", "trench HUD reports consolidation progress")
+	G.trenches[3].raidWireKnown = true
+	G.trenches[3].raidGunKnown = true
+	G.trenches[3].mgJam = G.seconds + 30.0
+	var hud_enemy := Battlefield.trench_hud_data(3)
+	check(hud_enemy.raids.any(func(s): return s.begins_with("WIRE ")) and hud_enemy.raids.any(func(s): return s.begins_with("MG SILENCED ")),
+		"trench HUD reports raid wire and silenced MG findings")
+
+	# 5. Battlefield view setting persistence
+	UserSettings.path = "user://test-view.tmp"
+	UserSettings.set_view("top")
+	UserSettings._loaded = false
+	UserSettings.ensure_loaded()
+	check(UserSettings.battlefield_view == "top", "2D top-down view persists in UserSettings")
+	UserSettings.set_view("angled")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(UserSettings.path))
+	UserSettings.path = "user://settings.cfg"
 
 
 ## A browser has no system fonts to borrow from: every character the interface

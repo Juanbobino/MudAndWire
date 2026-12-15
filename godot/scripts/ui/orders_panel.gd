@@ -179,8 +179,11 @@ func _refresh_selection(men: Array) -> void:
 	var move_ready: bool = G.running and one_line
 	var rotate_ready: bool = G.running and t >= 0 and t <= G.F and G.get("rotation") == null
 	var night := Game.is_night()
+	var fc_key := {}
+	if tab == "assault" and front and G.F < 5:
+		fc_key = Game.combat.forecast(men.filter(func(s): return Duties.on_duty(s) and Game.soldier_morale(s) > 20))
 	var key := str(["sel", tab, t, front, night, move_ready, rotate_ready, G.running, Game.artillery.flare_blocker(),
-		Game.combat.attack_blocker() if front else "", _more_key(men, t), Game.move_destinations(),
+		Game.combat.attack_blocker() if front else "", fc_key, _more_key(men, t), Game.move_destinations(),
 		men.map(func(s): return [Game.duties.rest_description(s) if Duties.rest_role(s) else "", s.get("sleepOrder")])])
 	if key == _key:
 		return
@@ -279,8 +282,9 @@ func _assault_section(men: Array, t: int) -> void:
 		_para(blocker)
 		return
 	var fit: Array = men.filter(func(s): return Duties.on_duty(s) and Game.soldier_morale(s) > 20)
-	_para("%d riflemen against the %s." % [fit.size(), Game.tn(G.F + 1)], true)
-	_para("Men use their carried rounds. The party assembles at the parapet before crossing.", false, true)
+	var fc: Dictionary = Game.combat.forecast(fit)
+	_para("Prospects %s · %d riflemen against the %s." % [fc.rating.to_lower(), fit.size(), Game.tn(G.F + 1)], true)
+	_para("%s. Men use their carried rounds. The party assembles at the parapet before crossing." % fc.why, false, true)
 	# How the party goes over: everyone at once, or a first wave with the
 	# rest held in the trench to follow.
 	var waves: int = G.get("attackWaves", 1)
@@ -414,7 +418,8 @@ func _refresh_object() -> void:
 			var carried: int = G.hospitalRuns.filter(func(r): return r.phase == "in").size()
 			_title.text = "Field hospital"
 			_detail.text = "%d wounded · %d assigned to hospital · %d incoming stretcher parties" % [wounded.size(), in_care, carried]
-			key = str(["hospital", tab, wounded.map(func(s): return [s.id, s.role]), roundi(side.gasMasks)])
+			key = str(["hospital", tab, wounded.map(func(s): return [s.id, s.role]), roundi(side.gasMasks),
+				ceili(float(side.cool.get("maskService", 0.0))), side.ammo >= 2, G.running])
 		_:
 			if object.begins_with("stock:"):
 				var t := int(object.get_slice(":", 1))
@@ -617,8 +622,18 @@ func _hospital() -> void:
 	_nav_button("Gas masks", func(): _toggle("masks"), false, tab == "masks")
 	_nav_button("Journal", func(): journal_requested.emit(""))
 	if tab == "masks":
-		_para("Gas masks are %d%% serviceable." % roundi(side.gasMasks))
-		_para("Replacement filters can arrive with an officers’ supply request.")
+		var rem: float = float(side.cool.get("maskService", 0.0))
+		var unavailable: bool = not G.running or rem > 0.0 or side.gasMasks >= 100.0 or side.ammo < 2
+		_para("Gas masks are %d%% serviceable. Servicing costs two work munitions and takes 90 simulation seconds." % roundi(side.gasMasks))
+		var status_note := "Next service request in %ds." % ceili(rem) if rem > 0.0 \
+			else ("Masks are fully serviced." if side.gasMasks >= 100.0 \
+			else ("Two work munitions are required." if side.ammo < 2 \
+			else "Replacement filters can also arrive with an officers’ supply request."))
+		_para(status_note)
+		var order := func():
+			if Game.command.order_mask_service():
+				close_panel()
+		_button("Order mask service", order, unavailable, _row())
 		return
 	_rats()
 	var wounded: Array = G.men.filter(func(s): return s.alive and s.side == 0 and s.wounded)

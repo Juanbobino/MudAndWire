@@ -22,7 +22,7 @@ godot/tools/export_web.sh --serve
 
 This writes `build/web/` and serves it on <http://localhost:8060>. Without `--serve` it only exports. The export preset is `Web` in `godot/export_presets.cfg`; the tests are left out of it.
 
-The **Godot web build** workflow (`.github/workflows/godot-web.yml`) runs the rule checks and builds the web version on every push to `main` that touches `godot/`. Each run attaches the build as the `mud-and-wire-web` artifact.
+The **Godot web build** workflow (`.github/workflows/godot-web.yml`) runs the rule checks, builds the web version on every push to `main` that touches `godot/`, attaches the build as the `mud-and-wire-web` artifact, and deploys it to GitHub Pages (set **Settings → Pages → Source** to **GitHub Actions**).
 
 ### Controls
 
@@ -51,7 +51,7 @@ The **Godot web build** workflow (`.github/workflows/godot-web.yml`) runs the ru
 
 Each battle opens with the **Orders of the Week**, the battalion's dispatch for the week; acknowledge it to take command.
 
-The keys are the original's. Every key above except `Esc` and `Shift` can be rebound in Settings. The game is played in the original's 2.5D view only. Settings are kept in `user://settings.cfg` and the one saved game in `user://mud-and-wire.save` (Godot's user data folder). **Play Tutorial** on the start screen is a guided practice battle; the battlefield clock is held while the journal is open.
+The keys are the original's. Every key above except `Esc` and `Shift` can be rebound in Settings. You can switch between the **2D · Top-down** and **2.5D · Angled** views on the start screen or in the pause menu. Settings are kept in `user://settings.cfg` and the one saved game in `user://mud-and-wire.save` (Godot's user data folder). **Play Tutorial** on the start screen is a guided practice battle; the battlefield clock is held while the journal is open.
 
 ## Tests
 

@@ -9,6 +9,8 @@ extends Control
 signal new_battle_requested
 ## The player chose a shell for the field gun ("he", "smoke" or "gas"), or "" to cancel.
 signal aim_requested(kind: String)
+## The player switched the battlefield view ("top" or "angled") from the pause menu.
+signal view_requested(mode: String)
 
 var status: Label
 var pause_button: Button
@@ -43,6 +45,7 @@ var _pause_detail: Label
 var _pause_message: Label
 var _pause_load: Button
 var _pause_confirm: HBoxContainer
+var _view_buttons: Dictionary = {}
 var _toast_time := 0.0
 var _view := "angled"
 var _aiming := ""
@@ -259,6 +262,16 @@ func _build_pause_menu() -> void:
 	var note := UiTheme.text_label("", 14, Color("#e9dfc7"))
 	note.name = "Note"
 	box.add_child(note)
+	box.add_child(UiTheme.text_label("Battlefield view", 12, UiTheme.LEGEND, UiTheme.bold()))
+	var view_row := HBoxContainer.new()
+	view_row.add_theme_constant_override("separation", 8)
+	box.add_child(view_row)
+	for spec in [["top", "2D · Top-down"], ["angled", "2.5D · Angled"]]:
+		var mode: String = spec[0]
+		var vb := UiTheme.make_button(spec[1], "order", func(): view_requested.emit(mode))
+		vb.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		view_row.add_child(vb)
+		_view_buttons[mode] = vb
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
 	box.add_child(row)
@@ -383,6 +396,8 @@ func _refresh_pause() -> void:
 	_pause_detail.text = "%s · %s" % [Config.GAME_MODES[G.mode].label, Config.DIFFICULTY_LEVELS[G.difficulty].label]
 	(pause_menu.find_child("Note", true, false) as Label).text = "Authored tour · 30 days" if G.tour != null else "No end date · take every enemy trench to win"
 	_pause_load.visible = Game.campaign.has_save()
+	for mode in _view_buttons:
+		UiTheme.style(_view_buttons[mode], "order_on" if _view == mode else "order")
 
 
 ## Opens the officers' tent pages at one of them.

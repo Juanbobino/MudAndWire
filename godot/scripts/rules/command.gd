@@ -29,6 +29,7 @@ const POSTURE_ORDER: Array[String] = ["protect", "balanced", "reserves", "custom
 ## The standard stores wagon.
 const STORES := {"ammo": 6, "rifleRounds": 120, "mgReserve": 120, "grenades": 12, "maskFilters": 25}
 const MONTHS: Array[String] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"]
+const FULL_MONTHS: Array[String] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
 const DAYS: Array[String] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
 const MONTH_LENGTHS: Array[int] = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
 const HOSPITAL := Vector2(-82, 425)
@@ -52,6 +53,7 @@ func init_state() -> void:
 	G.deliverySerial = 0
 	G.sides[0].cool.supply = 0.0
 	G.sides[0].cool.reinforce = 0.0
+	G.sides[0].cool.maskService = 0.0
 	G.commandSupport = {
 		"trust": SUPPORT.initialTrust, "changes": [], "serial": 0, "meeting": null,
 		"results": {"captures": 0, "repulses": 0, "deaths": 0, "lost": 0},
@@ -67,17 +69,85 @@ func difficulty() -> Dictionary:
 
 ## Day 1 of the campaign is Thursday 1 June 1916. 0 = Sunday.
 static func weekday(day: int) -> int:
-	return (4 + day - 1) % 7
+	return posmod(4 + day - 1, 7)
+
+
+static func month_days(year: int, month: int) -> int:
+	if month == 1:
+		return 29 if (year % 4 == 0 and (year % 100 != 0 or year % 400 == 0)) else 28
+	return MONTH_LENGTHS[month]
+
+
+## Campaign day (day 1 = 1 June 1916) to {year, month (0-11), day (1-31)}.
+static func ymd_from_day(day: int) -> Dictionary:
+	var year := 1916
+	var month := 5
+	var d := day
+	while d > month_days(year, month):
+		d -= month_days(year, month)
+		month += 1
+		if month >= 12:
+			month = 0
+			year += 1
+	while d <= 0:
+		month -= 1
+		if month < 0:
+			month = 11
+			year -= 1
+		d += month_days(year, month)
+	return {"year": year, "month": month, "day": d}
+
+
+## Calendar date {year, month (0-11), day (1-31)} back to campaign day (1 = 1 June 1916).
+static func day_from_ymd(year: int, month: int, d: int) -> int:
+	var days := 0
+	var y := 1916
+	var m := 5
+	while y < year or (y == year and m < month):
+		days += month_days(y, m)
+		m += 1
+		if m >= 12:
+			m = 0
+			y += 1
+	while y > year or (y == year and m > month):
+		m -= 1
+		if m < 0:
+			m = 11
+			y -= 1
+		days -= month_days(y, m)
+	return days + d
 
 
 ## "Saturday 3 Jun" for a campaign day.
 static func date_text(day: int) -> String:
-	var month := 5
-	var date := day
-	while date > MONTH_LENGTHS[month]:
-		date -= MONTH_LENGTHS[month]
-		month = (month + 1) % 12
-	return "%s %d %s" % [DAYS[weekday(day)], date, MONTHS[month]]
+	var ymd := ymd_from_day(day)
+	return "%s %d %s" % [DAYS[weekday(day)], ymd.day, MONTHS[ymd.month]]
+
+
+## Ports hospital mask service (orders.js maskService).
+func mask_service_blocker() -> String:
+	var s: Dictionary = G.sides[0]
+	var rem: float = float(s.cool.get("maskService", 0.0))
+	if not G.running:
+		return "Resume the battle to issue orders."
+	if rem > 0.0:
+		return "Next service request in %ds." % ceili(rem)
+	if s.gasMasks >= 100.0:
+		return "Masks are fully serviced."
+	if s.ammo < 2:
+		return "Two work munitions are required."
+	return ""
+
+
+func order_mask_service() -> bool:
+	if mask_service_blocker() != "":
+		return false
+	var s: Dictionary = G.sides[0]
+	s.ammo -= 2
+	s.cool.maskService = 600.0
+	Game.msg("The hospital orderly has begun inspecting and servicing the company gas masks.")
+	Game.later(90.0, "serviceMasks")
+	return true
 
 
 ## Ports planCalendarEvents(): three replacements arrive every Tuesday.

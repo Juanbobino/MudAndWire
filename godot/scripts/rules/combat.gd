@@ -665,6 +665,55 @@ func cross_time(a: int, b: int) -> float:
 		* (1.0 + 0.5 * G.trenches[b].wire / 100.0) * (1.0 + 0.4 * G.mud / 100.0)
 
 
+## Ports forecast() from assaults.js: crossing readiness rating and tactical notes.
+func forecast(men: Array) -> Dictionary:
+	var to: int = G.F + 1
+	var T: Dictionary = G.trenches[to]
+	var n := men.size()
+	var fit: Array = men.filter(func(s): return s.alive and not s.wounded)
+	var avg_morale := 0.0
+	var avg_fatigue := 100.0
+	var ammo_ready := 0.0
+	if not fit.is_empty():
+		var m_sum := 0.0
+		var f_sum := 0.0
+		var armed := 0
+		for s in fit:
+			m_sum += Game.soldier_morale(s)
+			f_sum += float(s.fat)
+			if s.rounds > 0:
+				armed += 1
+		avg_morale = m_sum / fit.size()
+		avg_fatigue = f_sum / fit.size()
+		ammo_ready = float(armed) / fit.size()
+	var cross := cross_time(G.F, to)
+	var wire := clampf(float(T.get("wire", 0.0)), 0.0, 100.0)
+	var known_intel := false
+	for r in G.get("captainKnowledge", {}).get("reports", []):
+		if r.expiresDay >= G.dayCount:
+			var hay := (String(r.get("text", "")) + " " + String(r.get("source", ""))).to_lower()
+			if "strength" in hay or "preparation" in hay or "attack" in hay:
+				known_intel = true
+				break
+	var readiness := (minf(1.0, n / 6.0) * 0.34 + avg_morale / 100.0 * 0.28 + (1.0 - avg_fatigue / 100.0) * 0.20 + ammo_ready * 0.18) \
+		* (1.0 - 0.28 * wire / 100.0) * (0.9 if Game.is_rain() else 1.0) * (0.95 if Game.is_night() else 1.0)
+	var risk := clampf(cross / 15.0 * (0.72 + 0.3 * wire / 100.0), 0.35, 2.4)
+	var why: Array[String] = [
+		"%d selected · %d fit to cross" % [n, fit.size()],
+		"morale %d%% · fatigue %d%%" % [roundi(avg_morale), roundi(avg_fatigue)],
+		"%d%% have rifle rounds" % roundi(ammo_ready * 100.0),
+		"visible wire remains at %d%%" % roundi(wire) if wire > 0.0 else "no visible wire on the approach",
+		"recent enemy report available" if known_intel else "enemy strength and gun crews are unconfirmed",
+		"long, exposed crossing" if risk > 1.25 else "crossing length considered",
+	]
+	if Game.is_rain() or float(G.get("mud", 0.0)) > 40.0:
+		why.append("mud slows the crossing")
+	if smoked(Config.XS[G.F], 260.0, Config.XS[to], 260.0):
+		why.append("smoke screens the crossing")
+	var rating := "FAVOURABLE" if readiness >= 0.76 else ("UNCERTAIN" if readiness >= 0.5 else "POOR")
+	return {"rating": rating, "why": " · ".join(why)}
+
+
 func assault_x(a: Dictionary, p: float) -> float:
 	var distance: float = Config.XS[a.to] - Config.XS[a.from]
 	var edge := signf(distance) * 24.0

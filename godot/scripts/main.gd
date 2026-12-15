@@ -52,6 +52,10 @@ func _ready() -> void:
 			_show_start())
 	hud.new_battle_requested.connect(_show_start)
 	hud.aim_requested.connect(func(kind): battlefield.set_aim("" if battlefield.aiming == kind else kind))
+	hud.view_requested.connect(func(v):
+		UserSettings.set_view(v)
+		start_screen.view = v
+		_set_view(v))
 	hud.orders.sight_toggled.connect(func(on): battlefield.sight.enabled = on)
 	battlefield.aim_changed.connect(hud.set_aiming)
 	battlefield.remark_requested.connect(hud.company_remark)
@@ -240,7 +244,7 @@ func _parse_capture_args() -> void:
 				hud.tutorial._asked = hud.tutorial.lesson().id
 				hud.tutorial._key = ""
 	elif not "--menu" in args:
-		_begin("angled", "scripted" if "--scripted" in args else "classic", "line")
+		_begin("top" if "--top" in args else "angled", "scripted" if "--scripted" in args else "classic", "line")
 		Game.G.ui.briefing = "--briefing" in args
 	if _capture.has("day"):
 		_stage_campaign(_capture.day)

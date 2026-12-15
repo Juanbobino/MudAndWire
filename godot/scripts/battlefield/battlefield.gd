@@ -298,10 +298,11 @@ func _process(delta: float) -> void:
 	_update_porters(delta, light)
 	_update_rats(light)
 	_update_sector_labels()
+	_update_trench_hud()
 	for t in flags.size():
 		flags[t].configure(Game.owner(t) == 0, Game.G.wind)
 	rear.refresh(rig.view == "top")
-	machine_guns.refresh(light)
+	machine_guns.refresh(light, rig.view == "top")
 	rear_fog.refresh(light, delta)
 	ground_mist.refresh(light)
 	props.refresh()
@@ -335,6 +336,128 @@ func _update_sector_labels() -> void:
 			_sector_labels.append(label)
 	for label in _sector_labels:
 		label.visible = training
+
+
+## Ports trenchHud() from soldier-rendering.js: floating status labels and
+## observation-post marker above each trench.
+var _trench_hud: Array = []
+
+
+static func trench_hud_data(t: int) -> Dictionary:
+	var G := Game.G
+	var T: Dictionary = G.trenches[t]
+	var own: bool = t <= G.F
+	var fogged: bool = not own and RearFog.hides(t)
+	var st := ""
+	if (G.assault[0] != null and G.assault[0].engaged and G.assault[0].to == t) \
+			or (G.assault[1] != null and G.assault[1].engaged and G.assault[1].to == t):
+		st = "CONTESTED"
+	elif float(T.get("supp", 0.0)) > 0.0 and not fogged:
+		st = "PINNED"
+	elif float(T.get("consol", 100.0)) < 100.0 and not fogged:
+		st = "DIGGING IN %d%%" % floori(float(T.consol))
+	elif own and t > 0 and Game.combat.isolated(t):
+		st = "CUT OFF"
+	var raids: Array[String] = []
+	if T.get("raidWireKnown", false) and not own:
+		raids.append("WIRE %d%%" % roundi(float(T.get("wire", 0.0))))
+	if T.get("raidGunKnown", false) and not own:
+		var known: Array = Game.combat.guns(t).filter(func(g): return g.get("mgObserved", false))
+		if known.any(func(g): return g.mgDestroyed):
+			raids.append("MG WRECK OBSERVED")
+		elif G.seconds < float(T.get("mgJam", 0.0)):
+			raids.append("MG SILENCED %ds" % ceili(float(T.mgJam) - G.seconds))
+		else:
+			raids.append("MG STATUS UNCONFIRMED")
+	return {
+		"status": st,
+		"works": own and T.get("project") != null,
+		"raids": raids,
+		"op": bool(T.get("op", false)) and not fogged,
+	}
+
+
+func _make_hud_label(colour: Color) -> Label3D:
+	var label := Label3D.new()
+	label.font = UiTheme.bold()
+	label.font_size = 28
+	label.pixel_size = 0.010
+	label.outline_size = 10
+	label.modulate = colour
+	label.outline_modulate = Color("#171914")
+	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	label.no_depth_test = true
+	label.render_priority = 2
+	label.visible = false
+	add_child(label)
+	return label
+
+
+func _make_op_marker() -> Node3D:
+	var root := Node3D.new()
+	var post_mesh := BoxMesh.new()
+	post_mesh.size = Vector3(4.0, 12.0, 4.0) * S
+	var post := MeshInstance3D.new()
+	post.mesh = post_mesh
+	var pm := StandardMaterial3D.new()
+	pm.albedo_color = Color("#6b5a3c")
+	pm.roughness = 1.0
+	post.material_override = pm
+	post.position = Vector3(0.0, 6.0 * S, 0.0)
+	root.add_child(post)
+	var hood_mesh := BoxMesh.new()
+	hood_mesh.size = Vector3(12.0, 5.0, 6.0) * S
+	var hood := MeshInstance3D.new()
+	hood.mesh = hood_mesh
+	var hm := StandardMaterial3D.new()
+	hm.albedo_color = Color("#b7a078")
+	hm.roughness = 1.0
+	hood.material_override = hm
+	hood.position = Vector3(0.0, 12.5 * S, 0.0)
+	root.add_child(hood)
+	root.visible = false
+	add_child(root)
+	return root
+
+
+func _update_trench_hud() -> void:
+	if _trench_hud.is_empty():
+		for t in Config.XS.size():
+			_trench_hud.append({
+				"status": _make_hud_label(Color("#ffd27a")),
+				"works": _make_hud_label(Color("#cfe3a8")),
+				"raids": _make_hud_label(Color("#ffd27a")),
+				"op": _make_op_marker(),
+			})
+	var top := rig.view == "top"
+	for t in Config.XS.size():
+		var data := trench_hud_data(t)
+		var entry: Dictionary = _trench_hud[t]
+		var x: float = Config.XS[t]
+		var st: String = data.status
+		var st_label: Label3D = entry.status
+		st_label.visible = st != ""
+		if st_label.visible:
+			st_label.text = st
+			st_label.position = TrenchTerrain.world(x, 79.0, 0.78 if top else _ground(Vector2(x, 79.0)) + 0.28)
+		var works_label: Label3D = entry.works
+		works_label.visible = data.works
+		if works_label.visible:
+			var wy := 91.0 if st != "" else 79.0
+			works_label.text = "WORKS"
+			works_label.position = TrenchTerrain.world(x, wy, 0.78 if top else _ground(Vector2(x, wy)) + 0.28)
+		var raids_label: Label3D = entry.raids
+		var raids: Array = data.raids
+		raids_label.visible = not raids.is_empty()
+		if raids_label.visible:
+			var ry := 102.0 if st != "" else 90.0
+			raids_label.text = "\n".join(raids)
+			raids_label.position = TrenchTerrain.world(x, ry, 0.78 if top else _ground(Vector2(x, ry)) + 0.28)
+		var op_node: Node3D = entry.op
+		op_node.visible = data.op
+		if op_node.visible:
+			var op_at := Vector2(Game.trench_x_at(t, 46.0) + 18.0, 46.0)
+			op_node.position = TrenchTerrain.world(op_at.x, op_at.y, 0.6 if top else _ground(op_at))
 
 
 ## Ports companyRatsSvg(), and more: pixel rats scurry along the trenches we
@@ -376,7 +499,8 @@ func _update_rats(light: Color) -> void:
 		rat.region_rect = Rect2(frame * RAT_FRAME.x, 0, RAT_FRAME.x, RAT_FRAME.y)
 		rat.flip_h = p.flip
 		var at := Vector2(p.x, p.y)
-		rat.position = TrenchTerrain.world(at.x, at.y, _ground(at) - 0.1 * S)
+		rat.position = TrenchTerrain.world(at.x, at.y, 0.58 if top else _ground(at) - 0.1 * S)
+		rat.scale = Vector3.ONE if top else Vector3(1.0, 1.0 / cos(CameraRig.ELEVATION), 1.0)
 		rat.billboard = BaseMaterial3D.BILLBOARD_ENABLED if top else BaseMaterial3D.BILLBOARD_DISABLED
 		rat.modulate = light
 
