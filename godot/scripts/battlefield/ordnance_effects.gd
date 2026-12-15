@@ -322,6 +322,8 @@ func _draw_clouds() -> void:
 		entries.append([c, false])
 	for c in G.gas:
 		entries.append([c, true])
+	# In the 2.5D view a billboard shows the map's depth foreshortened.
+	var squash := 1.0 if top_view else sin(deg_to_rad(52.0))
 	for entry in entries:
 		var cloud: Dictionary = entry[0]
 		var gas: bool = entry[1]
@@ -332,6 +334,8 @@ func _draw_clouds() -> void:
 		var alpha := (0.35 + 0.65 * grow) * (0.78 if gas else 0.85) * fade
 		var phase := float(int(cloud.x * 7.0 + cloud.y) % 11)
 		var colours: Array = GAS_COLOURS if gas else SMOKE_COLOURS
+		var puffs := PackedVector4Array()
+		var shades := PackedFloat32Array()
 		for i in CLOUD_PUFFS.size():
 			var p: Array = CLOUD_PUFFS[i]
 			var progress := _ease((age - (i % 3) * 0.06) / 0.85)
@@ -339,15 +343,80 @@ func _draw_clouds() -> void:
 			var wave := sin(_clock * 0.58 + i * 1.7 + phase)
 			var roll := 1.0 + 0.025 * cos(_clock * 0.65 + i * 1.3 + phase)
 			var spread := 0.93 if gas else 1.0
-			var x: float = cloud.x + p[0] * size * spread + wave * 2.4 * progress
-			var y: float = cloud.y + p[1] * size + cos(_clock * 0.46 + i + phase) * 2.0 * progress
-			var colour: Color = colours[i % 3]
-			var node := _take("cloud", n, _quad, _material(("gas-%d" if gas else "smoke-%d") % (i % 3), colour))
-			node.position = TrenchTerrain.world(x, y, _height(x, y, 0.6 + (float(p[2]) * S * 0.5 if not top_view else 0.0)))
-			node.scale = Vector3(p[2] * 2.6 * S, p[3] * 2.6 * S, 1.0) * size * roll
-			node.transparency = 1.0 - clampf(alpha * (0.5 + (0.18 if i == 0 else 0.0) + 0.07 * wave) * 1.6, 0.0, 1.0)
-			n += 1
+			var x: float = p[0] * size * spread + wave * 2.4 * progress
+			var y: float = p[1] * size + cos(_clock * 0.46 + i + phase) * 2.0 * progress
+			puffs.append(Vector4(x, y, p[2] * size * roll, p[3] * size * roll))
+			shades.append(0.5 + (0.18 if i == 0 else 0.0) + 0.07 * wave)
+		var node := _take("cloud", n, _quad, _cloud_material(n))
+		var m: ShaderMaterial = node.material_override
+		m.set_shader_parameter("puffs", puffs)
+		m.set_shader_parameter("shades", shades)
+		m.set_shader_parameter("colours", PackedColorArray(colours))
+		m.set_shader_parameter("alpha", alpha)
+		m.set_shader_parameter("extent", CLOUD_EXTENT)
+		node.position = TrenchTerrain.world(cloud.x, cloud.y, _height(cloud.x, cloud.y, 0.6))
+		node.scale = Vector3(2.0 * CLOUD_EXTENT * S, 2.0 * CLOUD_EXTENT * S * squash, 1.0)
+		node.transparency = 0.0
+		n += 1
 	_hide_from("cloud", n)
+
+
+## Half the side of the square a whole cloud is drawn in (map units): the
+## farthest puff's reach (63 + 61) and the soft edge.
+const CLOUD_EXTENT := 140.0
+## Smoke and gas, as the original drew them: the puffs of a cloud merged
+## into one soft shape (a group blurred, then faded as a whole), not a heap
+## of separately see-through balls. One billboard per cloud; the puffs are
+## ellipses in map units about its centre.
+const CLOUD_SHADER := """
+shader_type spatial;
+render_mode unshaded, cull_disabled, depth_draw_never, depth_test_disabled, blend_mix;
+uniform vec4 puffs[8];
+uniform float shades[8];
+uniform vec4 colours[3];
+uniform float alpha = 1.0;
+uniform float extent = 140.0;
+// The original's Gaussian blur (3.2) over its ellipses, in map units.
+const float SOFT = 9.0;
+
+void vertex() {
+	MODELVIEW_MATRIX = VIEW_MATRIX * mat4(INV_VIEW_MATRIX[0], INV_VIEW_MATRIX[1], INV_VIEW_MATRIX[2], MODEL_MATRIX[3]);
+	MODELVIEW_MATRIX = MODELVIEW_MATRIX * mat4(vec4(length(MODEL_MATRIX[0].xyz), 0.0, 0.0, 0.0),
+		vec4(0.0, length(MODEL_MATRIX[1].xyz), 0.0, 0.0), vec4(0.0, 0.0, 1.0, 0.0), vec4(0.0, 0.0, 0.0, 1.0));
+	MODELVIEW_NORMAL_MATRIX = mat3(MODELVIEW_MATRIX);
+}
+
+void fragment() {
+	vec2 p = (UV - 0.5) * 2.0 * extent;
+	vec3 colour = vec3(0.0);
+	float cover = 0.0;
+	// Painted in order, each puff over the last, as the SVG group was.
+	for (int i = 0; i < 8; i++) {
+		vec4 e = puffs[i];
+		vec2 q = (p - e.xy) / max(e.zw, vec2(1.0));
+		float r = length(q);
+		float edge = SOFT / max(min(e.z, e.w), 1.0);
+		float a = (1.0 - smoothstep(1.0 - edge, 1.0 + edge, r)) * shades[i];
+		colour = mix(colour, colours[i % 3].rgb, a / max(cover + a * (1.0 - cover), 0.001));
+		cover = cover + a * (1.0 - cover);
+	}
+	ALBEDO = colour;
+	ALPHA = cover * alpha;
+}
+"""
+var _cloud_shader: Shader
+var _cloud_materials: Array = []
+
+
+func _cloud_material(index: int) -> ShaderMaterial:
+	if _cloud_shader == null:
+		_cloud_shader = Shader.new()
+		_cloud_shader.code = CLOUD_SHADER
+	while _cloud_materials.size() <= index:
+		var m := ShaderMaterial.new()
+		m.shader = _cloud_shader
+		_cloud_materials.append(m)
+	return _cloud_materials[index]
 
 
 # ---------- Very lights (flareSvg) ----------
