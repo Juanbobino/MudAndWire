@@ -56,12 +56,6 @@ void fragment() {
 	vec4 g = texture(ground, UV);
 	vec3 e = texture(earth, map / 32.0).rgb;
 	vec3 c = mix(e, g.rgb, g.a);
-	// Behind our lines (and far behind theirs) the ground is still field and
-	// meadow: grass over the earth, patchy, thinning toward the trenches.
-	float patch = 0.55 + 0.45 * sin(map.x * 0.031 + sin(map.y * 0.017) * 2.0) * sin(map.y * 0.027 + map.x * 0.006);
-	float rear = smoothstep(30.0, -70.0, map.x) + smoothstep(1010.0, 1110.0, map.x) * 0.6;
-	float lane = 1.0 - g.a * 0.55;
-	c = mix(c, vec3(0.33, 0.35, 0.2) * (0.8 + 0.4 * e.g / max(e.r, 0.01) * 0.5), clamp(rear * patch * lane, 0.0, 0.72));
 	ALBEDO = c * COLOR.rgb * tint;
 }
 "
