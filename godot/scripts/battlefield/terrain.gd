@@ -29,16 +29,40 @@ uniform sampler2D ground : filter_linear, repeat_disable;
 uniform sampler2D earth : filter_nearest, repeat_enable;
 uniform vec4 region;
 uniform vec3 tint = vec3(1.0);
+// Shell holes sunk into open ground (TrenchTerrain.set_holes, hole_dip).
+uniform vec4 holes[240];
+uniform int hole_count = 0;
+uniform float lift = 0.0812;
 varying vec2 map;
 void vertex() {
 	map = UV * region.zw + region.xy;
+	if (COLOR.a > 0.0) {
+		float dip = 0.0;
+		for (int i = 0; i < hole_count; i++) {
+			vec4 v = holes[i];
+			vec2 q = (map - v.xy) / v.zw;
+			float r = length(q);
+			if (r < 1.45) {
+				float d = 0.3 * v.z;
+				dip += -d * (1.0 - smoothstep(0.0, 1.0, r)) + 0.22 * d * exp(-pow((r - 1.08) / 0.17, 2.0));
+			}
+		}
+		VERTEX.y += clamp(dip, -9.0, 3.0) * COLOR.a * lift;
+	}
 }
 // The browser blends and shades in display colours; with the linear tone
 // mapper this renderer passes colours straight through, so do the same.
 void fragment() {
 	vec4 g = texture(ground, UV);
 	vec3 e = texture(earth, map / 32.0).rgb;
-	ALBEDO = mix(e, g.rgb, g.a) * COLOR.rgb * tint;
+	vec3 c = mix(e, g.rgb, g.a);
+	// Behind our lines (and far behind theirs) the ground is still field and
+	// meadow: grass over the earth, patchy, thinning toward the trenches.
+	float patch = 0.55 + 0.45 * sin(map.x * 0.031 + sin(map.y * 0.017) * 2.0) * sin(map.y * 0.027 + map.x * 0.006);
+	float rear = smoothstep(30.0, -70.0, map.x) + smoothstep(1010.0, 1110.0, map.x) * 0.6;
+	float lane = 1.0 - g.a * 0.55;
+	c = mix(c, vec3(0.33, 0.35, 0.2) * (0.8 + 0.4 * e.g / max(e.r, 0.01) * 0.5), clamp(rear * patch * lane, 0.0, 0.72));
+	ALBEDO = c * COLOR.rgb * tint;
 }
 "
 
@@ -109,6 +133,23 @@ static var heights := PackedFloat32Array()
 static var nx := 0
 static var ny := 0
 static var with_sap := false
+## How far each grid point is open ground (1) rather than trench, bank or
+## parapet (0): only open ground takes lumps and shell holes.
+static var surface := PackedFloat32Array()
+## Shell holes sunk into the ground, [x, y, rx, ry] (set_holes), and the
+## same bucketed by BUCKET-unit cells for height lookups.
+static var holes := PackedVector4Array()
+static var _buckets := {}
+const BUCKET := 48.0
+## Most holes the ground shader takes.
+const MAX_HOLES := 240
+## A hole's depth for its radius, and its raised lip (map height units).
+const HOLE_DEPTH := 0.3
+const HOLE_RIM := 0.22
+## The rise and fall of open ground (map height units), and stronger in no
+## man's land, churned by years of shelling.
+const LUMPS := 1.7
+const LUMPS_FIELD := 2.6
 
 
 ## Map point (x, y) to a world position at height h.
@@ -187,6 +228,83 @@ static func build_relief(sap: bool) -> void:
 			var v := mini(h - 1, roundi(j * STEP * RELIEF_SCALE))
 			var c := image.get_pixel(u, v)
 			heights[j * nx + i] = -c.r * 15.0 + c.g * 4.5
+	_add_lumps()
+
+
+## The ground is not flat: low swells and hollows over all the open ground.
+static func _add_lumps() -> void:
+	surface.resize(nx * ny)
+	var noise := FastNoiseLite.new()
+	noise.seed = 1916
+	noise.frequency = 0.018
+	noise.fractal_octaves = 3
+	var fine := FastNoiseLite.new()
+	fine.seed = 1418
+	fine.frequency = 0.07
+	for j in ny:
+		for i in nx:
+			var k := j * nx + i
+			var h := heights[k]
+			var open := 1.0 - smoothstep(0.25, 1.2, absf(h))
+			surface[k] = open
+			if open <= 0.0:
+				continue
+			var x := REGION.position.x + i * STEP
+			var y := REGION.position.y + j * STEP
+			var field := 1.0 - smoothstep(0.0, 60.0, maxf(Config.XS[2] + 30.0 - x, x - (Config.XS[3] - 30.0)))
+			var amount := lerpf(LUMPS, LUMPS_FIELD, field)
+			heights[k] = h + open * (noise.get_noise_2d(x, y) * amount + fine.get_noise_2d(x, y) * amount * 0.35)
+
+
+## The shell holes to sink into the ground (the field's painted holes and
+## the craters), largest kept when there are more than the shader takes.
+static func set_holes(list: Array) -> void:
+	var chosen := list
+	if chosen.size() > MAX_HOLES:
+		chosen = list.duplicate()
+		chosen.sort_custom(func(a, b): return a[2] > b[2])
+		chosen = chosen.slice(0, MAX_HOLES)
+	holes = PackedVector4Array()
+	_buckets = {}
+	for h in chosen:
+		var v := Vector4(h[0], h[1], h[2], h[3])
+		holes.append(v)
+		var reach := v.z * 1.4
+		for bx in range(floori((v.x - reach) / BUCKET), floori((v.x + reach) / BUCKET) + 1):
+			for by in range(floori((v.y - reach) / BUCKET), floori((v.y + reach) / BUCKET) + 1):
+				var key := Vector2i(bx, by)
+				if not _buckets.has(key):
+					_buckets[key] = []
+				_buckets[key].append(v)
+
+
+## How far the ground at p is sunk (or raised, on a lip) by shell holes, in
+## map height units, before the open-ground mask (same as the shader).
+static func hole_dip(p: Vector2) -> float:
+	var list: Array = _buckets.get(Vector2i(floori(p.x / BUCKET), floori(p.y / BUCKET)), [])
+	var dip := 0.0
+	for v in list:
+		var q := Vector2((p.x - v.x) / v.z, (p.y - v.y) / v.w)
+		var r := q.length()
+		if r > 1.45:
+			continue
+		var d: float = HOLE_DEPTH * v.z
+		dip += -d * (1.0 - smoothstep(0.0, 1.0, r)) + HOLE_RIM * d * exp(-pow((r - 1.08) / 0.17, 2.0))
+	return clampf(dip, -9.0, 3.0)
+
+
+## How open the ground is at p (0 in trenches).
+static func surface_at(p: Vector2) -> float:
+	if surface.is_empty():
+		return 0.0
+	var fx := clampf((p.x - REGION.position.x) / STEP, 0.0, nx - 1.001)
+	var fy := clampf((p.y - REGION.position.y) / STEP, 0.0, ny - 1.001)
+	var i := floori(fx)
+	var j := floori(fy)
+	var tx := fx - i
+	var ty := fy - j
+	var M := surface
+	return (M[j * nx + i] * (1 - tx) + M[j * nx + i + 1] * tx) * (1 - ty) + (M[(j + 1) * nx + i] * (1 - tx) + M[(j + 1) * nx + i + 1] * tx) * ty
 
 
 ## The relief mesh with the original's light at each vertex.
@@ -210,7 +328,8 @@ static func build() -> ArrayMesh:
 			var dy := (H[mini(ny - 1, j + 1) * nx + i] - H[maxi(0, j - 1) * nx + i]) / (STEP * 2)
 			# Flat earth keeps its exact colours; only bank faces are shaded.
 			var light := clampf(0.45 + 0.55 * (0.45 * dx + 0.55 * dy + 0.7) / (0.7 * Vector3(dx, dy, 1).length()), 0.5, 1.13)
-			colours[k] = Color(light, light, light)
+			# Alpha: open ground, which the shader sinks into shell holes.
+			colours[k] = Color(light, light, light, surface[k] if surface.size() == count else 0.0)
 	var indices := PackedInt32Array()
 	indices.resize((nx - 1) * (ny - 1) * 6)
 	var n := 0
@@ -271,4 +390,7 @@ static func relief_at(p: Vector2) -> float:
 
 ## World height of the ground at a map point (for placing soldiers and props).
 static func height_at(p: Vector2, _fire: Array = [], _links: Array = []) -> float:
-	return relief_at(p) * LIFT
+	var h := relief_at(p)
+	if not holes.is_empty():
+		h += hole_dip(p) * surface_at(p)
+	return h * LIFT

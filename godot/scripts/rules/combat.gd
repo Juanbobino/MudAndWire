@@ -283,7 +283,7 @@ func extra_gun_burst(t: int, gun: Dictionary, target: Dictionary) -> void:
 	gun.mgAmmo -= 5
 	Game.vision.gun_fired(t, gun.index)
 	gun.mgClock = maxf(4.0, 18.0 / sqrt(maxi(1, garrison) * crew.size())) / veteran / gunner_readiness(t, gun.index)
-	_gun_bullet(side, m, Vector2(p.x, p.y), target.id, Game.rng.randf() < _gun_hit_chance(t, gun.index, m, p))
+	_gun_bullet(side, m, Vector2(p.x, p.y), target.id, Game.rng.randf() < _gun_hit_chance(t, gun.index, m, p) * cover_factor(target))
 
 
 func extra_gun_cover(t: int, gun: Dictionary) -> void:
@@ -424,7 +424,7 @@ func fire_rifle_round(shooter: Dictionary, target: Dictionary) -> void:
 		"tx": to.x, "ty": to.y, "vx": u.x * RIFLE_SPEED, "vy": u.y * RIFLE_SPEED, "ux": u.x, "uy": u.y,
 		"side": shooter.side, "id": target.id, "rifle": true, "machineGun": false,
 		"visionValidated": true, "shooter": shooter.id,
-		"hit": Game.rng.randf() < accuracy * morale * smoke * fog_hit(),
+		"hit": Game.rng.randf() < accuracy * morale * smoke * fog_hit() * cover_factor(target),
 	})
 	shooter.visionFiredAt = G.seconds
 	shooter.firedAt = G.seconds
@@ -799,7 +799,7 @@ func assault_soldier_position(a: Dictionary, s: Dictionary) -> Dictionary:
 		return {"x": assault_x(a, a.pos), "y": 85.0 + int(a.slot.get(s.id, 0)) % 10 * 40.0}
 	if a.engaged and not arrived(a, s):
 		# The second wave is still crossing, WAVE_GAP behind the first.
-		return _crossing(a, lane, maxf(1.0, a.get("crossTime", 40.0)) + a.engageTime)
+		return _crossing(a, lane, maxf(1.0, a.get("crossTime", 40.0)) + a.engageTime, s.id)
 	if a.engaged:
 		var phase: float = a.engageTime * 1.2 + s.id * 0.7
 		var step_phase: float = fmod(a.engageTime + s.id * 0.83, 5.8)
@@ -808,8 +808,9 @@ func assault_soldier_position(a: Dictionary, s: Dictionary) -> Dictionary:
 		var y: float = lane.y + sin(phase) * 2.0 + step * 4.0
 		return {"x": Game.trench_x_at(a.to, y) - direction * 7.0 + step * direction * 3.0, "y": y, "walk": step_phase < 1.8}
 	if not lane.has("ladder"):
-		return {"x": lane.x + (lane.targetX - lane.x) * a.pos, "y": lane.y}
-	return _crossing(a, lane, a.pos * maxf(1.0, a.get("crossTime", 40.0)))
+		return _covered(lane, s.id, Vector2(lane.x, lane.y), Vector2(lane.targetX, lane.y), a.pos,
+			maxf(1.0, a.get("crossTime", 40.0)))
+	return _crossing(a, lane, a.pos * maxf(1.0, a.get("crossTime", 40.0)), s.id)
 
 
 ## Whether a man of an assault in the enemy trench has got there: the
@@ -825,7 +826,7 @@ func arrived(a: Dictionary, s: Dictionary) -> bool:
 ## waiting on the fire step, climbing, then out into his lane. The first
 ## wave reaches the far trench when the attack does; the second wave keeps
 ## its WAVE_GAP behind all the way across.
-func _crossing(a: Dictionary, lane: Dictionary, travel: float) -> Dictionary:
+func _crossing(a: Dictionary, lane: Dictionary, travel: float, id := -1) -> Dictionary:
 	var climb_start: float = lane.delay
 	var climb_end: float = climb_start + LADDER_CLIMB
 	var top := Vector2(Game.trench_x_at(a.from, lane.ladder) + float(lane.facing) * 21.0, lane.ladder + lane.col * 2.0)
@@ -845,8 +846,69 @@ func _crossing(a: Dictionary, lane: Dictionary, travel: float) -> Dictionary:
 	var lag := WAVE_GAP if int(lane.get("wave", 1)) == 2 else 0.0
 	# Out of the trench at climb_end, in at the far trench at cross + lag.
 	var q := clampf((travel - climb_end) / maxf(0.01, cross + lag - climb_end), 0.0, 1.0)
-	var spread := smoothstep(0.0, 0.2, q)
-	return {"x": top.x + (lane.targetX - top.x) * q, "y": lerpf(top.y, lane.y, spread)}
+	return _covered(lane, id, top, Vector2(lane.targetX, lane.y), q, maxf(1.0, cross + lag - climb_end))
+
+
+## Where a man crossing from `from` to `to` is at fraction q of his crossing
+## (`seconds` long): he makes for the cover Landscape.plan_cover picks on his
+## line, drops into it for its seconds, and pushes on, keeping to the same
+## arrival as the rest. In cover, "cover" is set and he is down low.
+func _covered(lane: Dictionary, id: int, from: Vector2, to: Vector2, q: float, seconds: float) -> Dictionary:
+	if not lane.has("cover"):
+		lane.cover = Game.landscape.plan_cover(from, to, id)
+	var stops: Array = lane.cover
+	if stops.is_empty():
+		return {"x": lerpf(from.x, to.x, q), "y": lerpf(from.y, to.y, q)}
+	var points: Array = [from]
+	var holds: Array = []
+	var held := 0.0
+	for stop in stops:
+		points.append(Vector2(stop[0], stop[1]))
+		holds.append(float(stop[2]) / seconds)
+		held += holds.back()
+	points.append(to)
+	holds.append(0.0)
+	# Never more than COVER_SHARE of the crossing spent lying down.
+	if held > COVER_SHARE:
+		for k in holds.size():
+			holds[k] *= COVER_SHARE / held
+		held = COVER_SHARE
+	var total := 0.0
+	for k in points.size() - 1:
+		total += (points[k] as Vector2).distance_to(points[k + 1])
+	var moving := 1.0 - held
+	var t := q
+	for k in points.size() - 1:
+		var a: Vector2 = points[k]
+		var b: Vector2 = points[k + 1]
+		var leg := moving * a.distance_to(b) / maxf(1.0, total)
+		if t <= leg:
+			var p := a.lerp(b, t / maxf(1e-4, leg))
+			return {"x": p.x, "y": p.y}
+		t -= leg
+		if t <= holds[k]:
+			return {"x": b.x, "y": b.y, "walk": false, "cover": true, "frame": "cower"}
+		t -= holds[k]
+	return {"x": to.x, "y": to.y}
+
+
+## Most of a crossing a man may spend in cover.
+const COVER_SHARE := 0.35
+
+
+## Whether a man is down in cover on his way across (Landscape.COVER_HIT).
+func in_cover(s: Dictionary) -> bool:
+	if s.role != "assault" or not s.alive:
+		return false
+	var a = G.assault[s.side]
+	if a == null or (a.engaged and arrived(a, s)):
+		return false
+	return assault_soldier_position(a, s).get("cover", false)
+
+
+## How much of the usual chance a shot at him has.
+func cover_factor(s: Dictionary) -> float:
+	return Landscape.COVER_HIT if in_cover(s) else 1.0
 
 
 func begin_retreat_walk(s: Variant, to: int, start: Dictionary, target: Dictionary, via_trench := true) -> void:
@@ -1695,7 +1757,7 @@ func sim_step(step: float) -> void:
 				Game.vision.gun_fired(d, 0)
 				T.mgClock = maxf(4.0, 18.0 / sqrt(maxi(1, defenders) * crew.size())) / veteran / gunner_readiness(d)
 				var muzzle := gun_muzzle(d)
-				_gun_bullet(1 - side, muzzle, Vector2(tp.x, tp.y), target.id, Game.rng.randf() < _gun_hit_chance(d, 0, muzzle, tp))
+				_gun_bullet(1 - side, muzzle, Vector2(tp.x, tp.y), target.id, Game.rng.randf() < _gun_hit_chance(d, 0, muzzle, tp) * cover_factor(target))
 		var O: Dictionary = G.trenches[a.from]
 		if not a.returning and gun_active(a.from) and O.cover <= 0:
 			O.cover = 12.0

@@ -1,0 +1,213 @@
+class_name Landscape
+extends RefCounted
+## The ground the battle is fought over, as the air photographs of the front
+## show it: no man's land pocked with old shell holes, a few shattered trees
+## and stumps left standing in it and between the lines, whole trees and
+## hedges in the rear. Shell holes (old ones, and every crater our guns and
+## theirs make) and the trees in the open are cover: men crossing in an
+## assault make for one or two on their way, drop into it for a few seconds,
+## then push on (Combat._crossing).
+
+## Old shell holes laid down before the battle, by where they lie.
+const OLD_HOLES := {"field": 34, "ours": 7, "theirs": 7}
+## Seconds a man stays down in cover before he pushes on.
+const HOLD := Vector2(2.4, 4.4)
+## How far from his line a man will go for cover (map units, across).
+const REACH := 42.0
+## Most cover stops on one crossing.
+const STOPS := 2
+## Chance a man uses cover at all.
+const TAKES_COVER := 0.85
+## How much harder a man in cover is to hit.
+const COVER_HIT := 0.3
+
+var G: Dictionary:
+	get:
+		return Game.G
+
+
+func init_state() -> void:
+	var random := RandomNumberGenerator.new()
+	random.seed = Game.rng.randi()
+	G.trees = plant(random)
+	_old_holes(random)
+
+
+## The shell holes of earlier fighting: thick in no man's land, a few between
+## the lines on either side.
+func _old_holes(random: RandomNumberGenerator) -> void:
+	var XS := Config.XS
+	var areas := {"field": Rect2(XS[2] + 40, 8, XS[3] - XS[2] - 80, 505),
+		"ours": Rect2(XS[0] + 25, 10, XS[2] - XS[0] - 50, 500),
+		"theirs": Rect2(XS[3] + 25, 10, XS[5] - XS[3] - 50, 500)}
+	for key in OLD_HOLES:
+		var area: Rect2 = areas[key]
+		var placed := 0
+		var tries := 0
+		while placed < OLD_HOLES[key] and tries < 400:
+			tries += 1
+			var p := Vector2(area.position.x + random.randf() * area.size.x, area.position.y + random.randf() * area.size.y)
+			if key != "field" and _near_works(p, 26.0):
+				continue
+			var big := random.randf()
+			var radius := (11.0 + big * 13.0) if key == "field" else (8.0 + big * 8.0)
+			var wet := random.randf()
+			G.craters.append({
+				"x": p.x, "y": p.y, "radius": radius, "depth": radius * (0.66 + random.randf() * 0.13),
+				"seed": random.randi() & 0x7fffffff, "kind": "water" if wet < 0.22 else ("mud" if wet < 0.8 else "dry"),
+				"payload": "he", "day": 0, "old": true,
+			})
+			placed += 1
+
+
+## Whether a point is close to a trench or a communication trench.
+static func _near_works(p: Vector2, r: float) -> bool:
+	for t in Config.XS.size():
+		if absf(p.x - Game.trench_x_at(t, clampf(p.y, 0.0, 520.0))) < r:
+			return true
+	for d in MapArt.connection_paths():
+		var pts: Array = MapArt.pts(d)
+		for i in pts.size() - 1:
+			if MapArt.seg_dist(p, pts[i], pts[i + 1]) < r:
+				return true
+	return false
+
+
+## The trees: [x, y, kind, height, lean, seed]. Kinds: "stump" (a shattered
+## stump), "snag" (a trunk blown off high, a few stubs of branch), "log"
+## (a fallen trunk), "tree" (whole, in leaf), "bush".
+static func plant(random: RandomNumberGenerator) -> Array:
+	var trees: Array = []
+	var XS := Config.XS
+	var add := func(p: Vector2, kind: String, height: float) -> void:
+		trees.append({"x": p.x, "y": p.y, "kind": kind, "h": height,
+			"lean": random.randf_range(-0.25, 0.25), "seed": random.randi() & 0xffffff})
+	# No man's land: what is left of a wood that stood across it.
+	for i in 11:
+		var p := Vector2(random.randf_range(XS[2] + 75, XS[3] - 75), random.randf_range(25, 495))
+		var r := random.randf()
+		add.call(p, "snag" if r < 0.45 else ("stump" if r < 0.8 else "log"), random.randf_range(26, 46) if r < 0.45 else random.randf_range(6, 12))
+	# Between the lines on either side: a few broken trees.
+	for side in [[XS[0] + 30, XS[2] - 30], [XS[3] + 30, XS[5] - 30]]:
+		var n := 0
+		var tries := 0
+		while n < 5 and tries < 80:
+			tries += 1
+			var p := Vector2(random.randf_range(side[0], side[1]), random.randf_range(15, 505))
+			if _near_works(p, 24.0):
+				continue
+			var r := random.randf()
+			add.call(p, "snag" if r < 0.5 else "stump", random.randf_range(30, 55) if r < 0.5 else random.randf_range(7, 13))
+			n += 1
+	# Our rear: whole trees, hedges and bushes, clear of the camp and its paths.
+	var camp := [Vector2(-82, 95), Vector2(-88, 260), Vector2(-82, 425), Vector2(-42, 274)]
+	var tries := 0
+	var rear := 0
+	while rear < 38 and tries < 600:
+		tries += 1
+		var p := Vector2(random.randf_range(-420, 30), random.randf_range(-260, 780))
+		if camp.any(func(c): return p.distance_to(c) < 62.0) or _near_works(p, 30.0):
+			continue
+		if absf(p.y - 80) < 22 or absf(p.y - 470) < 22:
+			if p.x > -60:
+				continue
+		var near_front := p.x > -40
+		var r := random.randf()
+		if near_front and r < 0.5:
+			add.call(p, "snag", random.randf_range(34, 60))
+		elif r < 0.62:
+			add.call(p, "tree", random.randf_range(60, 95))
+		else:
+			add.call(p, "bush", random.randf_range(10, 18))
+		rear += 1
+	# Above and below the sector, and the enemy rear: more broken wood.
+	for i in 26:
+		var x := random.randf_range(-200, 1150)
+		var y := random.randf_range(-230, -30) if i % 2 == 0 else random.randf_range(550, 760)
+		var p := Vector2(x, y)
+		if _near_works(p, 26.0):
+			continue
+		var r := random.randf()
+		var torn := x > -40 and x < 1000
+		add.call(p, "snag" if torn and r < 0.6 else ("stump" if torn else ("tree" if r < 0.6 else "bush")),
+			random.randf_range(30, 55) if torn and r < 0.6 else (random.randf_range(6, 12) if torn else random.randf_range(55, 90)))
+	for i in 14:
+		var p := Vector2(random.randf_range(XS[5] + 60, 1260), random.randf_range(-120, 640))
+		var r := random.randf()
+		add.call(p, "snag" if r < 0.55 else ("stump" if r < 0.8 else "tree"), random.randf_range(30, 60) if r < 0.55 else (random.randf_range(6, 12) if r < 0.8 else random.randf_range(55, 85)))
+	return trees
+
+
+## The trees, planting them for a battle begun before they existed.
+func trees() -> Array:
+	if not G.has("trees"):
+		var random := RandomNumberGenerator.new()
+		random.seed = int(G.get("seed", 1916))
+		G.trees = plant(random)
+	return G.trees
+
+
+## Holes deep enough to shelter a man: the painted holes of no man's land
+## and every crater with some size to it. [x, y, rx, ry].
+func holes() -> Array:
+	var out: Array = []
+	for h in MapArt.field_holes():
+		out.append(h)
+	for c in G.craters:
+		if float(c.radius) >= 9.0:
+			out.append([float(c.x), float(c.y), float(c.radius), float(c.depth)])
+	return out
+
+
+## Where a man going from `from` to `to` will take cover on the way: up to
+## STOPS points, in the order he reaches them, each [x, y, seconds].
+func plan_cover(from: Vector2, to: Vector2, id: int) -> Array:
+	var random := RandomNumberGenerator.new()
+	random.seed = id * 7919 + int(from.y * 13.0) + int(G.get("seconds", 0.0))
+	if random.randf() > TAKES_COVER:
+		return []
+	var span := to.x - from.x
+	if absf(span) < 1.0:
+		return []
+	var dir := signf(span)
+	var lo := minf(from.x, to.x)
+	var hi := maxf(from.x, to.x)
+	var candidates: Array = []
+	for h in holes():
+		var p := Vector2(h[0], h[1])
+		if p.x < lo + 30.0 or p.x > hi - 30.0:
+			continue
+		var along := (p.x - from.x) / span
+		var line_y := lerpf(from.y, to.y, along)
+		var off := absf(p.y - line_y)
+		if off > REACH:
+			continue
+		# Down against the side of the hole that faces the enemy.
+		candidates.append([p + Vector2(dir * float(h[2]) * 0.35, random.randf_range(-0.3, 0.3) * float(h[3])), along, off])
+	for t in trees():
+		if t.kind not in ["snag", "stump", "log"]:
+			continue
+		var p := Vector2(t.x, t.y)
+		if p.x < lo + 30.0 or p.x > hi - 30.0:
+			continue
+		var along := (p.x - from.x) / span
+		var off := absf(p.y - lerpf(from.y, to.y, along))
+		if off > REACH:
+			continue
+		# Behind the trunk, from where the enemy is.
+		candidates.append([p - Vector2(dir * 7.0, 0.0), along, off])
+	var stops: Array = []
+	for half in STOPS:
+		var best = null
+		var best_score := INF
+		for c in candidates:
+			var along: float = c[1]
+			if along < 0.08 + half * 0.45 or along > 0.5 + half * 0.42:
+				continue
+			var score: float = c[2] + random.randf() * 14.0
+			if score < best_score:
+				best_score = score
+				best = c
+		if best != null:
+			stops.append([best[0].x, best[0].y, random.randf_range(HOLD.x, HOLD.y)])
+	return stops

@@ -41,6 +41,7 @@ var raids := Raids.new()
 var campaign := Campaign.new()
 var life := TrenchLife.new()
 var mutiny := Mutiny.new()
+var landscape := Landscape.new()
 ## While true (the journal is open) the battlefield clock is held, as in the original's dispatches.
 var held := false
 
@@ -204,6 +205,7 @@ func new_game(mode := "classic", difficulty := "line") -> void:
 	raids.init_state()
 	campaign.init_state()
 	life.init_state()
+	landscape.init_state()
 	vision.reset()
 	held = false
 	G.started = true

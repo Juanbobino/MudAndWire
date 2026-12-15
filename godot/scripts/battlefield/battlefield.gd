@@ -57,6 +57,8 @@ var _dragging := false
 var _pressed := false
 var _soldier_layer: Node3D
 var _ground_material: ShaderMaterial
+## The trees, stumps, bushes and grass (Landscape).
+var landscape: LandscapeView
 var _ground_texture: ImageTexture
 var _ground_key := ""
 var _ground_check := 0.0
@@ -100,6 +102,9 @@ func _ready() -> void:
 	rear = RearArea.new()
 	rear.ground = _ground
 	add_child(rear)
+	landscape = LandscapeView.new()
+	landscape.ground = _ground
+	add_child(landscape)
 	props = TrenchProps.new()
 	add_child(props)
 	rear_fog = RearFog.new()
@@ -148,6 +153,7 @@ func _ready() -> void:
 	selection_box.add_child(border)
 	Game.game_started.connect(rebuild)
 	Game.selection_changed.connect(_refresh_selection)
+	Game.craters_changed.connect(_sink_holes)
 
 
 ## Rebuilds the terrain and soldiers for a new battle.
@@ -157,6 +163,7 @@ func rebuild() -> void:
 	if Game.G.links[2].dug:
 		_dug_links.append("sap")
 	_build_relief()
+	landscape.build()
 	_ground_key = ""
 	_ground_check = 0.0
 	for child in _soldier_layer.get_children():
@@ -192,6 +199,22 @@ func _apply_view() -> void:
 func _build_relief() -> void:
 	TrenchTerrain.build_relief(Game.central_sap_built())
 	terrain.mesh = TrenchTerrain.build()
+	_sink_holes()
+
+
+## Sinks the shell holes, old and new, into the open ground.
+func _sink_holes() -> void:
+	if Game.G.is_empty():
+		return
+	TrenchTerrain.set_holes(Game.landscape.holes())
+	var list := Array(TrenchTerrain.holes)
+	list.resize(TrenchTerrain.MAX_HOLES)
+	for i in list.size():
+		if list[i] == null:
+			list[i] = Vector4.ZERO
+	_ground_material.set_shader_parameter("holes", PackedVector4Array(list))
+	_ground_material.set_shader_parameter("hole_count", TrenchTerrain.holes.size())
+	_ground_material.set_shader_parameter("lift", TrenchTerrain.LIFT)
 
 
 ## Repaints the ground picture when what it shows has changed (craters, wire,

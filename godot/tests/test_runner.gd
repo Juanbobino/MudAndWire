@@ -15,6 +15,7 @@ func _ready() -> void:
 	_test_routes()
 	_test_moves()
 	_test_terrain()
+	_test_landscape()
 	_test_combat_rules()
 	_test_sight()
 	_test_trench_capture()
@@ -153,13 +154,38 @@ func _test_moves() -> void:
 	check(sent <= Config.CAP - Game.in_t(1, 0).size(), "moves respect trench capacity")
 
 
+func _test_landscape() -> void:
+	Game.new_game("classic", "line")
+	var G := Game.G
+	check(G.trees.size() > 60, "the battlefield has its trees, stumps and bushes")
+	check(G.trees.any(func(t): return t.kind in ["snag", "stump", "log"] and t.x > Config.XS[2] and t.x < Config.XS[3]), "shattered trees stand in no man's land")
+	check(G.craters.filter(func(c): return c.get("old", false)).size() == 48, "old shell holes pock the ground before the battle")
+	var stops: Array = Game.landscape.plan_cover(Vector2(Config.XS[2] + 20, 258), Vector2(Config.XS[3] - 12, 258), 4)
+	for k in 12:
+		if not stops.is_empty():
+			break
+		stops = Game.landscape.plan_cover(Vector2(Config.XS[2] + 20, 258), Vector2(Config.XS[3] - 12, 258), 100 + k)
+	check(not stops.is_empty() and stops.size() <= Landscape.STOPS, "a man crossing no man's land finds cover on his way")
+	check(stops.all(func(c): return c[0] > Config.XS[2] + 40 and c[0] < Config.XS[3] - 20), "his cover lies between the lines")
+	var back: Array = Game.landscape.plan_cover(Vector2(Config.XS[3] - 20, 258), Vector2(Config.XS[2] + 12, 258), 4)
+	check(back.size() <= Landscape.STOPS, "an enemy crossing the other way plans cover too")
+	var lane := {}
+	var seen_cover := false
+	for k in 101:
+		var p := Game.combat._covered(lane, 4, Vector2(Config.XS[2] + 20, 258), Vector2(Config.XS[3] - 12, 258), k / 100.0, 40.0)
+		seen_cover = seen_cover or p.get("cover", false)
+	var end := Game.combat._covered(lane, 4, Vector2(Config.XS[2] + 20, 258), Vector2(Config.XS[3] - 12, 258), 1.0, 40.0)
+	check(lane.cover.is_empty() or seen_cover, "a man with cover planned goes down in it on the way")
+	near(end.x, Config.XS[3] - 12, "and still reaches the far trench on time")
+
+
 func _test_terrain() -> void:
 	Game.new_game("classic", "line")
 	TrenchTerrain.build_relief(false)
 	var mesh := TrenchTerrain.build()
 	check(mesh.get_surface_count() == 1, "terrain mesh builds")
 	near(TrenchTerrain.relief_at(Vector2(Game.trench_x_at(2, 258), 258)), -15.0, "trench floor is fifteen units down")
-	near(TrenchTerrain.relief_at(Vector2(500, 258)), 0.0, "no man's land is ground level")
+	check(absf(TrenchTerrain.relief_at(Vector2(500, 258))) < TrenchTerrain.LUMPS_FIELD * 1.4, "no man's land is near ground level, rough but not dug")
 	check(TrenchTerrain.relief_at(Vector2(Game.trench_x_at(2, 258) - 22, 258)) > 0.5, "trench lips are raised")
 	var step := TrenchTerrain.relief_at(TrenchTerrain.across(2, 258, TrenchTerrain.STEP_OFFSET).p)
 	check(step > -10.0 and step < -3.0, "the fire step is half way up the enemy-side wall")
@@ -329,8 +355,9 @@ func _test_artillery() -> void:
 	run_for(4.5, func(): return not G.shells.is_empty())
 	check(G.shells.size() == 1, "the shell leaves after the crew lays the gun")
 	run_for(5.0, func(): return G.shells.is_empty())
-	check(G.shells.is_empty() and G.craters.size() == 1, "the shell lands and leaves a crater")
-	check(G.craters[0].payload == "he" and G.craters[0].radius >= 16 and G.craters[0].radius <= 23, "a high-explosive crater is 16 to 23 across")
+	var fresh: Array = G.craters.filter(func(c): return not c.get("old", false))
+	check(G.shells.is_empty() and fresh.size() == 1, "the shell lands and leaves a crater")
+	check(fresh[0].payload == "he" and fresh[0].radius >= 16 and fresh[0].radius <= 23, "a high-explosive crater is 16 to 23 across")
 	# A direct trench hit.
 	G.trenches[3].cond = 100.0
 	var stock: int = G.trenches[3].rifleStock

@@ -302,12 +302,14 @@ static func field_art() -> String:
 		[548, 149, 23, 17, "water"], [564, 171, 8, 6], [383, 189, 11, 9], [457, 217, 23, 16], [479, 231, 12, 10, "mud"], [622, 244, 16, 12],
 		[525, 274, 11, 8], [401, 317, 21, 15, "water"], [425, 311, 9, 7], [578, 343, 24, 18, "mud"], [558, 367, 13, 10], [477, 401, 20, 14],
 		[608, 418, 11, 9], [379, 475, 10, 7], [531, 486, 19, 14, "mud"], [592, 513, 16, 11]]
+	var placed: Array = []
 	for half in 2:
 		for hole in holes:
 			var x: float = hole[0]
 			var y: float = hole[1]
 			var cx := 1000 - x + (random.next() - 0.5) * 10 if half else x
 			var cy := 520 + y + (random.next() - 0.5) * 12 if half else y
+			placed.append([float(jr(cx)), float(jr(cy)), float(hole[2]), float(hole[3])])
 			marks.append(shell_hole_art(cx, cy, hole[2], hole[3], hole[4] if hole.size() > 4 else "", floori(random.next() * 1e7)))
 	for i in 27:
 		var x := jr(368 + random.next() * 264)
@@ -320,7 +322,21 @@ static func field_art() -> String:
 	# The original fills no man's land with this as an SVG pattern; Godot's SVG
 	# renderer has no patterns, so field_scars() lays out the tiles itself.
 	_cache.field = "<g id=\"field-scars-tile\">%s</g>" % "".join(marks)
+	# The tile repeats every 1040 down no man's land (field_scars).
+	var all: Array = []
+	for k in [-1, 0, 1]:
+		for h in placed:
+			all.append([h[0], h[1] + k * 1040.0, h[2], h[3]])
+	_cache.fieldHoles = all
 	return _cache.field
+
+
+## The shell holes painted into no man's land, [x, y, rx, ry], where they
+## lie on the map (Landscape cover, TrenchTerrain dips).
+static func field_holes() -> Array:
+	if not _cache.has("fieldHoles"):
+		field_art()
+	return _cache.fieldHoles
 
 
 ## The field-scars pattern tiled down no man's land, each tile clipped to its cell.
