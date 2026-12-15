@@ -211,6 +211,8 @@ func _parse_capture_args() -> void:
 			_capture.hour = float(arg.get_slice("=", 1))
 		elif arg.begins_with("--burst-delay="):
 			_capture.burst = float(arg.get_slice("=", 1))
+		elif arg.begins_with("--aim="):
+			_capture.aim = arg.get_slice("=", 1)
 		elif arg.begins_with("--shell="):
 			_capture.shell = arg.get_slice("=", 1)
 		elif arg.begins_with("--command="):
@@ -417,6 +419,18 @@ func _parse_capture_args() -> void:
 	if "--sight" in OS.get_cmdline_user_args():
 		hud.orders.sight_shown = true
 		battlefield.sight.enabled = true
+	if "--mutiny" in OS.get_cmdline_user_args():
+		# Four broken men in the front line and one in the support trench.
+		var front: Array = Game.in_t(Game.G.F, 0).filter(func(s): return s.role == "line")
+		var support: Array = Game.in_t(Game.G.F - 1, 0).filter(func(s): return s.role == "line")
+		for s in front.slice(0, 4) + support.slice(0, 1):
+			s.morale = 5.0
+		Game.G.mutinyForce = true
+		Game.G.mutinyClock = 1.0
+	if _capture.has("aim"):
+		# Aiming the field gun, the pointer at the middle of the screen.
+		battlefield.set_aim(str(_capture.aim))
+		Input.warp_mouse(get_viewport().get_visible_rect().size / 2.0)
 	if "--speed-menu" in OS.get_cmdline_user_args():
 		hud.toggle_speed_menu()
 	if "--paused" in OS.get_cmdline_user_args():

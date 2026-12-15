@@ -164,7 +164,7 @@ func cannon_at(x: float, y: float, kind := "he") -> bool:
 		"elapsed": 0.0, "arc": 48.0, "side": 0, "kind": "ground",
 		"gas": kind == "gas", "smoke": kind == "smoke",
 	})
-	G.lastArtilleryTarget = {"x": x, "y": y, "r": shell.scatterRadius, "until": G.seconds + 15}
+	G.lastArtilleryTarget = {"x": x, "y": y, "r": shell.scatterRadius, "until": G.seconds + 15, "kind": kind}
 	var rear_delay := 4.0 if Game.combat.isolated(G.F) else 0.0
 	Game.later(4.0 + rear_delay * 2.0, "gun", {
 		"shell": shell, "message": "The shell is away. Impact may scatter from the marked aim point.",

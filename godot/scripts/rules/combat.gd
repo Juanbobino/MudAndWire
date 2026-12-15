@@ -872,6 +872,7 @@ func begin_retreat_walk(s: Variant, to: int, start: Dictionary, target: Dictiona
 func advance_retreat_walks(dt: float) -> void:
 	if G.retreats.is_empty():
 		return
+	var broken: Array = []
 	for r in G.retreats:
 		var s = Game.by_id(r.id)
 		if s == null or not s.alive:
@@ -886,7 +887,12 @@ func advance_retreat_walks(dt: float) -> void:
 		s.moveTarget = null
 		s.idleNext = G.seconds + Game.rnd(12, 30)
 		r.done = true
+		if r.has("fate"):
+			broken.append([s, r])
 	G.retreats = G.retreats.filter(func(r): return not r.get("done", false))
+	# Deserters walk on, and a man gone over alone falls (Mutiny).
+	for pair in broken:
+		Game.mutiny.arrived(pair[0], pair[1])
 
 
 func launch(side: int, ids: Array, stage: Variant = null) -> void:

@@ -40,6 +40,7 @@ var command := Command.new()
 var raids := Raids.new()
 var campaign := Campaign.new()
 var life := TrenchLife.new()
+var mutiny := Mutiny.new()
 ## While true (the journal is open) the battlefield clock is held, as in the original's dispatches.
 var held := false
 
@@ -890,6 +891,7 @@ func tick(dt: float) -> void:
 	G.smoke = G.smoke.filter(func(c): return c.age < 45)
 	_advance_moves(dt)
 	life.step(dt)
+	mutiny.step(dt)
 	duties.step(dt)
 	gun_crews.step(dt)
 	command.step(dt)

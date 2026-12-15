@@ -109,8 +109,8 @@ func _ready() -> void:
 	machine_guns = MachineGuns.new()
 	machine_guns.ground = _ground
 	add_child(machine_guns)
-	_aim_ring = _ring(Color(0.95, 0.84, 0.48, 0.85))
-	_target_ring = _ring(Color(0.95, 0.84, 0.48, 0.45))
+	_aim_ring = _ring(AIM_COLOURS.he)
+	_target_ring = _ring(AIM_COLOURS.he)
 	for t in Config.XS.size():
 		var flag := TrenchFlag.new(t)
 		flags.append(flag)
@@ -711,19 +711,74 @@ func _update_porters(delta: float, light: Color) -> void:
 
 
 ## A flat ring on the ground, scaled to a radius in map units.
+## The field gun's aiming mark, by shell: high explosive, smoke, gas.
+const AIM_COLOURS := {"he": Color("#f2c66d"), "artillery": Color("#f2c66d"), "smoke": Color("#e2ded2"), "gas": Color("#cdd67e")}
+## Room round the scatter circle for the outer ticks (the mark's quad is
+## this much wider than the circle).
+const AIM_MARGIN := 1.25
+## The aiming mark laid on the ground: the scatter circle filled faintly,
+## a dashed edge that turns slowly, a ring that pulses out from the centre,
+## cross ticks and a centre dot, each line a steady width on screen and
+## edged dark so it reads on mud, smoke and night alike. The same mark,
+## still and fading, shows the last target.
+const AIM_SHADER := """
+shader_type spatial;
+render_mode unshaded, cull_disabled, depth_draw_never, depth_test_disabled, blend_mix;
+uniform vec4 colour : source_color = vec4(0.95, 0.78, 0.43, 1.0);
+uniform float live = 1.0;
+uniform float fade = 1.0;
+uniform float clock = 0.0;
+const float MARGIN = 1.25;
+
+// Coverage of a line `dist` away (in mark units) `px` pixels wide.
+float line(float dist, float px, float unit) {
+	return 1.0 - smoothstep(px * 0.5 * unit - unit * 0.6, px * 0.5 * unit + unit * 0.6, abs(dist));
+}
+
+void fragment() {
+	vec2 p = (UV - 0.5) * 2.0 * MARGIN;
+	float d = length(p);
+	float unit = max(fwidth(d), 1e-4);
+	float angle = atan(p.y, p.x);
+	// The faint fill of the scatter circle, deepest at its edge.
+	float fill = (0.07 + 0.11 * d * d) * (1.0 - smoothstep(1.0 - unit, 1.0 + unit, d));
+	// The edge: dashed and turning while aiming, whole for the last target.
+	float dashes = mix(1.0, smoothstep(0.35, 0.45, abs(fract(angle / TAU * 28.0 + clock * 0.06) - 0.5) * 2.0), live);
+	float edge = line(d - 1.0, 2.4, unit) * dashes;
+	float edge_dark = line(d - 1.0, 5.0, unit) * dashes;
+	float inner = line(d - 0.5, 1.2, unit) * 0.45;
+	// A ring pulsing out from the centre to the edge.
+	float beat = fract(clock * 0.7);
+	float pulse = live * line(d - mix(0.15, 1.0, beat), 1.6, unit) * (1.0 - beat) * 0.8;
+	// Cross ticks: inside round the centre, and outside the edge.
+	vec2 a = abs(p);
+	float along = min(a.x, a.y);
+	float reach = max(a.x, a.y);
+	float tick_in = step(0.12, reach) * step(reach, 0.34);
+	float tick_out = step(1.04, reach) * step(reach, 1.2);
+	float cross = (1.0 - smoothstep(unit * 0.7, unit * 1.9, along)) * max(tick_in, tick_out);
+	float cross_dark = (1.0 - smoothstep(unit * 1.6, unit * 3.2, along)) * max(tick_in, tick_out);
+	float dot = 1.0 - smoothstep(0.03, 0.03 + unit * 1.5, d);
+	float bright = clamp(edge + inner + pulse + cross + dot, 0.0, 1.0);
+	float dark = clamp(edge_dark + cross_dark, 0.0, 1.0) * 0.55;
+	vec3 shade = mix(vec3(0.08, 0.07, 0.05), colour.rgb, bright / max(bright + dark * (1.0 - bright), 1e-4));
+	ALBEDO = mix(colour.rgb, shade, step(0.001, bright + dark));
+	ALPHA = clamp(max(fill, bright + dark * (1.0 - bright)), 0.0, 1.0) * fade * mix(0.7, 1.0, live);
+}
+"""
+
+
 func _ring(colour: Color) -> MeshInstance3D:
-	var torus := TorusMesh.new()
-	torus.inner_radius = 0.94
-	torus.outer_radius = 1.0
-	torus.rings = 48
-	var m := StandardMaterial3D.new()
-	m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-	m.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-	m.albedo_color = colour
-	m.no_depth_test = true
+	var plane := PlaneMesh.new()
+	plane.size = Vector2(2.0, 2.0)
+	var m := ShaderMaterial.new()
+	var shader := Shader.new()
+	shader.code = AIM_SHADER
+	m.shader = shader
+	m.set_shader_parameter("colour", colour)
 	m.render_priority = 2
 	var node := MeshInstance3D.new()
-	node.mesh = torus
+	node.mesh = plane
 	node.material_override = m
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	node.visible = false
@@ -731,10 +786,15 @@ func _ring(colour: Color) -> MeshInstance3D:
 	return node
 
 
-func _place_ring(ring: MeshInstance3D, p: Vector2, radius: float) -> void:
+func _place_ring(ring: MeshInstance3D, p: Vector2, radius: float, kind := "he", live := true, fade := 1.0) -> void:
 	ring.visible = true
 	ring.position = TrenchTerrain.world(p.x, p.y, 0.8 if rig.view == "top" else _ground(p) + 0.1)
-	ring.scale = Vector3(radius * S, 0.2, radius * S)
+	ring.scale = Vector3.ONE * radius * AIM_MARGIN * S
+	var m: ShaderMaterial = ring.material_override
+	m.set_shader_parameter("colour", AIM_COLOURS.get(kind, AIM_COLOURS.he))
+	m.set_shader_parameter("live", 1.0 if live else 0.0)
+	m.set_shader_parameter("fade", fade)
+	m.set_shader_parameter("clock", Time.get_ticks_msec() / 1000.0)
 
 
 ## The scatter circle under the cursor while aiming, and the last target for 15 s.
@@ -744,12 +804,13 @@ func _update_rings() -> void:
 		set_aim("")
 	if aiming != "":
 		var p := rig.screen_to_map(get_viewport().get_mouse_position())
-		_place_ring(_aim_ring, p, Game.artillery.scatter(p.x, p.y))
+		_place_ring(_aim_ring, p, Game.artillery.scatter(p.x, p.y), aiming)
 	else:
 		_aim_ring.visible = false
 	var last = G.get("lastArtilleryTarget")
 	if last != null and G.seconds < last.until:
-		_place_ring(_target_ring, Vector2(last.x, last.y), last.r)
+		_place_ring(_target_ring, Vector2(last.x, last.y), last.r, str(last.get("kind", "he")), false,
+			clampf((last.until - G.seconds) / 3.0, 0.0, 1.0))
 	else:
 		_target_ring.visible = false
 
