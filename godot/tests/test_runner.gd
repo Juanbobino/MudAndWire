@@ -16,6 +16,7 @@ func _ready() -> void:
 	_test_moves()
 	_test_terrain()
 	_test_landscape()
+	_test_quiet_life()
 	_test_combat_rules()
 	_test_sight()
 	_test_trench_capture()
@@ -177,6 +178,35 @@ func _test_landscape() -> void:
 	var end := Game.combat._covered(lane, 4, Vector2(Config.XS[2] + 20, 258), Vector2(Config.XS[3] - 12, 258), 1.0, 40.0)
 	check(lane.cover.is_empty() or seen_cover, "a man with cover planned goes down in it on the way")
 	near(end.x, Config.XS[3] - 12, "and still reaches the far trench on time")
+
+
+func _test_quiet_life() -> void:
+	Game.new_game("classic", "line")
+	var G := Game.G
+	# A thunderstorm is heavy rain with more: the guns shoot wider.
+	G.weather = "Heavy rain"
+	G.weatherLeft = 100.0
+	G.storm = false
+	var wet := Game.artillery.scatter(500, 260)
+	G.storm = true
+	check(Game.is_storm(), "a storm counts as heavy rain with lightning")
+	check(Game.artillery.scatter(500, 260) > wet, "the guns shoot wider in a thunderstorm")
+	G.weatherLeft = 0.0
+	G.nextEvent = 100.0
+	Game.artillery._weather_step(0.1)
+	check(not Game.is_storm() and not G.storm, "the storm ends with the rain")
+	# A sentry on the periscope ducks for a while when the sniper fires, then stands again.
+	var s: Dictionary = Game.in_t(G.F, 0).filter(func(x): return x.role == "line")[0]
+	Game.life.set_idle(s, "watch", 30.0)
+	s.idle.ping = G.seconds + 5.0
+	check(not TrenchLife.ducking(s.idle, G.seconds + 4.0), "the sentry watches until the round comes")
+	check(TrenchLife.ducking(s.idle, G.seconds + 5.5), "he ducks when it strikes")
+	check(not TrenchLife.ducking(s.idle, G.seconds + 8.0), "and is back at the periscope after")
+	Game.life.begin_watch(s)
+	check(s.idle.kind == "watch" and (s.idle.ping < 0.0 or (s.idle.ping >= s.idle.start and s.idle.ping < s.idle.end)),
+		"a sniper's round, if any, comes while he is on watch")
+	for kind in ["brew", "doze", "watch"]:
+		check(TrenchLife.NAMES.has(kind), "the journal can name '%s'" % kind)
 
 
 func _test_terrain() -> void:

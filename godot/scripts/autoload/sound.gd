@@ -206,7 +206,7 @@ func _tone_clip(f0: float, f1: float, duration: float, wave: String) -> AudioStr
 		var t := minf(1.0, float(i) / RATE / duration)
 		var freq := f0 * pow(end / f0, t)
 		phase = fmod(phase + freq / RATE, 1.0)
-		var v := sin(phase * TAU) if wave == "sine" else 1.0 - 4.0 * absf(phase - 0.5)
+		var v := sin(phase * TAU) if wave == "sine" else (phase * 2.0 - 1.0 if wave == "sawtooth" else 1.0 - 4.0 * absf(phase - 0.5))
 		out[i] = v * _envelope(i, 0.025, duration)
 	_clips[key] = _to_wav(out)
 	return _clips[key]
@@ -369,6 +369,34 @@ func ambient(kind: String, pan := 0.0) -> void:
 			# A lorry or a limber on the road behind their lines.
 			_tone_event("ambient", 52.0, 58.0, 0.012, 3.2, "triangle", pan)
 			_noise_event("ambient", 0.01, 3.0, 140.0, pan)
+		"thunder":
+			# Near (pan in -1..1, `near` folded into how loud): a crack, then
+			# the long roll; far off only the roll, low and soft.
+			var near := _random.randf()
+			if near > 0.55:
+				_noise_event("ambient", 0.09 * near, 0.35, 1400.0, pan)
+			_noise_event("ambient", 0.16 + near * 0.12, 3.2 + near, 95.0, pan, 0.05)
+			_noise_event("ambient", 0.08, 2.4, 180.0, -pan * 0.5, 0.6)
+			_tone_event("ambient", 46.0, 28.0, 0.03 + near * 0.02, 2.6, "sine", pan, 0.1)
+		"far_guns":
+			# Aircraft guns high and far off: a short faint rattle.
+			for i in 5 + _random.randi() % 4:
+				_noise_event("ambient", 0.012, 0.04, 1500.0, pan, i * 0.075)
+		"caw":
+			# A crow: two or three harsh calls.
+			for i in 2 + _random.randi() % 2:
+				# Pitches on a coarse grid, so few clips are rendered and cached.
+				var f := 520.0 + _random.randi_range(0, 3) * 30.0
+				_tone_event("ambient", f, f * 0.78, 0.012, 0.22, "sawtooth", pan, i * 0.32)
+				_noise_event("ambient", 0.006, 0.2, 1200.0, pan, i * 0.32)
+		"birdsong":
+			# A lark going up at first light: quick high trills.
+			for i in 6 + _random.randi() % 6:
+				var f := 2600.0 + _random.randi_range(0, 5) * 300.0
+				_tone_event("ambient", f, f * (1.1 if i % 2 == 0 else 0.86), 0.0035, 0.07, "sine", pan, i * 0.11)
+		"flap":
+			for i in 4:
+				_noise_event("ambient", 0.01, 0.06, 700.0, pan, i * 0.09)
 		"bugle":
 			var notes := [261.63, 329.63, 392.0, 329.63, 392.0, 523.25]
 			for i in notes.size():
@@ -411,9 +439,11 @@ func mix(delta: float, plane_progress: float) -> void:
 	var rain: bool = G.weather == "Heavy rain"
 	var busy: bool = G.assault.any(func(a): return a != null) or G.attackPending
 	var amb := _group_volume("ambient")
-	_set_bed("wind", 0.028 * (1.0 - night * 0.24) * (1.3 if rain else 1.0) * amb, delta)
+	# Gusts swell the wind (AtmosphereOverlay.gust; about 0.16 in a light breeze).
+	var blow := 0.6 + AtmosphereOverlay.gust * 2.6
+	_set_bed("wind", 0.028 * (1.0 - night * 0.24) * (1.3 if rain else 1.0) * blow * amb, delta, 0.5)
 	_set_bed("hiss", (0.006 if rain else 0.0) * amb, delta, 0.65)
-	_set_bed("rain", (0.13 if rain else 0.0) * amb, delta, 0.65)
+	_set_bed("rain", (0.13 if rain else 0.0) * (1.35 if Game.is_storm() else 1.0) * amb, delta, 0.65)
 	_set_bed("rumble", (0.025 if busy else 0.007) * (1.0 - night * 0.4) * amb, delta)
 	var plane: bool = plane_progress >= 0.0 and settings.backgroundEffects
 	_set_bed("plane", (0.11 if plane else 0.0) * amb, delta, 0.55 if plane else 0.65)

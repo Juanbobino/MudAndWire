@@ -16,9 +16,11 @@ const FRIENDLY_GUN := Vector2(-42, 274)
 const ENEMY_GUN := Vector2(1000, 240)
 ## MW_COMBAT.artillery: scatter radius terms.
 const SCATTER := {
-	"base": 10.0, "rangePer100": 2.7, "wind": 6.0, "rain": 10.0, "fog": 15.0, "night": 10.0,
+	"base": 10.0, "rangePer100": 2.7, "wind": 6.0, "rain": 10.0, "storm": 8.0, "fog": 15.0, "night": 10.0,
 	"equipment": 0.18, "enemy": 1.22, "min": 7.0, "max": 88.0,
 }
+## The share of rain that comes as a thunderstorm.
+const STORM_CHANCE := 0.35
 const WIRE_RADIUS := 22.0
 const WIRE_CHANCE := 0.78
 const WIRE_DAMAGE := 85.0
@@ -49,7 +51,7 @@ func scatter(x: float, y: float, side := 0) -> float:
 	var origin := ENEMY_GUN if side else FRIENDLY_GUN
 	var s: Dictionary = G.sides[side]
 	var r: float = SCATTER.base + Vector2(x, y).distance_to(origin) / 100.0 * SCATTER.rangePer100 + SCATTER.wind \
-		+ (SCATTER.rain if Game.is_rain() else 0.0) + G.fog * SCATTER.fog \
+		+ (SCATTER.rain if Game.is_rain() else 0.0) + (SCATTER.storm if Game.is_storm() else 0.0) + G.fog * SCATTER.fog \
 		+ (SCATTER.night if Game.is_night() else 0.0) + (100.0 - s.get("equipment", 100.0)) * SCATTER.equipment
 	if side:
 		r *= SCATTER.enemy
@@ -480,7 +482,9 @@ func _weather_step(dt: float) -> void:
 	G.weatherLeft = maxf(0.0, G.weatherLeft - dt)
 	if Game.is_rain() and G.weatherLeft == 0:
 		G.weather = "Clear"
-		Game.msg("The heavy rain eases; movement returns to normal.")
+		Game.msg("The storm blows itself out and the rain eases; movement returns to normal." if G.get("storm", false) \
+			else "The heavy rain eases; movement returns to normal.")
+		G.storm = false
 	G.nextEvent -= dt
 	if G.nextEvent > 0:
 		return
@@ -488,7 +492,13 @@ func _weather_step(dt: float) -> void:
 	if event < 0.55:
 		G.weather = "Heavy rain"
 		G.weatherLeft = Game.rnd(120, 240)
-		Game.msg("HEAVY RAIN settles over the sector. The approaches and communication trenches turn to mud; movement and recovery slow.")
+		# Now and then the rain comes with a storm: thunder, lightning and a
+		# hard wind, and the guns shoot wider still.
+		G.storm = Game.rng.randf() < STORM_CHANCE
+		if G.storm:
+			Game.msg("A THUNDERSTORM breaks over the sector. Lightning, a hard wind and driving rain: the trenches flood, movement slows and the guns shoot wide.")
+		else:
+			Game.msg("HEAVY RAIN settles over the sector. The approaches and communication trenches turn to mud; movement and recovery slow.")
 	elif event < 0.88:
 		G.wind *= -1
 		Game.msg("The wind shifts %s. Check it before ordering gas." % ("toward the enemy" if G.wind == 1 else "back toward your trenches"))

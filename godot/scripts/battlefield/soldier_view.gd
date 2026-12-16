@@ -52,6 +52,10 @@ var _gait_distance := 0.0
 var _gait_dir := Vector2(1, 0)
 var _gait_last := Vector2.INF
 var _smoke: Node3D
+## The little stove and its steam, the sleeper's z, the sentry's periscope.
+var _cues: Node3D
+var _cue_clock := 0.0
+static var _periscope_texture: Texture2D
 var _selected := false
 var _shown_selected := false
 ## The selected soldier's rounds and morale, under his feet (troopSvg).
@@ -66,7 +70,8 @@ static func frame(key: String) -> Dictionary:
 	var kind := key.get_slice("-", 1)
 	var sheet_key := "gunner" if kind == "gunner" else ("march" if kind.begins_with("march") \
 		else ("idle" if kind == "ease" or kind == "cower" or kind == "guard" or kind.begins_with("cards") or kind.begins_with("climb") \
-			or kind.begins_with("letter") or kind.begins_with("clean") else key.get_slice("-", 0)))
+			or kind.begins_with("letter") or kind.begins_with("clean") or kind.begins_with("brew") or kind.begins_with("doze") \
+			else key.get_slice("-", 0)))
 	var sheet: String = Config.SOLDIER_SHEETS[sheet_key]
 	var vb: Array = Config.FRAME_VIEWBOX[key]
 	var m: Array = Config.FRAME_METRICS[key]
@@ -504,6 +509,111 @@ func _update_smoke(on: bool, flip: bool, delta: float, light: Color) -> void:
 		s.modulate = colour
 
 
+## The periscope: a dark box on a pole, its glass catching the light.
+static func _periscope() -> Texture2D:
+	if _periscope_texture == null:
+		var image := Image.create(5, 22, false, Image.FORMAT_RGBA8)
+		var wood := Color("#3b3328")
+		for y in 22:
+			image.set_pixel(2, y, wood)
+			if y > 3:
+				image.set_pixel(1, y, wood.darkened(0.25))
+		for y in 5:
+			for x in 5:
+				image.set_pixel(x, y, wood if y > 0 and x < 4 else Color("#211d17"))
+		image.set_pixel(3, 2, Color("#9fb4b8"))
+		image.set_pixel(3, 3, Color("#d8e4e2"))
+		_periscope_texture = ImageTexture.create_from_image(image)
+	return _periscope_texture
+
+
+func _build_cues() -> void:
+	_cues = Node3D.new()
+	add_child(_cues)
+	# 0: flame, 1: embers' glow, 2-4: steam, 5: z, 6: periscope.
+	_cues.add_child(_cue_sprite(Color("#f0a04a"), 3.4))
+	_cues.add_child(_cue_sprite(Color("#ffe3a0"), 1.8))
+	for i in 3:
+		_cues.add_child(_cue_sprite(Color("#eeece6"), 2.8 + i * 0.8))
+	var z := Label3D.new()
+	z.text = "z"
+	z.font_size = 40
+	z.outline_size = 8
+	z.outline_modulate = Color(0.1, 0.1, 0.08, 0.8)
+	z.pixel_size = S * 0.14
+	z.billboard = BaseMaterial3D.BILLBOARD_ENABLED
+	z.no_depth_test = true
+	z.render_priority = 2
+	z.set_meta("colour", Color("#efe6cc"))
+	_cues.add_child(z)
+	var scope := _cue_sprite(Color.WHITE, 1.0)
+	scope.texture = _periscope()
+	scope.pixel_size = S * 0.9
+	scope.no_depth_test = false
+	scope.render_priority = 0
+	_cues.add_child(scope)
+
+
+## Places one cue at map units (x ahead, y up negative) from the soldier, as the smoke does.
+func _cue_at(node: Node3D, x: float, y: float, dir: float) -> void:
+	var lift: float = Config.FEET_OFFSET + sprite.position.y / S
+	if node is Sprite3D:
+		var scale: float = node.pixel_size / S
+		node.offset = Vector2(x * dir, lift - y) / scale
+	elif node is Label3D:
+		var scale: float = node.pixel_size / S
+		node.offset = Vector2(x * dir, lift - y) / scale
+
+
+func _update_cues(kind: String, flip: bool, delta: float, light: Color) -> void:
+	if kind not in ["brew", "doze", "watch"]:
+		if _cues != null:
+			_cues.visible = false
+		return
+	if _cues == null:
+		_build_cues()
+	_cues.visible = true
+	_cue_clock += delta
+	var dir := -1.0 if flip else 1.0
+	var parts := _cues.get_children()
+	for i in parts.size():
+		parts[i].visible = false
+	match kind:
+		"brew":
+			# A Tommy cooker at his feet: a flickering flame under the tin, steam off it.
+			var flicker := 0.8 + 0.25 * sin(_cue_clock * 23.0 + soldier_id) * sin(_cue_clock * 7.0)
+			for i in 2:
+				var f: Sprite3D = parts[i]
+				f.visible = true
+				f.scale = Vector3.ONE * flicker
+				_cue_at(f, 9.8, 16.2 - i * 0.5, dir)
+				f.modulate = f.get_meta("colour")
+			for i in 3:
+				var puff: Sprite3D = parts[2 + i]
+				var phase := fmod(_cue_clock * 0.45 + i / 3.0, 1.0)
+				puff.visible = true
+				_cue_at(puff, 9.6 + phase * 2.5 + sin(phase * 6.0 + i) * 0.8, 12.0 - phase * 13.0, dir)
+				var c: Color = puff.get_meta("colour") * light
+				c.a = 0.55 * (1.0 - phase)
+				puff.modulate = c
+		"doze":
+			var z: Label3D = parts[5]
+			var phase := fmod(_cue_clock / 2.6 + soldier_id * 0.37, 1.0)
+			z.visible = true
+			z.text = "z" if phase < 0.5 else "Z"
+			_cue_at(z, 3.0 + phase * 5.0, 2.0 - phase * 10.0, dir)
+			var c: Color = z.get_meta("colour")
+			c.a = sin(phase * PI) * 0.85
+			z.modulate = c
+			z.outline_modulate.a = c.a * 0.8
+		"watch":
+			var scope: Sprite3D = parts[6]
+			scope.visible = true
+			# Held up before his face, its head over the parapet.
+			_cue_at(scope, 5.0, -14.0, dir)
+			scope.modulate = light
+
+
 ## Updates the sprite from the soldier's state and position.
 func refresh(s: Dictionary, pose: Dictionary, delta: float, light: Color) -> void:
 	var colour := "blue" if s.side == 0 else "red"
@@ -542,18 +652,23 @@ func refresh(s: Dictionary, pose: Dictionary, delta: float, light: Color) -> voi
 		key = colour + "-injured"
 	elif pose_frame == "ready":
 		key = colour + "-ready"
-	elif pose_frame in ["ease", "look"]:
+	elif pose_frame in ["ease", "look", "watch"]:
 		key = colour + "-ease"
 	elif pose_frame == "cower":
 		key = colour + "-cower"
 	elif pose_frame == "guard":
 		key = colour + "-guard"
-	elif pose_frame in ["letter", "clean"] and not pose.walk:
-		# The pencil or the rag at work, each man in his own time.
-		key = "%s-%s%d" % [colour, pose_frame, int(Game.G.seconds / (0.9 if pose_frame == "letter" else 0.6) + s.id) % 2]
+	elif pose_frame in ["letter", "clean", "brew", "doze"] and not pose.walk:
+		# The pencil, the rag or the stirring hand at work, the sleeper's slow
+		# breathing, each man in his own time.
+		var beat: float = {"letter": 0.9, "clean": 0.6, "brew": 0.75, "doze": 2.2}[pose_frame]
+		key = "%s-%s%d" % [colour, pose_frame, int(Game.G.seconds / beat + s.id) % 2]
 	_track_gait(Vector2(pose.x, pose.y), pose.walk)
 	# Both sheets face right; the enemy is mirrored, and walkers turn to face their way.
 	var flip: bool = (s.side == 1) != bool(pose.flip)
+	if pose_frame == "watch":
+		# The sentry faces their line.
+		flip = TrenchTerrain.facing(s.t) < 0.0 if s.t >= 0 else flip
 	if pose_frame == "look" and not pose.walk:
 		# Looking about: turning one way, then the other.
 		flip = flip != (int(Game.G.seconds / 1.7 + s.id * 0.61) % 3 == 1)
@@ -583,6 +698,7 @@ func refresh(s: Dictionary, pose: Dictionary, delta: float, light: Color) -> voi
 	_update_stripe(s)
 	var idle = Game.life.visible_idle(s) if s.side == 0 and s.alive and s.role == "line" else null
 	_update_smoke(idle != null and idle.kind == "smoke" and not pose.walk, flip, delta, light)
+	_update_cues(pose_frame if not pose.walk else "", flip, delta, light)
 
 
 ## Where the rifle's tip is drawn now, in world space: the bullets of this

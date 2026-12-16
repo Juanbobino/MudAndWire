@@ -537,7 +537,7 @@ func bullet_step(dt: float) -> void:
 		b.x = b.tx
 		b.y = b.ty
 		b.done = true
-		G.impacts.append({"x": b.tx, "y": b.ty, "age": 0.0, "kind": "rifle" if b.rifle else "mg"})
+		G.impacts.append({"x": b.tx, "y": b.ty, "age": 0.0, "kind": "rifle" if b.rifle else "mg", "ux": b.get("ux", 0.0), "uy": b.get("uy", 0.0)})
 		pin_near(b.tx, b.ty, b.side, PIN_TIME if not b.rifle else (1.2 if Game.rng.randf() < 0.25 else 0.0))
 		if not b.hit or not b.id:
 			continue

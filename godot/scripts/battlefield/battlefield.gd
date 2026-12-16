@@ -59,6 +59,8 @@ var _soldier_layer: Node3D
 var _ground_material: ShaderMaterial
 ## The trees, stumps, bushes and grass (Landscape).
 var landscape: LandscapeView
+## Crows, passing flocks and wind-blown scraps.
+var field_life: FieldLife
 var _ground_texture: ImageTexture
 var _ground_key := ""
 var _ground_check := 0.0
@@ -105,6 +107,11 @@ func _ready() -> void:
 	landscape = LandscapeView.new()
 	landscape.ground = _ground
 	add_child(landscape)
+	field_life = FieldLife.new()
+	field_life.ground = _ground
+	field_life.landscape = landscape
+	field_life.rig = rig
+	add_child(field_life)
 	props = TrenchProps.new()
 	add_child(props)
 	rear_fog = RearFog.new()
@@ -164,6 +171,7 @@ func rebuild() -> void:
 		_dug_links.append("sap")
 	_build_relief()
 	landscape.build()
+	field_life.reset()
 	_ground_key = ""
 	_ground_check = 0.0
 	for child in _soldier_layer.get_children():
@@ -263,6 +271,8 @@ func _update_ground_tint() -> void:
 	var ground := Color("#c89c78").lerp(Color("#646f78"), k)
 	var units := Color("#e8d0b4").lerp(Color("#a9b3b8"), k)
 	var tint := Color.WHITE.lerp(ground, o) * Color.WHITE.lerp(units, o)
+	# Lightning lifts the night's shading off the ground for its instant.
+	tint = tint.lerp(Color(0.92, 0.95, 1.0), atmosphere.lightning * 0.7)
 	_ground_material.set_shader_parameter("tint", Vector3(tint.r, tint.g, tint.b))
 
 
@@ -320,10 +330,12 @@ func _process(delta: float) -> void:
 			soldiers.erase(id)
 	_update_porters(delta, light)
 	_update_rats(light)
+	field_life.refresh(light, rig.view == "top", delta)
 	_update_sector_labels()
 	_update_trench_hud()
 	for t in flags.size():
 		flags[t].configure(Game.owner(t) == 0, Game.G.wind)
+		flags[t].blow(AtmosphereOverlay.gust, AtmosphereOverlay.wind_clock)
 	rear.refresh(rig.view == "top")
 	machine_guns.refresh(light, rig.view == "top")
 	rear_fog.refresh(light, delta)
@@ -680,7 +692,19 @@ func _presented(s: Dictionary, pose: Dictionary) -> Dictionary:
 		shown.y = step.y
 		return shown
 	var idle = Game.life.visible_idle(s) if s.side == 0 else null
-	if idle != null and idle.kind in ["look", "letter", "clean"]:
+	if idle != null and idle.kind == "watch":
+		# The sentry stands on the fire step at the periscope, and ducks to the
+		# trench floor when a sniper's round smacks into the parapet by it.
+		var ducked := TrenchLife.ducking(idle, G.seconds)
+		var shown := pose.duplicate()
+		if not ducked:
+			var step: Vector2 = TrenchTerrain.across(s.t, pose.y, TrenchTerrain.STEP_OFFSET).p
+			shown.x = step.x
+			shown.y = step.y
+		shown.frame = "cower" if ducked else "watch"
+		_sniped(s, idle)
+		return shown
+	if idle != null and idle.kind in ["look", "letter", "clean", "brew", "doze"]:
 		var shown := pose.duplicate()
 		shown.frame = idle.kind
 		return shown
@@ -689,6 +713,21 @@ func _presented(s: Dictionary, pose: Dictionary) -> Dictionary:
 		shown.frame = "ease"
 		return shown
 	return pose
+
+
+## Sentries already shot at, by the start of their watch.
+var _sniped_at: Dictionary = {}
+
+
+## The sniper's round: a crack, and earth and sand off the parapet beside
+## the periscope, once, as the sentry ducks.
+func _sniped(s: Dictionary, idle: Dictionary) -> void:
+	if not TrenchLife.ducking(idle, Game.G.seconds) or _sniped_at.get(s.id, -1.0) == idle.start:
+		return
+	_sniped_at[s.id] = idle.start
+	var lip: Vector2 = TrenchTerrain.across(s.t, Game.pos_of(s).y + 4.0, TrenchTerrain.STEP_OFFSET + 6.0).p
+	effects.strike(lip, Vector2(-TrenchTerrain.facing(s.t), 0.0))
+	Sound.play("rifle", clampf((lip.x - 500.0) / 500.0, -0.8, 0.8), 1)
 
 
 ## A rifleman shows himself to shoot: he rises a moment before his round
@@ -910,7 +949,9 @@ func set_aim(kind: String) -> void:
 
 func _light_colour() -> Color:
 	var day := Game.daylight()
-	return Color(0.42, 0.44, 0.55).lerp(Color.WHITE, smoothstep(0.15, 0.6, day))
+	var light := Color(0.42, 0.44, 0.55).lerp(Color.WHITE, smoothstep(0.15, 0.6, day))
+	# Lightning shows the men up, a cold white, for an instant.
+	return light.lerp(Color(0.95, 0.97, 1.0), atmosphere.lightning * 0.8)
 
 
 func _update_daylight() -> void:
@@ -921,6 +962,12 @@ func _update_daylight() -> void:
 	sun.light_energy = lerpf(0.06, 0.72, smoothstep(0.1, 0.55, day)) * (1.0 - shade * 1.1)
 	sun.light_color = Color("#9fb0d6").lerp(Color("#ffe7c4"), smoothstep(0.1, 0.5, day)).lerp(Color("#b9c2bf"), shade * 1.5)
 	environment.environment.ambient_light_energy = lerpf(0.18, 0.42, day) * (1.0 - shade * 0.35)
+	# A lightning stroke: hard, cold light from high overhead, sharp shadows.
+	var flash := atmosphere.lightning
+	if flash > 0.0:
+		sun.light_energy += flash * 1.4
+		sun.light_color = sun.light_color.lerp(Color(0.86, 0.9, 1.0), flash)
+		environment.environment.ambient_light_energy += flash * 0.5
 
 
 func _refresh_selection() -> void:

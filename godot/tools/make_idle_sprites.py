@@ -10,6 +10,7 @@ original sheets for men out of the fighting, and for climbing the ladders.
            turn, the rifle slung across the back;
 - climbgrip: at the ladder's foot, bent over it with hands on the top rungs;
 - letter0-1, clean0-1: sitting alone, writing home or cleaning his rifle;
+- brew0-1, doze0-1: sitting alone over a mess tin of tea, or asleep;
 - guard:   hand to hand in a trench, crouched with the bayonet fixed;
 - cower:   pinned down, crouched against the trench wall, hands on the helmet.
 
@@ -179,7 +180,22 @@ def seated_frame(sheet, team, spec, task, step):
     strip_sling(c.img, team, round(c.px((0, 4.4))[1]))
     dy = spec["chest"]
     shoulder = c.px((-1.2, 4.6 + dy))
-    if task == "letter":
+    if task == "doze":
+        # Asleep where he sits: the head nodded down on his chest (lower
+        # still as he breathes out), the arms folded on his knees.
+        head_rows = round(c.px((0, 4.4 + dy))[1])
+        head = c.img.crop((0, 0, c.img.width, head_rows))
+        c.img.paste((0, 0, 0, 0), (0, 0, c.img.width, head_rows))
+        drop = 2 + step
+        c.img.alpha_composite(head, (2, drop))
+        hand = c.px((5.0, 9.4 + dy * 0.5))
+    elif task == "brew":
+        # A mess tin held over the little stove at his feet, given a stir.
+        tin = c.px((9.6, 12.6 + dy * 0.3))
+        paint_segment(c.img, (tin[0] - 1.6, tin[1]), (tin[0] + 1.6, tin[1]), 2.8, TIN, (40, 40, 36))
+        paint_segment(c.img, (tin[0] - 1.0, tin[1] - 1.2), (tin[0] + 1.0, tin[1] - 1.2), 0.8, (150, 140, 110))
+        hand = c.px((7.4 + step * 0.6, 11.2 + dy * 0.3 - step * 0.4))
+    elif task == "letter":
         # The sheet of paper on his knee, a few lines of writing on it.
         pa, pb = c.px((4.6, 9.0 + dy * 0.5)), c.px((8.8, 9.0 + dy * 0.5))
         paint_segment(c.img, pa, pb, 3.4, CARD, CARD_EDGE)
@@ -211,6 +227,7 @@ PENCIL = (60, 52, 40)
 STOCK = (122, 84, 48)
 BARREL = (70, 70, 66)
 RAG = (200, 192, 170)
+TIN = (118, 118, 108)
 
 
 def _joint(a, b, l1, l2, bend):
@@ -436,7 +453,7 @@ def main():
         frames.append(("%s-climbgrip" % team_key, climb_frame(sheet, team, spec, 0, grip=True)))
         frames.append(("%s-cower" % team_key, cower_frame(sheet, team, spec)))
         frames.append(("%s-guard" % team_key, bayonet_frame(sheet, team, spec)))
-        for task in ("letter", "clean"):
+        for task in ("letter", "clean", "brew", "doze"):
             for i in range(2):
                 frames.append(("%s-%s%d" % (team_key, task, i), seated_frame(sheet, team, spec, task, i)))
     width = sum(c.img.width for _, c in frames) + 2 * len(frames)

@@ -13,15 +13,19 @@ render_mode cull_disabled, specular_disabled;
 uniform vec4 cloth : source_color;
 uniform float wind = 1.0;
 uniform float phase = 0.0;
+// The wind's strength now (0 calm, 1 a hard gust) and its clock, which runs
+// faster in a gust so the cloth snaps quicker.
+uniform float gust = 0.0;
+uniform float clock = 0.0;
 varying float fold;
 
 void vertex() {
 	// UV.x runs from the pole (0) to the fly end (1).
 	float along = UV.x;
-	float wave = sin(along * 7.0 - TIME * 5.5 + phase) * along;
-	VERTEX.z += wave * 0.16;
-	VERTEX.y -= along * along * 0.08;
-	fold = cos(along * 7.0 - TIME * 5.5 + phase);
+	float wave = sin(along * 7.0 - clock * 5.5 + phase) * along;
+	VERTEX.z += wave * (0.12 + 0.12 * gust);
+	VERTEX.y -= along * along * 0.08 * (1.0 - 0.75 * gust);
+	fold = cos(along * 7.0 - clock * 5.5 + phase);
 }
 
 void fragment() {
@@ -102,3 +106,9 @@ func configure(friendly: bool, wind: int) -> void:
 	var side := 1.0 if wind >= 0 else -1.0
 	_cloth.position = Vector3(side * CLOTH_SIZE.x * 0.5, POLE_HEIGHT - CLOTH_SIZE.y * 0.5 - 0.05, 0.0)
 	_cloth.scale.x = side
+
+
+## The wind on the cloth this frame (AtmosphereOverlay.gust and its clock).
+func blow(gust: float, clock: float) -> void:
+	_material.set_shader_parameter("gust", gust)
+	_material.set_shader_parameter("clock", clock)

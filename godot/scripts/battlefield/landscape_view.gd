@@ -15,8 +15,43 @@ const GRASS_DEAD := Color("#857650")
 const TUFTS_REAR := 520
 const TUFTS_FRONT := 140
 
+## Leaves and grass bend with the wind (AtmosphereOverlay.gust): the crowns
+## sway from the trunk, the blades from their roots, each a little out of
+## step with its neighbours. Map x is the wind's line; G.wind its sense.
+const SWAY_SHADER := """
+shader_type spatial;
+render_mode cull_disabled;
+uniform vec4 colour : source_color;
+uniform float gust = 0.2;
+uniform float clock = 0.0;
+uniform float wind = 1.0;
+// 0: grass (bends by the blade's own height), 1: leaves (by height off the ground).
+uniform float leaves = 0.0;
+
+void vertex() {
+	vec3 w = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
+	float h = mix(max(VERTEX.y, 0.0) * 0.9, max(w.y, 0.0) * 0.05, leaves);
+	float wave = 0.5 + 0.5 * sin(clock * 2.1 + w.x * 0.7 + w.z * 0.45);
+	float flutter = sin(clock * 6.3 + w.x * 3.1 + w.z * 2.3) * 0.25;
+	float bend = (0.15 + gust * 1.1) * (0.55 + 0.45 * wave + flutter * gust) * h;
+	vec3 push = vec3(wind * bend, -abs(bend) * 0.25, bend * 0.3 * sin(clock * 1.3 + w.x));
+	VERTEX += inverse(mat3(MODEL_MATRIX)) * push;
+}
+
+void fragment() {
+	ALBEDO = colour.rgb;
+	ROUGHNESS = 1.0;
+	SPECULAR = 0.2;
+}
+"""
+
 var ground: Callable
 var _materials := {}
+var _sway: Array[ShaderMaterial] = []
+## Where a crow can sit: the broken tops of snags and the crowns of trees,
+## as world points, with their map points (FieldLife).
+var perches: Array = []
+static var _sway_shader: Shader
 var _meshes := {}
 var _built := ""
 
@@ -30,6 +65,9 @@ func build() -> void:
 	_built = key
 	for child in get_children():
 		child.queue_free()
+	_materials.clear()
+	_sway.clear()
+	perches.clear()
 	for t in trees:
 		var random := RandomNumberGenerator.new()
 		random.seed = int(t.seed)
@@ -49,6 +87,32 @@ func build() -> void:
 
 func _at(p: Vector2, lift := 0.0) -> Vector3:
 	return TrenchTerrain.world(p.x, p.y, (ground.call(p) if ground.is_valid() else 0.0) + lift)
+
+
+## A material that bends in the wind, for leaves and grass.
+func _swaying(colour: Color, leaves: bool) -> ShaderMaterial:
+	var key := "sway:%s:%s" % [colour.to_html(), leaves]
+	if not _materials.has(key):
+		if _sway_shader == null:
+			_sway_shader = Shader.new()
+			_sway_shader.code = SWAY_SHADER
+		var m := ShaderMaterial.new()
+		m.shader = _sway_shader
+		m.set_shader_parameter("colour", colour)
+		m.set_shader_parameter("leaves", 1.0 if leaves else 0.0)
+		_materials[key] = m
+		_sway.append(m)
+	return _materials[key]
+
+
+func _process(_delta: float) -> void:
+	if _sway.is_empty() or Game.G.is_empty():
+		return
+	var wind: float = Game.G.get("wind", 1)
+	for m in _sway:
+		m.set_shader_parameter("gust", AtmosphereOverlay.gust)
+		m.set_shader_parameter("clock", AtmosphereOverlay.wind_clock)
+		m.set_shader_parameter("wind", wind)
 
 
 func _material(colour: Color) -> StandardMaterial3D:
@@ -86,10 +150,10 @@ func _sphere(radius: float) -> SphereMesh:
 	return _meshes[key]
 
 
-func _part(mesh: Mesh, colour: Color, xf: Transform3D) -> MeshInstance3D:
+func _part(mesh: Mesh, colour: Color, xf: Transform3D, sways := false) -> MeshInstance3D:
 	var node := MeshInstance3D.new()
 	node.mesh = mesh
-	node.material_override = _material(colour)
+	node.material_override = _swaying(colour, true) if sways else _material(colour)
 	node.transform = xf
 	add_child(node)
 	return node
@@ -121,6 +185,7 @@ func _snag(t: Dictionary, random: RandomNumberGenerator) -> void:
 	var bark: Color = BARK[random.randi() % BARK.size()]
 	var top := _limb(base, h, r * 0.62, r, float(t.lean) * 0.5, heading, bark, 7)
 	_splinters(top, r * 0.62, random)
+	perches.append({"at": top + Vector3(0, r * 0.3, 0), "map": Vector2(t.x, t.y)})
 	for i in random.randi_range(1, 4):
 		var at := base.lerp(top, random.randf_range(0.45, 0.9))
 		_limb(at, random.randf_range(0.18, 0.4) * h, r * 0.12, r * 0.32, random.randf_range(0.8, 1.25), random.randf() * TAU, bark, 5)
@@ -158,11 +223,12 @@ func _tree(t: Dictionary, random: RandomNumberGenerator) -> void:
 	var base := _at(Vector2(t.x, t.y), -0.1)
 	var top := _limb(base, h * 0.62, r * 0.6, r, float(t.lean) * 0.15, random.randf() * TAU, BARK[random.randi() % BARK.size()], 7)
 	var crown := h * random.randf_range(0.26, 0.34)
+	perches.append({"at": top + Vector3(0, crown * 0.95, 0), "map": Vector2(t.x, t.y)})
 	for i in random.randi_range(4, 7):
 		var a := random.randf() * TAU
 		var spread := crown * random.randf_range(0.2, 0.85)
 		var at := top + Vector3(cos(a) * spread, random.randf_range(-0.25, 0.55) * crown, sin(a) * spread)
-		_part(_sphere(crown * random.randf_range(0.55, 0.85)), LEAVES[random.randi() % LEAVES.size()], Transform3D(Basis(), at))
+		_part(_sphere(crown * random.randf_range(0.55, 0.85)), LEAVES[random.randi() % LEAVES.size()], Transform3D(Basis(), at), true)
 
 
 ## A bush or a stretch of hedge.
@@ -172,7 +238,7 @@ func _bush(t: Dictionary, random: RandomNumberGenerator) -> void:
 	for i in random.randi_range(2, 5):
 		var a := random.randf() * TAU
 		var at := base + Vector3(cos(a), 0, sin(a)) * size * random.randf_range(0.1, 0.8) + Vector3(0, size * 0.35, 0)
-		_part(_sphere(size * random.randf_range(0.45, 0.7)), LEAVES[random.randi() % LEAVES.size()].darkened(random.randf() * 0.15), Transform3D(Basis(), at))
+		_part(_sphere(size * random.randf_range(0.45, 0.7)), LEAVES[random.randi() % LEAVES.size()].darkened(random.randf() * 0.15), Transform3D(Basis(), at), true)
 
 
 ## Tufts of grass: thick in the rear, a few dead ones near the lines.
@@ -209,11 +275,7 @@ func _grass() -> void:
 			multi.set_instance_transform(i, xfs[i])
 		var node := MultiMeshInstance3D.new()
 		node.multimesh = multi
-		var m := StandardMaterial3D.new()
-		m.albedo_color = GRASS_GREEN if rear else GRASS_DEAD
-		m.roughness = 1.0
-		m.cull_mode = BaseMaterial3D.CULL_DISABLED
-		node.material_override = m
+		node.material_override = _swaying(GRASS_GREEN if rear else GRASS_DEAD, false)
 		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(node)
 

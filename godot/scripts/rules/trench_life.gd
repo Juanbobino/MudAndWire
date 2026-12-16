@@ -4,13 +4,21 @@ extends RefCounted
 ## sit down to a hand of cards with the man next along, write a letter home,
 ## clean their rifles, or walk to another free place along the line. Anything dangerous (an assault, a raid, shells or
 ## gas nearby, stand-to in the front line) ends it at once.
+## A sentry in the front line watches their parapet through a periscope.
 ## Ports updateTrenchLife(), setIdle(), beginWaitingSpotWalk() and
 ## advanceWaitingSpotWalks() of movement-and-work.js.
 
 const NAMES := {"smoke": "having a smoke", "walk": "walking the trench", "look": "looking about", "cards": "playing cards", "chase": "chasing a rat",
-	"letter": "writing a letter home", "clean": "cleaning his rifle"}
+	"letter": "writing a letter home", "clean": "cleaning his rifle", "brew": "brewing tea",
+	"doze": "dozing", "watch": "on the periscope"}
 ## A letter written lifts a man's spirits a little; a clean rifle steadies him.
 const LETTER_MORALE := 3.0
+## A mug of tea warms a man a little; a doze takes the edge off his fatigue.
+const BREW_MORALE := 2.0
+const DOZE_REST := 6.0
+## Now and then a sniper's round smacks into the parapet beside a sentry on
+## the periscope, and he ducks: a scare, never a hit.
+const SNIPED := 0.35
 ## Rats: one scurries in every trench we hold, and four more run about the
 ## rear lines while the stores are infested. Each dashes to a new spot along
 ## the trench, then sits a while, on a track that is a pure function of time.
@@ -60,6 +68,19 @@ func visible_idle(s: Dictionary) -> Variant:
 func set_idle(s: Dictionary, kind: String, duration: float) -> void:
 	s.idle = {"kind": kind, "start": G.seconds, "end": G.seconds + duration}
 	s.idleNext = s.idle.end + Game.rnd(8, 28)
+
+
+## A sentry takes the periscope; a sniper may try for it once while he is on.
+func begin_watch(s: Dictionary) -> void:
+	var duration := Game.rnd(14, 24)
+	set_idle(s, "watch", duration)
+	s.idle.ping = s.idle.start + Game.rnd(4.0, duration - 4.0) if Game.rng.randf() < SNIPED else -1.0
+
+
+## True while a sentry ducks from a sniper's round (2.4 s after it strikes).
+static func ducking(a: Variant, now: float) -> bool:
+	return a is Dictionary and a.kind == "watch" and float(a.get("ping", -1.0)) >= 0.0 \
+		and now >= float(a.ping) and now < float(a.ping) + 2.4
 
 
 func clear_idle(s: Dictionary, delay := true) -> void:
@@ -243,16 +264,27 @@ func sim_step(dt: float) -> void:
 			if roll < 0.4:
 				set_idle(s, "smoke", Game.rnd(16, 32))
 				continue
+			if roll < 0.52 and t == G.F and not Game.is_night():
+				begin_watch(s)
+				continue
 			if roll < 0.52:
 				set_idle(s, "look", Game.rnd(7, 14))
 				continue
-			if roll < 0.6 and t < G.F:
-				# Sitting down alone: a letter home, or the rifle to clean.
-				var task := "letter" if Game.rng.randf() < 0.5 else "clean"
-				set_idle(s, task, Game.rnd(25, 45))
-				if task == "letter":
-					G.dayLetters = int(G.get("dayLetters", 0)) + 1
-					s.morale = clampf(Game.soldier_morale(s) + LETTER_MORALE, 0, 100)
+			if roll < 0.66 and t < G.F:
+				# Sitting down alone: a letter home, the rifle to clean, a brew,
+				# or forty winks (likelier in the small hours).
+				var pick := Game.rng.randf()
+				var sleepy := 0.45 if Game.is_night() else 0.18
+				var task: String = "doze" if pick < sleepy else ["letter", "clean", "brew"][int((pick - sleepy) / (1.0 - sleepy) * 3.0) % 3]
+				set_idle(s, task, Game.rnd(25, 45) if task != "doze" else Game.rnd(40, 70))
+				match task:
+					"letter":
+						G.dayLetters = int(G.get("dayLetters", 0)) + 1
+						s.morale = clampf(Game.soldier_morale(s) + LETTER_MORALE, 0, 100)
+					"brew":
+						s.morale = clampf(Game.soldier_morale(s) + BREW_MORALE, 0, 100)
+					"doze":
+						s.fat = maxf(0.0, float(s.get("fat", 0.0)) - DOZE_REST)
 				continue
 			if roll < 0.8 and t < G.F:
 				var here_y: float = Game.pos_of(s).y

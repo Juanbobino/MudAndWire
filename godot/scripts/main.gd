@@ -345,6 +345,23 @@ func _parse_capture_args() -> void:
 		Game.life.set_idle(men[0], "letter", 60.0)
 		if men.size() > 5:
 			Game.life.set_idle(men[5], "clean", 60.0)
+	if "--quiet" in OS.get_cmdline_user_args():
+		# Quiet-time life: a brew and a doze in the support line, and sentries
+		# on the periscope in the front line, one about to be sniped at.
+		var men: Array = Game.in_t(1, 0).filter(func(s): return s.role == "line")
+		Game.life.set_idle(men[0], "brew", 90.0)
+		Game.life.set_idle(men[2], "doze", 90.0)
+		Game.life.set_idle(men[4], "brew", 90.0)
+		var front: Array = Game.in_t(Game.G.F, 0).filter(func(s): return s.role == "line")
+		for i in mini(2, front.size()):
+			Game.life.set_idle(front[i * 2], "watch", 90.0)
+			front[i * 2].idle.ping = Game.G.seconds + 4.0 + i * 30.0
+	if "--wildlife" in OS.get_cmdline_user_args():
+		# A hard gust blowing, a flock over the lines and a dogfight far off.
+		var sky := battlefield.atmosphere
+		sky._next_gust = sky.clock
+		battlefield.field_life.flock_now(300.0)
+		sky.dogfights.append({"at": sky.clock - 6.0, "duration": 30.0, "x": 0.5, "y": 0.1, "spin": 1.0, "loser": true})
 	if "--plane" in OS.get_cmdline_user_args():
 		# The spotter plane halfway across the sky.
 		var sky := battlefield.atmosphere
@@ -392,9 +409,12 @@ func _parse_capture_args() -> void:
 		Game.G.ai.timer = _capture.enemy
 	if _capture.has("hour"):
 		Game.G.dayMinute = _capture.hour * 60.0
-	if "--rain" in OS.get_cmdline_user_args():
+	if "--rain" in OS.get_cmdline_user_args() or "--storm" in OS.get_cmdline_user_args():
 		Game.G.weather = "Heavy rain"
 		Game.G.weatherLeft = 600.0
+		Game.G.storm = "--storm" in OS.get_cmdline_user_args()
+		# A stroke of lightning three seconds in.
+		battlefield.atmosphere._next_stroke = battlefield.atmosphere.clock + 3.0
 	if "--flare" in OS.get_cmdline_user_args():
 		Game.artillery.order_very_light()
 	if "--guns" in OS.get_cmdline_user_args():

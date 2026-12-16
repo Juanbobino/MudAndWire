@@ -167,7 +167,7 @@ func new_game(mode := "classic", difficulty := "line") -> void:
 		"gas": [], "shells": [], "bullets": [], "blasts": [], "impacts": [],
 		"dead": [], "craters": [], "feed": [], "fallen": [], "pending": [],
 		"selection": [], "raid": null, "raidRecords": [], "rescues": [],
-		"hospitalRuns": [], "supplyRuns": [], "flare": null, "fog": 0.0, "surplusOffer": null,
+		"hospitalRuns": [], "supplyRuns": [], "flare": null, "fog": 0.0, "storm": false, "surplusOffer": null,
 		"standTo": false, "eraid": null, "smoke": [],
 		"dayLosses": 0, "dayArrivals": 0, "campaignLosses": 0, "campaignArrivals": 0,
 		"attackPending": false, "attackStage": null,
@@ -239,6 +239,11 @@ func tn(t: int) -> String:
 
 func is_rain() -> bool:
 	return G.weather == "Heavy rain"
+
+
+## A thunderstorm: heavy rain with lightning and a hard wind.
+func is_storm() -> bool:
+	return is_rain() and G.get("storm", false)
 
 
 ## Ports stockLine(): a line that holds the rifle ammunition stock.

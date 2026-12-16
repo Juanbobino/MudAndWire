@@ -324,7 +324,7 @@ func _process(delta: float) -> void:
 		return
 	var G := Game.G
 	var on: bool = G.running
-	var weather := "HEAVY RAIN" if Game.is_rain() else ("MIST" if G.get("fog", 0.0) > 0.2 else "CLEAR")
+	var weather := "THUNDERSTORM" if Game.is_storm() else "HEAVY RAIN" if Game.is_rain() else ("MIST" if G.get("fog", 0.0) > 0.2 else "CLEAR")
 	status.text = "● %s%s · %s%s" % ["LIVE BATTLE" if on else ("EVENING DISPATCH" if dispatch.visible else "PAUSED"),
 		" · ASSAULT IN PROGRESS" if G.assault[0] != null or G.assault[1] != null else "", weather, " · STAND-TO" if G.standTo else ""]
 	pause_button.text = "Pause" if on else "Resume"
