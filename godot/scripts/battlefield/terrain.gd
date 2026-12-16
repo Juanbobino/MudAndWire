@@ -56,7 +56,11 @@ void fragment() {
 	vec4 g = texture(ground, UV);
 	vec3 e = texture(earth, map / 32.0).rgb;
 	vec3 c = mix(e, g.rgb, g.a);
-	ALBEDO = c * COLOR.rgb * tint;
+	// The banks' light in a few hard steps, as a pixel painter would shade
+	// them, rather than a smooth 3D gradient. Flat ground stays at 1.
+	float l = COLOR.r;
+	l = abs(l - 1.0) < 0.06 ? 1.0 : floor(l * 6.0 + 0.5) / 6.0;
+	ALBEDO = c * l * tint;
 }
 "
 
@@ -142,8 +146,8 @@ const HOLE_DEPTH := 0.3
 const HOLE_RIM := 0.22
 ## The rise and fall of open ground (map height units), and stronger in no
 ## man's land, churned by years of shelling.
-const LUMPS := 1.7
-const LUMPS_FIELD := 2.6
+const LUMPS := 0.5
+const LUMPS_FIELD := 0.9
 
 
 ## Map point (x, y) to a world position at height h.

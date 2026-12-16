@@ -883,42 +883,94 @@ func _update_rings() -> void:
 ## their painted shape.
 func _update_object_highlight() -> void:
 	var kind: String = object_shown.call() if object_shown.is_valid() else ""
-	for tent in ["hq", "hospital"]:
-		if not _tent_outlines.has(tent):
-			_tent_outlines[tent] = _tent_outline(RearArea.OFFICERS if tent == "hq" else RearArea.HOSPITAL)
-		_tent_outlines[tent].visible = kind == tent and rig.view != "top"
-	rear.highlight(kind)
+	var shapes := _highlight_shapes(kind) if rig.view != "top" else []
+	var key := "%s|%s" % [kind, str(shapes)]
+	if key != _outline_key:
+		_outline_key = key
+		if _outline != null:
+			_outline.queue_free()
+			_outline = null
+		if not shapes.is_empty():
+			_outline = _outline_mesh(shapes)
 	machine_guns.highlight(kind)
 
 
-var _tent_outlines: Dictionary = {}
+var _outline: MeshInstance3D
+var _outline_key := ""
 
 
-## A yellow line round a tent as it is painted (MapArt.angled_tent_art): its
-## four ground corners and its ridge, raised toward the camera as painted.
-func _tent_outline(centre: Vector2) -> MeshInstance3D:
-	var w := 32.0
-	var d := 19.0
-	var h := 30.0
-	var rise := MapArt.camera_unproject(0, -h)
-	var points := PackedVector2Array([Vector2(-w, -d), Vector2(w, -d), Vector2(w, d), Vector2(-w, d),
-		Vector2(0, -d) + rise, Vector2(0, d) + rise])
-	var hull := Geometry2D.convex_hull(points)
-	var line: PackedVector2Array = Geometry2D.offset_polygon(hull, 1.2, Geometry2D.JOIN_ROUND)[0]
+## The painted outline of an object, as polygons on the map: the tents and
+## the field guns as drawn standing to the camera, a dugout's door, crates.
+func _highlight_shapes(kind: String) -> Array:
+	match kind:
+		"hq", "hospital":
+			var centre := RearArea.OFFICERS if kind == "hq" else RearArea.HOSPITAL
+			var w := 32.0
+			var d := 19.0
+			var rise := MapArt.camera_unproject(0, -30.0)
+			var points := PackedVector2Array([Vector2(-w, -d), Vector2(w, -d), Vector2(w, d), Vector2(-w, d),
+				Vector2(0, -d) + rise, Vector2(0, d) + rise])
+			for i in points.size():
+				points[i] += centre
+			return [Geometry2D.convex_hull(points)]
+		"cannon":
+			# One line round both guns, wheels and trails included.
+			var points := PackedVector2Array()
+			for at in [Vector2(-103, 243), Vector2(-93, 280)]:
+				var k := MapArt.GUN_SCALE
+				points.append_array(_upright_box(at, Rect2(-62 * k, -22 * k, 112 * k, 50 * k), Vector2(51, -6) * k))
+			return [Geometry2D.convex_hull(points)]
+	if kind.begins_with("dugout:"):
+		var t := int(kind.get_slice(":", 1))
+		if t < Game.G.trenches.size() and Game.G.trenches[t].dugout:
+			return [_circle(RearArea.dugout_centre(t), 15.0)]
+	elif kind.begins_with("stock:"):
+		var t := int(kind.get_slice(":", 1))
+		var out := []
+		for c in Game.rifle_crate_positions(t):
+			out.append(_circle(Vector2(c.x + 2.5, c.y), 11.0))
+		return out
+	return []
+
+
+## A box drawn upright to the camera at `at` (MapArt.upright_at about `ref`), as map points.
+static func _upright_box(at: Vector2, box: Rect2, ref: Vector2) -> PackedVector2Array:
+	var c := cos(MapArt.CAM_YAW)
+	var s := sin(MapArt.CAM_YAW)
+	var out := PackedVector2Array()
+	for q in [box.position, Vector2(box.end.x, box.position.y), box.end, Vector2(box.position.x, box.end.y)]:
+		var v: Vector2 = q - ref
+		out.append(at + ref + Vector2(c * v.x + s / MapArt.CAM_PITCH * v.y, -s * v.x + c / MapArt.CAM_PITCH * v.y))
+	return out
+
+
+static func _circle(centre: Vector2, radius: float) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for i in 16:
+		var a := i * TAU / 16.0
+		out.append(centre + Vector2(cos(a), sin(a)) * radius)
+	return out
+
+
+## A yellow line round each polygon (map points), lying on the ground.
+func _outline_mesh(shapes: Array) -> MeshInstance3D:
 	var st := SurfaceTool.new()
 	st.begin(Mesh.PRIMITIVE_TRIANGLES)
 	var half := 1.1
-	for i in line.size():
-		var a: Vector2 = line[i]
-		var b: Vector2 = line[(i + 1) % line.size()]
-		var n := (b - a).normalized().orthogonal() * half
-		var quad := [a - n, b - n, b + n, a + n]
-		var v := []
-		for q in quad:
-			var m: Vector2 = centre + q
-			v.append(TrenchTerrain.world(m.x, m.y, _ground(m) + 0.05))
-		for k in [0, 1, 2, 0, 2, 3]:
-			st.add_vertex(v[k])
+	for shape in shapes:
+		var grown: Array = Geometry2D.offset_polygon(shape, 1.2, Geometry2D.JOIN_ROUND)
+		if grown.is_empty():
+			continue
+		var line: PackedVector2Array = grown[0]
+		for i in line.size():
+			var a: Vector2 = line[i]
+			var b: Vector2 = line[(i + 1) % line.size()]
+			var n := (b - a).normalized().orthogonal() * half
+			var v := []
+			for m in [a - n, b - n, b + n, a + n]:
+				v.append(TrenchTerrain.world(m.x, m.y, _ground(m) + 0.05))
+			for k in [0, 1, 2, 0, 2, 3]:
+				st.add_vertex(v[k])
 	var node := MeshInstance3D.new()
 	node.mesh = st.commit()
 	var m := StandardMaterial3D.new()
@@ -929,7 +981,6 @@ func _tent_outline(centre: Vector2) -> MeshInstance3D:
 	m.render_priority = 2
 	node.material_override = m
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-	node.visible = false
 	add_child(node)
 	return node
 
