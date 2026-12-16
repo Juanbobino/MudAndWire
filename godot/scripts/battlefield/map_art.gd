@@ -1026,7 +1026,7 @@ static func wire_svg(bounds: Rect2) -> String:
 ## What the ground picture depends on: rebuild it when this changes.
 static func ground_key() -> String:
 	var G := Game.G
-	var parts := [central_sap_built(), G.F, G.craters.size(), TrenchTerrain.built_front, TrenchProps.ladders.size()]
+	var parts := [central_sap_built(), G.F, G.craters.size()]
 	for T in G.trenches:
 		parts.append("%d/%d/%d/%d/%d/%s" % [T.upgrade, int(T.dugout), floori(T.get("water", 0.0) / 5.0), floori(T.consol), int(T.get("captured", false)),
 			",".join(T.wireSections.map(func(v): return str(floori(v))))])
@@ -1179,7 +1179,6 @@ static func ground_document(scale := 1.0, with_earth := false) -> String:
 		craters(true),
 		"<g mask=\"url(#trench-condition-mask)\"><g>", a.body, "</g></g>",
 		trench_upgrade_art(), mg_emplacements(), water_svg(), link_svg(), rifle_crate_alcoves(), craters(false),
-		works_art(),
 		landscape_art(),
 		wire_svg(b),
 		rear_art(), gun_wrecks(),
@@ -1414,174 +1413,6 @@ static func landscape_art() -> String:
 			continue
 		var drawn: Dictionary = tree_art(t)
 		out.append("<g transform=\"translate(%s %s)%s\" shape-rendering=\"crispEdges\">%s</g>" % [n(t.x), n(t.y), upright_at(0, 0), drawn.art])
-	return "".join(out)
-
-
-# ---------- trench works, painted (TrenchProps' models, flat) ----------
-
-const BAG_TONES := ["#8a7656", "#7d6a4c", "#94805e", "#76643f"]
-const BAG_EDGE := "#4d3c2d"
-const TIMBER := ["#8a6744", "#7a5a3a", "#9c7a55"]
-const TIMBER_EDGE := "#3a2a1a"
-
-
-static func _deg(v: Vector2) -> int:
-	return roundi(rad_to_deg(atan2(v.y, v.x)))
-
-
-## One sandbag lying along `dir`, as the parapet bags are drawn: a rounded
-## pillow, light along its top seam and dark along its foot.
-static func _sandbag(p: Vector2, dir: Vector2, random: RandomNumberGenerator, w := 9.0, h := 5.4) -> String:
-	var tone: String = BAG_TONES[random.randi() % BAG_TONES.size()]
-	var turn := _deg(dir) + random.randi_range(-7, 7)
-	return "<g transform=\"translate(%s %s) rotate(%d)\"><rect x=\"%s\" y=\"%s\" width=\"%s\" height=\"%s\" rx=\"1.8\" fill=\"%s\" stroke=\"%s\" stroke-width=\"1\"/><path d=\"M%s %sH%s\" stroke=\"#ad9670\" stroke-width=\".9\"/><path d=\"M%s %sH%s\" stroke=\"#5e4b34\" stroke-width=\".9\"/></g>" % [
-		f1(p.x), f1(p.y), turn, f1(-w / 2), f1(-h / 2), f1(w), f1(h), tone, BAG_EDGE,
-		f1(-w / 2 + 1.6), f1(-h / 2 + 1.3), f1(w / 2 - 2.2), f1(-w / 2 + 1.6), f1(h / 2 - 1.1), f1(w / 2 - 1.6)]
-
-
-static func _near_rows(y: float, rows: Array, gap: float) -> bool:
-	return rows.any(func(r): return absf(y - r) < gap)
-
-
-## A parapet of bags along the enemy-side crest: two bags deep, and a
-## staggered course raised over them toward the camera.
-static func _parapet_art(t: int, random: RandomNumberGenerator) -> String:
-	var out := PackedStringArray()
-	var rise := camera_unproject(0, -2.6)
-	var y := 4.0
-	var row := 0
-	while y < 516.0:
-		if TrenchTerrain.is_open(y) or _near_rows(y, Combat.GUN_POSITIONS, 24.0) or _near_rows(y, Combat.LADDER_ROWS, 7.0):
-			y += 9.0
-			row += 1
-			continue
-		var crest := TrenchProps._crest(t, y)
-		var line: Dictionary = TrenchTerrain.across(t, y, crest)
-		var along := Vector2(sin(line.angle), cos(line.angle))
-		# On the level ground just beyond the crest, where the bags lie true.
-		out.append(_sandbag(TrenchTerrain.across(t, y, crest + 8.0).p, along, random))
-		out.append(_sandbag(TrenchTerrain.across(t, y, crest + 3.0).p, along, random))
-		if not TrenchTerrain.is_open(y + 4.5) and row % 2 == 0:
-			out.append(_sandbag(TrenchTerrain.across(t, y + 4.5, crest + 5.5).p + rise, along, random))
-		y += 9.0
-		row += 1
-	return "".join(out)
-
-
-## Planked rear wall: boards from the wall's foot to its top, a post each bay.
-static func _revetment_art(t: int, random: RandomNumberGenerator) -> String:
-	var out := PackedStringArray()
-	var keep := []
-	if Game.G.trenches[t].dugout:
-		keep.append(333.0)
-	for c in Game.rifle_crate_positions(t):
-		keep.append(c.y)
-	var y := 4.0
-	var board := 7.0
-	while y < 516.0:
-		if TrenchTerrain.is_open(y) or _near_rows(y + board * 0.5, keep, 15.0):
-			y += board
-			continue
-		var wall := TrenchProps._wall(t, y, -1.0)
-		var a: Vector2 = TrenchTerrain.across(t, y, -wall.x).p
-		var b: Vector2 = TrenchTerrain.across(t, y + board, -wall.x).p
-		var c: Vector2 = TrenchTerrain.across(t, y + board, -wall.y).p
-		var d: Vector2 = TrenchTerrain.across(t, y, -wall.y).p
-		out.append(_poly([a, b, c, d], TIMBER[random.randi() % TIMBER.size()], TIMBER_EDGE, 0.9))
-		for k in range(1, 4):
-			var f := k / 4.0
-			out.append("<path d=\"M%s %sL%s %s\" stroke=\"#4a3622\" stroke-width=\".8\"/>" % [f1(a.lerp(d, f).x), f1(a.lerp(d, f).y), f1(b.lerp(c, f).x), f1(b.lerp(c, f).y)])
-		out.append("<path d=\"M%s %sL%s %s\" stroke=\"#2f2116\" stroke-width=\"2.2\"/>" % [f1(a.x), f1(a.y), f1(d.x), f1(d.y)])
-		y += board
-	return "".join(out)
-
-
-## Duckboards down the trench floor: slats across two dark runners.
-static func _landing_art(t: int) -> String:
-	var slats := PackedStringArray()
-	var runners := PackedStringArray()
-	var y := 3.0
-	while y < 517.0:
-		if TrenchTerrain.is_open(y):
-			y += 2.6
-			continue
-		var a: Vector2 = TrenchTerrain.across(t, y, -3.6).p
-		var b: Vector2 = TrenchTerrain.across(t, y, 3.6).p
-		slats.append("M%s %sL%s %s" % [f1(a.x), f1(a.y), f1(b.x), f1(b.y)])
-		if not TrenchTerrain.is_open(y + 2.6):
-			for o in [-2.4, 2.4]:
-				var p: Vector2 = TrenchTerrain.across(t, y, o).p
-				var q: Vector2 = TrenchTerrain.across(t, y + 2.6, o).p
-				runners.append("M%s %sL%s %s" % [f1(p.x), f1(p.y), f1(q.x), f1(q.y)])
-		y += 2.6
-	return "<path d=\"%s\" stroke=\"#3a2c1d\" stroke-width=\"1.6\"/><path d=\"%s\" stroke=\"#a6865c\" stroke-width=\"1.6\" stroke-linecap=\"butt\"/>" % [" ".join(runners), " ".join(slats)]
-
-
-## A scaling ladder against the fire step wall, foot to crest (TrenchProps.ladders).
-static func _ladder_art(l: Dictionary) -> String:
-	var foot: Vector2 = l.foot
-	var head: Vector2 = l.head
-	var up := (head - foot).normalized()
-	var side := Vector2(-up.y, up.x) * 4.0
-	var rails := "M%s %sL%s %sM%s %sL%s %s" % [f1((foot - side).x), f1((foot - side).y), f1((head - side).x), f1((head - side).y),
-		f1((foot + side).x), f1((foot + side).y), f1((head + side).x), f1((head + side).y)]
-	var rungs := PackedStringArray()
-	for k in 7:
-		var p := foot.lerp(head, (k + 0.6) / 7.6)
-		rungs.append("M%s %sL%s %s" % [f1((p - side).x), f1((p - side).y), f1((p + side).x), f1((p + side).y)])
-	var all := " ".join(rungs)
-	return "<path d=\"%s\" stroke=\"%s\" stroke-width=\"2.6\"/><path d=\"%s\" stroke=\"%s\" stroke-width=\"3.2\"/><path d=\"%s\" stroke=\"#b8935f\" stroke-width=\"1.3\"/><path d=\"%s\" stroke=\"#9c7b50\" stroke-width=\"1.7\"/>" % [
-		all, TIMBER_EDGE, rails, TIMBER_EDGE, all, rails]
-
-
-## The horseshoe of bags round a machine gun, open toward its own trench:
-## a lower course and an upper one raised toward the camera.
-static func _nest_art(t: int, index: int, random: RandomNumberGenerator) -> String:
-	var out := PackedStringArray()
-	var foot := MachineGuns.stand_point(t, index)
-	var y := MachineGuns.operator_y(index)
-	var line: Dictionary = TrenchTerrain.across(t, y, 0.0)
-	var outward: Vector2 = (TrenchTerrain.across(t, y, 1.0).p - line.p).normalized()
-	var centre := foot + outward * 5.0
-	for course in 2:
-		var count := 9 - course
-		var spread := deg_to_rad(220.0 - course * 26.0)
-		var radius := 13.0 - course * 0.8
-		var rise := camera_unproject(0, -2.8 * course)
-		for i in count:
-			var a := -spread / 2.0 + spread * i / (count - 1)
-			var out_dir := outward.rotated(a)
-			out.append(_sandbag(centre + out_dir * radius + rise, Vector2(-out_dir.y, out_dir.x), random, 8.0, 5.0))
-	return "".join(out)
-
-
-## Everything built in and along the trenches, drawn flat: parapets, plank
-## walls and duckboards by upgrade level, the machine-gun nests and the
-## ladders, then the rifle crates in their alcoves.
-static func works_art() -> String:
-	if TrenchTerrain.heights.is_empty():
-		return ""
-	var random := RandomNumberGenerator.new()
-	random.seed = 0x5a4d
-	var out := PackedStringArray()
-	for t in Config.XS.size():
-		var level: int = Game.G.trenches[t].upgrade
-		if level >= 3:
-			out.append(_landing_art(t))
-		if level >= 2:
-			out.append(_revetment_art(t, random))
-		if level >= 1:
-			out.append(_parapet_art(t, random))
-	for key in TrenchProps.ladders:
-		out.append(_ladder_art(TrenchProps.ladders[key]))
-	for t in Config.XS.size():
-		for gun in Game.combat.guns(t):
-			out.append(_nest_art(t, gun.index, random))
-	for t in [0, 1]:
-		if Game.owner(t) != 0 or t >= Game.G.F:
-			continue
-		for c in Game.rifle_crate_positions(t):
-			out.append("<g transform=\"translate(%s %s) scale(1.05)\" shape-rendering=\"crispEdges\">%s</g>" % [n(c.x + 2.5), n(c.y), angled_crate_art()])
 	return "".join(out)
 
 

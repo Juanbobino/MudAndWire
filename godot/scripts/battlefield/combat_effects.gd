@@ -1,8 +1,7 @@
 class_name CombatEffects
 extends Node3D
 ## Draws the fighting: bullet tracers, muzzle flashes, dust from impacts,
-## grenades in flight and their bursts, and the fallen. The wire is painted
-## into the ground picture (MapArt.wire_svg).
+## grenades in flight and their bursts, the fallen, and barbed wire.
 ## Everything is read from Game.G each frame; nothing here changes the rules.
 
 const S := TrenchTerrain.S
@@ -55,6 +54,8 @@ var _spark_material: StandardMaterial3D
 var _bag_material: StandardMaterial3D
 var _dead_layer: Node3D
 var _dead_views: Array[Sprite3D] = []
+var _wire: Array[MultiMeshInstance3D] = []
+var _wire_keys: Array[String] = []
 
 
 func _ready() -> void:
@@ -91,6 +92,12 @@ func _ready() -> void:
 		_light_age.append(99.0)
 	_dead_layer = Node3D.new()
 	add_child(_dead_layer)
+	for t in Config.XS.size():
+		var wire := MultiMeshInstance3D.new()
+		wire.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_ON
+		add_child(wire)
+		_wire.append(wire)
+		_wire_keys.append("")
 
 
 ## A round, soft-edged spot used for flashes, dust and smoke.
@@ -134,6 +141,8 @@ func reset() -> void:
 	for view in _dead_views:
 		view.queue_free()
 	_dead_views.clear()
+	for i in _wire_keys.size():
+		_wire_keys[i] = ""
 
 
 func _height(x: float, y: float, lift: float) -> float:
@@ -178,6 +187,7 @@ func _process(delta: float) -> void:
 	_draw_lights(step)
 	_draw_grenades()
 	_draw_dead()
+	_draw_wire()
 
 
 func _draw_bullets() -> void:
@@ -424,3 +434,50 @@ func _draw_dead() -> void:
 			view.rotation = Vector3(0.0, CameraRig.YAW, 0.0)
 			view.scale = Vector3(1.0, 1.0 / cos(CameraRig.ELEVATION), 1.0)
 			view.position = TrenchTerrain.world(d.x, d.y, _height(d.x, d.y, 0.0))
+
+
+## Concertina coils along each wired line, thinned where the wire is cut.
+func _draw_wire() -> void:
+	var G := Game.G
+	for t in Config.XS.size():
+		var T: Dictionary = G.trenches[t]
+		var key := "%s:%d:%s" % [top_view, G.F, ",".join(T.wireSections.map(func(v): return str(roundi(v / 10.0))))]
+		if key == _wire_keys[t]:
+			continue
+		_wire_keys[t] = key
+		_wire[t].multimesh = _build_wire(t, T.wireSections)
+
+
+func _build_wire(t: int, sections: Array) -> MultiMesh:
+	var coil := TorusMesh.new()
+	coil.inner_radius = 0.17
+	coil.outer_radius = 0.21
+	coil.rings = 10
+	coil.ring_segments = 4
+	var material := StandardMaterial3D.new()
+	material.albedo_color = Color(0.3, 0.29, 0.26)
+	material.roughness = 0.6
+	material.metallic = 0.4
+	coil.material = material
+	var mm := MultiMesh.new()
+	mm.transform_format = MultiMesh.TRANSFORM_3D
+	mm.mesh = coil
+	var transforms := []
+	var x := Game.combat.wire_x(t)
+	var per := 520.0 / sections.size()
+	for i in sections.size():
+		var v: float = sections[i]
+		if v < 6.0:
+			continue
+		var loops := maxi(1, roundi(v / 100.0 * 4.0))
+		for k in loops:
+			var y := (i + (k + 0.5) / loops) * per
+			var jitter := sin(y * 0.37 + t) * 2.0
+			var scale := 0.6 + 0.4 * v / 100.0
+			var basis := Basis(Vector3.RIGHT, PI / 2.0).rotated(Vector3.UP, 0.25 * sin(y)).scaled(Vector3(scale, scale, scale))
+			var h := _height(x + jitter, y, 0.18 * scale) if not top_view else 0.35
+			transforms.append(Transform3D(basis, TrenchTerrain.world(x + jitter, y, h)))
+	mm.instance_count = transforms.size()
+	for i in transforms.size():
+		mm.set_instance_transform(i, transforms[i])
+	return mm

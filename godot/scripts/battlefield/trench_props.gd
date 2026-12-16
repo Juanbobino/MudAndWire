@@ -1,8 +1,6 @@
 class_name TrenchProps
 extends Node3D
-## Where things built into the trenches stand: the ladders, which assault
-## parties climb, and the measures the painted works (MapArt.works_art)
-## take from the relief. Formerly models standing in the relief:
+## Things built into the trenches, as models standing in the relief:
 ## - the scaling ladders on every fire step that assault parties climb to go
 ##   over the top (Combat.LADDER_ROWS);
 ## - the sandbag horseshoe round every machine gun, ours and the enemy's;
@@ -146,11 +144,18 @@ func refresh() -> void:
 		return
 	_key = key
 	_random.seed = 0x5a4d
-	# Everything here is painted into the ground picture (MapArt.works_art);
-	# only where the ladders stand is kept, for the climbers and the painter.
 	for t in Config.XS.size():
 		_ladders(t)
-	_parts.clear()
+		var level: int = G.trenches[t].upgrade
+		if level >= 1:
+			_sandbags(t)
+		if level >= 2:
+			_revetments(t)
+		if level >= 3:
+			_landings(t)
+	for g in guns:
+		_emplacement(g[0], g[1])
+	_build()
 
 
 ## A ladder up the enemy-side wall onto the parapet: two rails and seven

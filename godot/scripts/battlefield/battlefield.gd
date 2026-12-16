@@ -892,6 +892,8 @@ func _update_object_highlight() -> void:
 			_outline = null
 		if not shapes.is_empty():
 			_outline = _outline_mesh(shapes)
+	# Dugouts and crates are models: they take a yellow edge of their own.
+	rear.highlight(kind)
 	machine_guns.highlight(kind)
 
 
@@ -900,7 +902,7 @@ var _outline_key := ""
 
 
 ## The painted outline of an object, as polygons on the map: the tents and
-## the field guns as drawn standing to the camera, a dugout's door, crates.
+## the field guns as drawn standing to the camera.
 func _highlight_shapes(kind: String) -> Array:
 	match kind:
 		"hq", "hospital":
@@ -919,25 +921,7 @@ func _highlight_shapes(kind: String) -> Array:
 			for at in MapArt.FIELD_GUNS:
 				points.append_array(MapArt.field_gun_points(at))
 			return [Geometry2D.convex_hull(points)]
-	if kind.begins_with("dugout:"):
-		var t := int(kind.get_slice(":", 1))
-		if t < Game.G.trenches.size() and Game.G.trenches[t].dugout:
-			return [_circle(RearArea.dugout_centre(t), 15.0)]
-	elif kind.begins_with("stock:"):
-		var t := int(kind.get_slice(":", 1))
-		var out := []
-		for c in Game.rifle_crate_positions(t):
-			out.append(_circle(Vector2(c.x + 2.5, c.y), 11.0))
-		return out
 	return []
-
-
-static func _circle(centre: Vector2, radius: float) -> PackedVector2Array:
-	var out := PackedVector2Array()
-	for i in 16:
-		var a := i * TAU / 16.0
-		out.append(centre + Vector2(cos(a), sin(a)) * radius)
-	return out
 
 
 ## A yellow line round each polygon (map points), lying on the ground.
