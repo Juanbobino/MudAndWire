@@ -916,9 +916,8 @@ func _highlight_shapes(kind: String) -> Array:
 		"cannon":
 			# One line round both guns, wheels and trails included.
 			var points := PackedVector2Array()
-			for at in [Vector2(-103, 243), Vector2(-93, 280)]:
-				var k := MapArt.GUN_SCALE
-				points.append_array(_upright_box(at, Rect2(-62 * k, -22 * k, 112 * k, 50 * k), Vector2(51, -6) * k))
+			for at in MapArt.FIELD_GUNS:
+				points.append_array(MapArt.field_gun_points(at))
 			return [Geometry2D.convex_hull(points)]
 	if kind.begins_with("dugout:"):
 		var t := int(kind.get_slice(":", 1))
@@ -931,17 +930,6 @@ func _highlight_shapes(kind: String) -> Array:
 			out.append(_circle(Vector2(c.x + 2.5, c.y), 11.0))
 		return out
 	return []
-
-
-## A box drawn upright to the camera at `at` (MapArt.upright_at about `ref`), as map points.
-static func _upright_box(at: Vector2, box: Rect2, ref: Vector2) -> PackedVector2Array:
-	var c := cos(MapArt.CAM_YAW)
-	var s := sin(MapArt.CAM_YAW)
-	var out := PackedVector2Array()
-	for q in [box.position, Vector2(box.end.x, box.position.y), box.end, Vector2(box.position.x, box.end.y)]:
-		var v: Vector2 = q - ref
-		out.append(at + ref + Vector2(c * v.x + s / MapArt.CAM_PITCH * v.y, -s * v.x + c / MapArt.CAM_PITCH * v.y))
-	return out
 
 
 static func _circle(centre: Vector2, radius: float) -> PackedVector2Array:

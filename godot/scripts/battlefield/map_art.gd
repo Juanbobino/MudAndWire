@@ -1125,10 +1125,6 @@ static func field_gun_art(x: float, y: float) -> String:
 		"<rect x=\"-7\" y=\"10\" width=\"4\" height=\"4\" fill=\"#a18a5a\" stroke=\"#403b2d\"/></g>"
 
 
-## The field guns' painted size beside the tents and men.
-const GUN_SCALE := 0.62
-
-
 ## The officers' tent, the gun position and the hospital tent (rearAssets).
 ## The field guns themselves, crews and labels are RearArea's.
 static func rear_art() -> String:
@@ -1138,8 +1134,7 @@ static func rear_art() -> String:
 		"<rect x=\"-47\" y=\"24\" width=\"13\" height=\"11\" fill=\"#5d4a32\" stroke=\"#25231c\" stroke-width=\"2\"/><path d=\"M-44 27H-37M-44 31H-37\" stroke=\"#98754d\"/><path d=\"M42 -12h8v-6h-8z M43 -16h6\" fill=\"#4e5149\" stroke=\"#2d322f\"/></g>",
 		"<g transform=\"translate(-82 425)\">", angled_tent_art(true), "</g>",
 		# The two field guns, painted as the tents are (fieldGunArt).
-		"<g transform=\"translate(-103 243) scale(%s) translate(103 -243)\">%s</g>" % [str(GUN_SCALE), field_gun_art(-103, 243)],
-		"<g transform=\"translate(-93 280) scale(%s) translate(93 -280)\">%s</g>" % [str(GUN_SCALE), field_gun_art(-93, 280)],
+		field_gun_painted(FIELD_GUNS[0]), field_gun_painted(FIELD_GUNS[1]),
 	])
 
 
@@ -1588,3 +1583,106 @@ static func works_art() -> String:
 		for c in Game.rifle_crate_positions(t):
 			out.append("<g transform=\"translate(%s %s) scale(1.05)\" shape-rendering=\"crispEdges\">%s</g>" % [n(c.x + 2.5), n(c.y), angled_crate_art()])
 	return "".join(out)
+
+
+# ---------- the field gun, painted from the model's shape ----------
+
+const GUN_INK := "#201f1a"
+## The guns' places in the battery (as the models stood).
+const FIELD_GUNS := [Vector2(-103, 243), Vector2(-93, 280)]
+
+
+## A point of the gun (x forward toward the enemy, y across, h up, map
+## units from its axle on the ground) as painted on the map.
+static func _gun_pt(p: Vector2, x: float, y: float, h: float) -> Vector2:
+	return p + Vector2(x, y) + camera_unproject(0, -h)
+
+
+static func _gun_poly(points: Array, fill: String, edge := GUN_INK, width := 1.3) -> String:
+	var coordinates := PackedStringArray()
+	for q in points:
+		coordinates.append("%s,%s" % [f2(q.x), f2(q.y)])
+	var stroke := "" if edge == "" else " stroke=\"%s\" stroke-width=\"%s\" stroke-linejoin=\"round\"" % [edge, str(width)]
+	return "<polygon points=\"%s\" fill=\"%s\"%s/>" % [" ".join(coordinates), fill, stroke]
+
+
+## A disc standing upright across the gun (a wheel face), centre (x, y, h).
+static func _gun_disc(p: Vector2, x: float, y: float, h: float, r: float) -> Array:
+	var out := []
+	for i in 28:
+		var a := i * TAU / 28.0
+		out.append(_gun_pt(p, x + cos(a) * r, y, h + sin(a) * r))
+	return out
+
+
+## A spoked wheel: dark tyre, light felloe, dark ground, six spokes, a hub.
+static func _gun_wheel(p: Vector2, y: float) -> String:
+	var h := 10.5
+	var art := _gun_poly(_gun_disc(p, 0, y, h, 10.5), "#2e2c24")
+	art += _gun_poly(_gun_disc(p, 0, y, h, 8.9), "#9a875c", "")
+	art += _gun_poly(_gun_disc(p, 0, y, h, 7.2), "#4a4434", "")
+	var spokes := PackedStringArray()
+	for k in 6:
+		var a := k * PI / 6.0 + 0.2
+		var q0 := _gun_pt(p, cos(a) * 7.4, y, h + sin(a) * 7.4)
+		var q1 := _gun_pt(p, -cos(a) * 7.4, y, h - sin(a) * 7.4)
+		spokes.append("M%s %sL%s %s" % [f2(q0.x), f2(q0.y), f2(q1.x), f2(q1.y)])
+	art += "<path d=\"%s\" stroke=\"#b09a66\" stroke-width=\"1.4\" stroke-linecap=\"round\"/>" % " ".join(spokes)
+	art += _gun_poly(_gun_disc(p, 0, y, h, 2.6), "#b8a06a")
+	return art
+
+
+## A box between x0..x1, y0..y1, h0..h1: its top and its near side.
+static func _gun_box(p: Vector2, x0: float, x1: float, y0: float, y1: float, h0: float, h1: float, top: String, side: String, end := "") -> String:
+	var art := _gun_poly([_gun_pt(p, x0, y1, h0), _gun_pt(p, x1, y1, h0), _gun_pt(p, x1, y1, h1), _gun_pt(p, x0, y1, h1)], side)
+	art += _gun_poly([_gun_pt(p, x0, y0, h1), _gun_pt(p, x1, y0, h1), _gun_pt(p, x1, y1, h1), _gun_pt(p, x0, y1, h1)], top)
+	if end != "":
+		art += _gun_poly([_gun_pt(p, x1, y0, h0), _gun_pt(p, x1, y1, h0), _gun_pt(p, x1, y1, h1), _gun_pt(p, x1, y0, h1)], end)
+	return art
+
+
+## A field gun facing the enemy, the model's shape in flat paint: spoked
+## wheels either side, a trail running back to the ground, a cradle and
+## shield, and a long barrel lit along its top with a ring at the muzzle.
+static func field_gun_painted(p: Vector2) -> String:
+	var art := "<ellipse cx=\"%s\" cy=\"%s\" rx=\"30\" ry=\"15\" fill=\"#211d18\" opacity=\".4\"/>" % [f2(p.x + 4), f2(p.y + 3)]
+	art += _gun_wheel(p, -9.0)
+	# The trail, sloping from the axle down to its spade on the ground.
+	art += _gun_poly([_gun_pt(p, -34, 2.6, 0), _gun_pt(p, 2, 2.6, 7.5), _gun_pt(p, 2, 2.6, 12), _gun_pt(p, -34, 2.6, 4)], "#4a4836")
+	art += _gun_poly([_gun_pt(p, -34, -2.6, 4), _gun_pt(p, 2, -2.6, 12), _gun_pt(p, 2, 2.6, 12), _gun_pt(p, -34, 2.6, 4)], "#5f5c46")
+	art += _gun_poly([_gun_pt(p, -30, -2.0, 5.2), _gun_pt(p, 0, -2.0, 11.4), _gun_pt(p, 0, -0.6, 11.4), _gun_pt(p, -30, -0.6, 5.2)], "#7c7858", "")
+	# The axle.
+	var a0 := _gun_pt(p, 0, -9, 10.5)
+	var a1 := _gun_pt(p, 0, 9, 10.5)
+	art += "<path d=\"M%s %sL%s %s\" stroke=\"%s\" stroke-width=\"3.4\"/><path d=\"M%s %sL%s %s\" stroke=\"#4b4938\" stroke-width=\"1.8\"/>" % [f2(a0.x), f2(a0.y), f2(a1.x), f2(a1.y), GUN_INK, f2(a0.x), f2(a0.y), f2(a1.x), f2(a1.y)]
+	# The cradle under the barrel.
+	art += _gun_box(p, -5, 9, -3, 3, 11.5, 17.5, "#4a493c", "#3d3c31", "#353429")
+	# The shield, a plate standing across the gun just ahead of the axle.
+	# Its face toward the camera, then its rear face and lit top edge.
+	art += _gun_box(p, 3, 7, -10, 10, 9.5, 26, "#968a63", "#6f6446", "#5e5540")
+	art += _gun_poly([_gun_pt(p, 3.6, 10, 12), _gun_pt(p, 6.4, 10, 12), _gun_pt(p, 6.4, 10, 23.5), _gun_pt(p, 3.6, 10, 23.5)], "#7f7452", "")
+	# The barrel: wider at the breech, tapering, raised a touch; lit along its top.
+	var lift := 0.03
+	var b0 := Vector2(-4, 3.0)
+	var b1 := Vector2(44, 2.2)
+	var hb := 17.2
+	var top_line := [_gun_pt(p, b0.x, 0, hb + b0.y), _gun_pt(p, b1.x, 0, hb + b1.x * lift + b1.y)]
+	var low_line := [_gun_pt(p, b1.x, 0, hb + b1.x * lift - b1.y), _gun_pt(p, b0.x, 0, hb - b0.y)]
+	art += _gun_poly(top_line + low_line, "#7a7253")
+	art += _gun_poly([_gun_pt(p, b0.x + 1, 0, hb + b0.y * 0.7), _gun_pt(p, b1.x - 1, 0, hb + b1.x * lift + b1.y * 0.7),
+		_gun_pt(p, b1.x - 1, 0, hb + b1.x * lift + b1.y * 0.15), _gun_pt(p, b0.x + 1, 0, hb + b0.y * 0.15)], "#9c9270", "")
+	art += _gun_poly([_gun_pt(p, b0.x + 1, 0, hb - b0.y * 0.45), _gun_pt(p, b1.x - 1, 0, hb + b1.x * lift - b1.y * 0.45),
+		_gun_pt(p, b1.x - 1, 0, hb + b1.x * lift - b1.y * 0.9), _gun_pt(p, b0.x + 1, 0, hb - b0.y * 0.9)], "#5c5640", "")
+	var m := hb + 42.0 * lift
+	art += _gun_poly([_gun_pt(p, 41, 0, m + 3.0), _gun_pt(p, 45, 0, m + 3.3), _gun_pt(p, 45, 0, m - 2.7), _gun_pt(p, 41, 0, m - 3.0)], "#8f8461")
+	art += _gun_poly(_gun_disc(p, 45.3, 0, m + 0.3, 1.4), "#1b1a16", "")
+	art += _gun_wheel(p, 9.0)
+	return art
+
+
+## The painted gun's extent on the map, for the yellow line round the battery.
+static func field_gun_points(p: Vector2) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	for q in [[-36, -10, 0], [-36, 10, 0], [47, -4, 25], [47, 4, 25], [6, -11, 28], [6, 11, 28], [0, -10, -1], [0, 11, -1], [-11, 9, 10], [-11, -9, 22]]:
+		out.append(_gun_pt(p, q[0], q[1], q[2]))
+	return out
