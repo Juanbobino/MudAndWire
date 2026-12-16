@@ -1177,7 +1177,238 @@ static func ground_document(scale := 1.0, with_earth := false) -> String:
 		craters(true),
 		"<g mask=\"url(#trench-condition-mask)\"><g>", a.body, "</g></g>",
 		trench_upgrade_art(), mg_emplacements(), water_svg(), link_svg(), rifle_crate_alcoves(), craters(false),
+		landscape_art(),
 		wire_svg(b),
 		rear_art(), gun_wrecks(),
 		"</svg>",
 	])
+
+
+# ---------- trees, bushes and grass (Landscape) ----------
+
+## Bark, leaves and splintered wood in the ground art's own muted colours,
+## outlined like the tents, drawn flat and upright to the camera.
+const BARK := ["#4e4436", "#433a2e", "#56493a"]
+const BARK_LIT := "#6f604a"
+const BARK_DARK := "#2f2920"
+const WOOD := "#a6946f"
+const WOOD_DARK := "#7d6c50"
+const LEAF := [["#3d4729", "#4f5933", "#66703f"], ["#434a2b", "#565d35", "#6d7442"], ["#3a4328", "#4b5631", "#616b3c"]]
+const LINE := "#28231b"
+const GRASS := ["#6c6d40", "#7c7a48", "#5c5e38"]
+const GRASS_DEAD := ["#7d6c4a", "#8b7a55", "#6a5c40"]
+
+
+## A map point `up` units above (x, y) in a figure drawn upright there.
+static func upright_point(x: float, y: float, up: float) -> Vector2:
+	return Vector2(x - up * sin(CAM_YAW) / CAM_PITCH, y - up * cos(CAM_YAW) / CAM_PITCH)
+
+
+static func _poly(points: Array, fill: String, line := LINE, width := 1.7) -> String:
+	var coordinates := PackedStringArray()
+	for p in points:
+		coordinates.append("%d,%d" % [roundi(p.x), roundi(p.y)])
+	var edge := "" if line == "" else " stroke=\"%s\" stroke-width=\"%s\" stroke-linejoin=\"miter\"" % [line, str(width)]
+	return "<polygon points=\"%s\" fill=\"%s\"%s/>" % [" ".join(coordinates), fill, edge]
+
+
+## A ragged round clump of leaves, centre c, radius r.
+static func _clump(c: Vector2, r: float, fill: String, random: RandomNumberGenerator, line := LINE) -> String:
+	var pts := []
+	var sides := 9
+	for i in sides:
+		var a := i * TAU / sides + random.randf() * 0.3
+		var k := 0.78 + random.randf() * 0.3
+		pts.append(c + Vector2(cos(a) * r * k, sin(a) * r * 0.86 * k))
+	return _poly(pts, fill, line)
+
+
+## A tapering limb from `a` up to `b`, wide at the bottom.
+static func _limb(a: Vector2, b: Vector2, w0: float, w1: float, fill: String) -> String:
+	var d := (b - a).normalized()
+	var side := Vector2(-d.y, d.x)
+	return _poly([a - side * w0, b - side * w1, b + side * w1, a + side * w0], fill)
+
+
+## A splintered top: pale jagged teeth across the break.
+static func _break(top: Vector2, half: float, random: RandomNumberGenerator) -> String:
+	var pts := [top + Vector2(-half, 2)]
+	var teeth := 3 + random.randi() % 3
+	for i in teeth + 1:
+		var x := -half + 2.0 * half * i / teeth
+		pts.append(top + Vector2(x, -random.randf_range(2.0, 7.0) if i % 2 == 0 else -random.randf_range(0.0, 2.0)))
+	pts.append(top + Vector2(half, 2))
+	return _poly(pts, WOOD)
+
+
+## A trunk with a lit and a shaded side, from the ground up `h`, leaning.
+static func _trunk(h: float, w: float, lean: float, top_w: float, random: RandomNumberGenerator) -> Dictionary:
+	var top := Vector2(lean * h, -h)
+	var bark: String = BARK[random.randi() % BARK.size()]
+	var art := _poly([Vector2(-w, 1), top + Vector2(-top_w, 0), top + Vector2(top_w, 0), Vector2(w, 1)], bark)
+	# The sun's side, and the bark's grain.
+	art += _poly([Vector2(-w + 1.2, 0), top + Vector2(-top_w + 1.0, 1), top + Vector2(-top_w * 0.2, 1), Vector2(-w * 0.2, 0)], BARK_LIT, "")
+	art += _poly([Vector2(w * 0.45, 0), top + Vector2(top_w * 0.45, 1), top + Vector2(top_w - 0.8, 1), Vector2(w - 1.0, 0)], BARK_DARK, "")
+	for i in 2 + random.randi() % 3:
+		var f := random.randf_range(0.15, 0.85)
+		var p := Vector2(lean * h * f, -h * f)
+		art += "<path d=\"M%d %dv%d\" stroke=\"%s\" stroke-width=\"1\"/>" % [roundi(p.x + random.randf_range(0.0, w * 0.6)), roundi(p.y), roundi(random.randf_range(3, 7)), BARK_DARK]
+	return {"art": art, "top": top}
+
+
+## One tree as drawn in its own frame (feet at 0, 0; up is -y), and the
+## height of its top for a perching crow.
+static func tree_art(t: Dictionary) -> Dictionary:
+	var random := RandomNumberGenerator.new()
+	random.seed = int(t.seed)
+	var h: float = t.h
+	var lean: float = t.lean
+	var art := ""
+	var top := 0.0
+	match str(t.kind):
+		"snag":
+			var w := random.randf_range(4.2, 6.0)
+			var trunk := _trunk(h, w, lean * 0.5, w * 0.62, random)
+			art += "<ellipse cx=\"5\" cy=\"2\" rx=\"%d\" ry=\"%d\" fill=\"#211c16\" opacity=\".34\"/>" % [roundi(w * 2.6), roundi(w * 1.1)]
+			# Stubs of branches torn off, before the trunk so it covers their roots.
+			var stubs := ""
+			for i in random.randi_range(2, 4):
+				var f := random.randf_range(0.4, 0.88)
+				var at := Vector2(lean * 0.5 * h * f, -h * f)
+				var side := -1.0 if random.randf() < 0.5 else 1.0
+				var tip := at + Vector2(side * random.randf_range(6, 12), -random.randf_range(3, 9))
+				stubs += _limb(at, tip, 2.4, 1.0, BARK[1]) + _poly([tip + Vector2(-1, 0), tip + Vector2(side * 2, -1), tip + Vector2(0, 1.5)], WOOD)
+			art += trunk.art + stubs + _break(trunk.top, w * 0.62, random)
+			top = h
+		"stump":
+			var w := random.randf_range(4.5, 6.5)
+			art += "<ellipse cx=\"4\" cy=\"2\" rx=\"%d\" ry=\"%d\" fill=\"#211c16\" opacity=\".34\"/>" % [roundi(w * 2.0), roundi(w * 0.9)]
+			var trunk := _trunk(h, w, lean * 0.2, w * 0.86, random)
+			art += trunk.art + _break(trunk.top, w * 0.86, random)
+			# A root or two splayed on the ground.
+			for side in [-1.0, 1.0]:
+				art += _limb(Vector2(side * w * 0.6, -1), Vector2(side * (w + 4), 1), 1.6, 0.6, BARK[0])
+			top = h
+		"tree":
+			var w := random.randf_range(3.8, 5.0)
+			var leaves: Array = LEAF[random.randi() % LEAF.size()]
+			var crown := h * random.randf_range(0.34, 0.4)
+			art += "<ellipse cx=\"6\" cy=\"2\" rx=\"%d\" ry=\"%d\" fill=\"#211c16\" opacity=\".34\"/>" % [roundi(crown * 1.2), roundi(crown * 0.5)]
+			var trunk := _trunk(h * 0.62, w, lean * 0.15, w * 0.55, random)
+			art += trunk.art
+			var c: Vector2 = trunk.top + Vector2(0, -crown * 0.35)
+			# Dark underside first, then the body, then the lit tops, upper left.
+			var blobs := []
+			for i in random.randi_range(5, 7):
+				var a := random.randf() * TAU
+				blobs.append({"c": c + Vector2(cos(a) * crown * 0.55, sin(a) * crown * 0.4), "r": crown * random.randf_range(0.42, 0.6)})
+			for b in blobs:
+				art += _clump(b.c + Vector2(1, 2), b.r, leaves[0], random)
+			for b in blobs:
+				art += _clump(b.c, b.r * 0.86, leaves[1], random, "")
+			for b in blobs:
+				if b.c.y < c.y + crown * 0.1:
+					art += _clump(b.c + Vector2(-b.r * 0.25, -b.r * 0.3), b.r * 0.42, leaves[2], random, "")
+			top = h * 0.62 + crown * 0.9
+		"bush":
+			var size: float = h
+			var leaves: Array = LEAF[random.randi() % LEAF.size()]
+			art += "<ellipse cx=\"3\" cy=\"1\" rx=\"%d\" ry=\"%d\" fill=\"#211c16\" opacity=\".3\"/>" % [roundi(size * 1.2), roundi(size * 0.45)]
+			var blobs := []
+			for i in random.randi_range(2, 4):
+				blobs.append({"c": Vector2(random.randf_range(-size * 0.6, size * 0.6), -size * random.randf_range(0.35, 0.6)), "r": size * random.randf_range(0.45, 0.62)})
+			for b in blobs:
+				art += _clump(b.c + Vector2(0, 1), b.r, leaves[0], random)
+			for b in blobs:
+				art += _clump(b.c, b.r * 0.82, leaves[1], random, "")
+				art += _clump(b.c + Vector2(-b.r * 0.25, -b.r * 0.3), b.r * 0.38, leaves[2], random, "")
+			top = size
+	return {"art": art, "top": top}
+
+
+## A fallen trunk lies flat on the ground, so it is drawn in map space.
+static func log_art(t: Dictionary) -> String:
+	var random := RandomNumberGenerator.new()
+	random.seed = int(t.seed)
+	var length := random.randf_range(26, 40)
+	var r := random.randf_range(2.4, 3.4)
+	var a := random.randf() * PI
+	var d := Vector2(cos(a), sin(a) * CAM_PITCH)
+	var side := Vector2(-d.y, d.x).normalized()
+	var p := Vector2(t.x, t.y)
+	var e0 := p - d * length * 0.5
+	var e1 := p + d * length * 0.5
+	var art := _poly([e0 + side * (r + 2) + Vector2(3, 2), e1 + side * (r + 2) + Vector2(3, 2), e1 - side * r + Vector2(3, 2), e0 - side * r + Vector2(3, 2)], "#211c16", "")
+	art = art.replace("/>", " opacity=\".34\"/>")
+	art += _poly([e0 + side * r, e1 + side * r, e1 - side * r, e0 - side * r], BARK[random.randi() % BARK.size()])
+	art += _poly([e0 - side * r * 0.7, e1 - side * r * 0.7, e1 - side * r * 0.1, e0 - side * r * 0.1], BARK_LIT, "")
+	# The sawn or splintered ends.
+	art += "<ellipse cx=\"%d\" cy=\"%d\" rx=\"%s\" ry=\"%s\" fill=\"%s\" stroke=\"%s\" stroke-width=\"1.2\"/>" % [roundi(e1.x), roundi(e1.y), str(r * 0.8), str(r), WOOD, LINE]
+	art += "<ellipse cx=\"%d\" cy=\"%d\" rx=\"%s\" ry=\"%s\" fill=\"none\" stroke=\"%s\" stroke-width=\"0.8\"/>" % [roundi(e1.x), roundi(e1.y), str(r * 0.4), str(r * 0.5), WOOD_DARK]
+	return art
+
+
+## Tufts of grass: thick in our rear, a few dead ones near the lines (the
+## same places the 3D tufts stood).
+static func grass_art() -> String:
+	var random := RandomNumberGenerator.new()
+	random.seed = 1916
+	var out := PackedStringArray()
+	for pass_ in 2:
+		var rear := pass_ == 0
+		var count := 620 if rear else 170
+		var made := 0
+		var tries := 0
+		while made < count and tries < count * 6:
+			tries += 1
+			var p: Vector2
+			if rear:
+				p = Vector2(random.randf_range(-480, 40), random.randf_range(-300, 820))
+				if p.distance_to(Vector2(-82, 95)) < 44 or p.distance_to(Vector2(-82, 425)) < 44 or p.distance_to(Vector2(-88, 260)) < 54:
+					continue
+			else:
+				p = Vector2(random.randf_range(40, 960), random.randf_range(-220, 740))
+				if p.x > Config.XS[2] + 30 and p.x < Config.XS[3] - 30 and random.randf() < 0.75:
+					continue
+			if Landscape._near_works(p, 16.0):
+				continue
+			made += 1
+			var palette: Array = GRASS if rear else GRASS_DEAD
+			var colour: String = palette[random.randi() % palette.size()]
+			var tall := random.randf_range(3.0, 6.0)
+			var blades := ""
+			for b in 3 + random.randi() % 3:
+				var x := random.randf_range(-3.0, 3.0)
+				blades += "M%d %dl%d -%d" % [roundi(p.x + x), roundi(p.y), roundi(x * 0.6 + random.randf_range(-1, 1)), roundi(tall * random.randf_range(0.6, 1.0))]
+			out.append("<path d=\"%s\" stroke=\"%s\" stroke-width=\"1.3\" fill=\"none\"/>" % [blades, colour])
+	return "".join(out)
+
+
+## The camp's tents and guns: no tree crown may hang over them.
+const CAMP := [Vector2(-82, 95), Vector2(-88, 260), Vector2(-82, 425)]
+
+
+## False for a tree whose crown, standing to the camera, would cover the camp.
+static func tree_shown(t: Dictionary) -> bool:
+	if t.kind != "tree":
+		return true
+	var top := upright_point(t.x, t.y, float(t.h) * 0.75)
+	return not CAMP.any(func(c): return top.distance_to(c) < 75.0 or Vector2(t.x, t.y).distance_to(c) < 75.0)
+
+
+## Every tree, stump, log and bush, back to front, standing to the camera.
+static func landscape_art() -> String:
+	if Game.landscape == null:
+		return ""
+	var trees: Array = Game.landscape.trees().duplicate()
+	trees.sort_custom(func(a, b): return a.y < b.y)
+	var out := PackedStringArray([grass_art()])
+	for t in trees:
+		if t.kind == "log":
+			out.append(log_art(t))
+	for t in trees:
+		if t.kind == "log" or not tree_shown(t):
+			continue
+		var drawn: Dictionary = tree_art(t)
+		out.append("<g transform=\"translate(%s %s)%s\" shape-rendering=\"crispEdges\">%s</g>" % [n(t.x), n(t.y), upright_at(0, 0), drawn.art])
+	return "".join(out)
