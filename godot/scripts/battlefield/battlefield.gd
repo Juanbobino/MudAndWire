@@ -104,6 +104,7 @@ func _ready() -> void:
 	rear = RearArea.new()
 	rear.ground = _ground
 	add_child(rear)
+	rear.crew.effects = effects
 	landscape = LandscapeView.new()
 	landscape.ground = _ground
 	add_child(landscape)
@@ -284,6 +285,7 @@ func _process(delta: float) -> void:
 	if Game.G.is_empty():
 		return
 	var light := _light_colour()
+	rear.crew.light = light
 	var alive := {}
 	for s in Game.G.men:
 		if not s.alive or s.role == "reserve":
@@ -892,6 +894,7 @@ func _update_object_highlight() -> void:
 			_outline = null
 		if not shapes.is_empty():
 			_outline = _outline_mesh(shapes)
+	_show_gun_outline(kind == "cannon" and rig.view != "top")
 	# Dugouts and crates are models: they take a yellow edge of their own.
 	rear.highlight(kind)
 	machine_guns.highlight(kind)
@@ -901,8 +904,8 @@ var _outline: MeshInstance3D
 var _outline_key := ""
 
 
-## The painted outline of an object, as polygons on the map: the tents and
-## the field guns as drawn standing to the camera.
+## The painted outline of an object, as polygons on the map: the tents as
+## drawn standing to the camera.
 func _highlight_shapes(kind: String) -> Array:
 	match kind:
 		"hq", "hospital":
@@ -915,13 +918,96 @@ func _highlight_shapes(kind: String) -> Array:
 			for i in points.size():
 				points[i] += centre
 			return [Geometry2D.convex_hull(points)]
-		"cannon":
-			# One line round both guns, wheels and trails included.
-			var points := PackedVector2Array()
-			for at in MapArt.FIELD_GUNS:
-				points.append_array(MapArt.field_gun_points(at))
-			return [Geometry2D.convex_hull(points)]
 	return []
+
+
+# ---------- the battery's outline ----------
+
+## The map area round both painted guns, and the outline's texels per map unit.
+const GUN_OUTLINE_RECT := Rect2(-150, 205, 122, 100)
+const GUN_OUTLINE_TEXELS := 5.0
+## How far the line stands out from the guns' own ink edge, in map units.
+const GUN_OUTLINE_WIDTH := 2.2
+static var _gun_outline_texture: Texture2D
+var _gun_outline: MeshInstance3D
+
+
+## Shows a yellow line hugging each painted gun, wheels, trail, shield and
+## barrel, as the soldiers' outline hugs them; hides it again.
+func _show_gun_outline(on: bool) -> void:
+	if on and _gun_outline == null:
+		_gun_outline = _gun_outline_mesh()
+	elif not on and _gun_outline != null:
+		_gun_outline.queue_free()
+		_gun_outline = null
+
+
+## The guns' silhouette grown by the line's width, less the guns themselves:
+## a band of yellow round their painted shape (MapArt.field_gun_painted).
+static func gun_outline_texture() -> Texture2D:
+	if _gun_outline_texture != null:
+		return _gun_outline_texture
+	var art := ""
+	for at in MapArt.FIELD_GUNS:
+		art += MapArt.field_gun_painted(at)
+	var shadow := RegEx.create_from_string("<ellipse[^>]*/>")
+	art = shadow.sub(art, "", true)
+	var strokes := RegEx.create_from_string("\\sstroke(-[a-z]+)?=\"[^\"]*\"")
+	var fills := RegEx.create_from_string("fill=\"[^\"]*\"")
+	var grown := fills.sub(strokes.sub(art, "", true), "fill=\"#fff\" stroke=\"#fff\" stroke-width=\"%s\" stroke-linejoin=\"round\"" % str(GUN_OUTLINE_WIDTH * 2.0), true)
+	var r := GUN_OUTLINE_RECT
+	var head := "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"%d\" height=\"%d\" viewBox=\"%s %s %s %s\">" % [
+		int(r.size.x * GUN_OUTLINE_TEXELS), int(r.size.y * GUN_OUTLINE_TEXELS), r.position.x, r.position.y, r.size.x, r.size.y]
+	var outer := Image.new()
+	outer.load_svg_from_string(head + grown + "</svg>")
+	var inner := Image.new()
+	inner.load_svg_from_string(head + art + "</svg>")
+	outer.convert(Image.FORMAT_RGBA8)
+	inner.convert(Image.FORMAT_RGBA8)
+	var a := outer.get_data()
+	var b := inner.get_data()
+	var colour: Color = SoldierView.SELECT_COLOURS.get(UserSettings.colour_mode, SoldierView.SELECT_COLOURS.off)
+	var out := PackedByteArray()
+	out.resize(a.size())
+	for i in range(0, a.size(), 4):
+		out[i] = colour.r8
+		out[i + 1] = colour.g8
+		out[i + 2] = colour.b8
+		out[i + 3] = (a[i + 3] * (255 - b[i + 3])) / 255
+	_gun_outline_texture = ImageTexture.create_from_image(Image.create_from_data(outer.get_width(), outer.get_height(), false, Image.FORMAT_RGBA8, out))
+	return _gun_outline_texture
+
+
+## The outline laid on the ground over the battery, following its relief.
+func _gun_outline_mesh() -> MeshInstance3D:
+	var r := GUN_OUTLINE_RECT
+	var st := SurfaceTool.new()
+	st.begin(Mesh.PRIMITIVE_TRIANGLES)
+	var cols := 16
+	var rows := 14
+	for j in rows:
+		for i in cols:
+			var quad := []
+			for c in [[i, j], [i + 1, j], [i + 1, j + 1], [i, j + 1]]:
+				var uv := Vector2(float(c[0]) / cols, float(c[1]) / rows)
+				var m := r.position + r.size * uv
+				quad.append([uv, TrenchTerrain.world(m.x, m.y, _ground(m) + 0.06)])
+			for k in [0, 1, 2, 0, 2, 3]:
+				st.set_uv(quad[k][0])
+				st.add_vertex(quad[k][1])
+	var node := MeshInstance3D.new()
+	node.mesh = st.commit()
+	var material := StandardMaterial3D.new()
+	material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+	material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
+	material.albedo_texture = gun_outline_texture()
+	material.cull_mode = BaseMaterial3D.CULL_DISABLED
+	# On the ground: the crew standing at the guns stay in front of it.
+	material.render_priority = 1
+	node.material_override = material
+	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+	add_child(node)
+	return node
 
 
 ## A yellow line round each polygon (map points), lying on the ground.

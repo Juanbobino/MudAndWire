@@ -11,6 +11,7 @@ const GUNS := Vector2(-88, 260)
 const HOSPITAL := Vector2(-82, 425)
 
 var ground: Callable
+var crew: CampCrew
 var gun_label: Label3D
 var hospital_label: Label3D
 ## Rifle-ammunition crates in the held support lines, as models.
@@ -27,8 +28,10 @@ func _ready() -> void:
 	# (MapArt.field_gun_painted); the shell boxes, crates and dugouts are models.
 	_box(GUNS + Vector2(-40, 30), Vector3(13, 9, 11), Color("#5d4a32"))
 	_box(GUNS + Vector2(-54, 28), Vector3(10, 8, 10), Color("#5d4a32"))
-	for c in [[OFFICERS, 45, 18], [GUNS, -43, -22], [GUNS, 28, 24], [HOSPITAL, -46, -10]]:
-		_crew(c[0] + Vector2(c[1], c[2]))
+	# The camp's men at their work (CampCrew).
+	crew = CampCrew.new()
+	crew.ground = ground
+	add_child(crew)
 	gun_label = _label(GUNS + Vector2(0, 39))
 	_label(OFFICERS + Vector2(0, 39)).text = "OFFICERS"
 	hospital_label = _label(HOSPITAL + Vector2(0, 39))
@@ -197,19 +200,6 @@ func _crate() -> Node3D:
 	part.call(Vector3(13.8, 1.0, 10.1), Vector3(0, 5.6, 0), Color("#523620"))
 	part.call(Vector3(3.0, 1.2, 0.6), Vector3(0, 4.0, 5.1), Color("#3f2a19"))
 	return node
-
-
-func _crew(p: Vector2) -> void:
-	var f := SoldierView.frame("blue-stand")
-	var sprite := Sprite3D.new()
-	sprite.texture = f.texture
-	sprite.pixel_size = f.pixel_size * 0.75
-	sprite.billboard = BaseMaterial3D.BILLBOARD_ENABLED
-	sprite.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-	sprite.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
-	sprite.offset = f.offset
-	sprite.position = _at(p)
-	add_child(sprite)
 
 
 func _label(p: Vector2) -> Label3D:

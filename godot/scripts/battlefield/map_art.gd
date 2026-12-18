@@ -1509,11 +1509,3 @@ static func field_gun_painted(p: Vector2) -> String:
 	art += _gun_poly(_gun_disc(p, 45.3, 0, m + 0.3, 1.4), "#1b1a16", "")
 	art += _gun_wheel(p, 9.0)
 	return art
-
-
-## The painted gun's extent on the map, for the yellow line round the battery.
-static func field_gun_points(p: Vector2) -> PackedVector2Array:
-	var out := PackedVector2Array()
-	for q in [[-36, -10, 0], [-36, 10, 0], [47, -4, 25], [47, 4, 25], [6, -11, 28], [6, 11, 28], [0, -10, -1], [0, 11, -1], [-11, 9, 10], [-11, -9, 22]]:
-		out.append(_gun_pt(p, q[0], q[1], q[2]))
-	return out

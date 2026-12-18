@@ -56,6 +56,7 @@ func _ready() -> void:
 	_test_radio()
 	_test_parity_additions()
 	_test_glyphs()
+	_test_camp_crew()
 	_test_soak()
 	print("%d checks, %d failed" % [_checks, _failures])
 	get_tree().quit(1 if _failures else 0)
@@ -1369,6 +1370,42 @@ func _test_glyphs() -> void:
 					missing += ch
 					break
 	check(missing == "", "every character in the interface is in the bundled fonts" + ("" if missing == "" else " (missing: %s)" % missing))
+
+
+## The camp's men go through all five of their tasks, and a shot from the
+## battery sends the gunners to fetch and ram a new shell.
+func _test_camp_crew() -> void:
+	Game.new_game("classic", "line")
+	var crew := CampCrew.new()
+	add_child(crew)
+	crew.set_process(false)
+	check(crew.men.size() == 4 and crew.men.all(func(m): return m.tasks.size() == 5), "four camp men with five tasks each")
+	for i in 1600:
+		crew.step(0.5)
+	check(crew.men.all(func(m): return m.done.size() == 5), "every camp man has done all five of his tasks")
+	# Walking the camp, no one crosses a tent; only a man going in reaches the door.
+	var over := 0
+	for m in crew.men:
+		for task in m.tasks:
+			var at: Vector2 = m.home
+			for s in m.tasks[task] + [{"to": m.home}]:
+				if not s.has("to"):
+					continue
+				var path: Array = CampCrew._route(at, s.to) + [s.to]
+				for q in path:
+					for centre in [RearArea.OFFICERS, RearArea.HOSPITAL]:
+						var box := Rect2(centre - CampCrew.TENT_HALF, CampCrew.TENT_HALF * 2.0).grow(-0.5)
+						for i in range(1, 20):
+							var p: Vector2 = at.lerp(q, i / 20.0)
+							if box.has_point(p) and absf(p.x - centre.x) > 1.0:
+								over += 1
+					at = q
+	check(over == 0, "the camp men walk round the tents and go in by the door (%d steps over a tent)" % over)
+	Game.G.sides[0].gunReload = 20.0
+	crew.step(0.1)
+	var gunners: Array = crew.men.filter(func(m): return m.role.begins_with("gunner"))
+	check(gunners.all(func(m): return m.steps[0].get("pose", "") == "cower" and m.order[0] == "fetch a shell"), "a shot sends the gunners to duck, then fetch a shell")
+	crew.queue_free()
 
 
 func _scripts(dir: String) -> Array:

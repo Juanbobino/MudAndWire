@@ -240,12 +240,26 @@ func _draw_flashes(step: float) -> void:
 		if f.age > FLASH_TIME:
 			continue
 		var node := _take("flash", n, _quad, _flash_material)
-		var size: float = (1.15 if f.mg else 0.85) * (1.0 - f.age / FLASH_TIME * 0.5)
+		var size: float = (2.8 if f.get("big", false) else (1.15 if f.mg else 0.85)) * (1.0 - f.age / FLASH_TIME * 0.5)
 		node.position = f.at if f.get("at") is Vector3 and not top_view else TrenchTerrain.world(f.x, f.y, _height(f.x, f.y, 0.6))
 		node.scale = Vector3.ONE * size
 		n += 1
 	_flashes = _flashes.filter(func(f): return f.age <= FLASH_TIME)
 	_hide_from("flash", n)
+
+
+## The field gun's shot: a great flash at the muzzle, a bank of smoke
+## rolling out ahead of it and, at night, the ground lit around the battery.
+func cannon_blast(at: Vector3, map_at: Vector2) -> void:
+	_flashes.append({"at": at, "x": map_at.x, "y": map_at.y, "age": 0.0, "mg": false, "big": true})
+	for i in 5:
+		var ahead := Vector3(float(i) * 1.6 * S, 0.0, randf_range(-2.5, 2.5) * S)
+		_puffs.append({"p": at + ahead, "age": 0.0, "life": 3.2 + randf() * 1.2, "size": 1.3 + i * 0.25, "seed": randf()})
+	if Game.night_strength() > 0.12 and not top_view:
+		var n := _next_light
+		_next_light = (_next_light + 1) % NIGHT_LIGHTS
+		_lights[n].position = at + Vector3(0, 0.4, 0)
+		_light_age[n] = -0.1
 
 
 ## Smoke at the muzzle and, at night, a moment's light on the ground.
