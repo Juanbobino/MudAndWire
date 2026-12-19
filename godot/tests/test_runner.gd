@@ -10,6 +10,11 @@ var _checks := 0
 
 
 func _ready() -> void:
+	if "--long-soak" in OS.get_cmdline_user_args():
+		_test_long_soak()
+		print("%d checks, %d failed" % [_checks, _failures])
+		get_tree().quit(1 if _failures else 0)
+		return
 	_test_geometry()
 	_test_new_game()
 	_test_routes()
@@ -1929,3 +1934,80 @@ func _test_soak() -> void:
 	check(G.hospitalRuns.all(func(r): return Game.by_id(r.patient) != null), "every hospital run has its patient")
 	check(friendly.all(func(s): return s.role != "work" or s.get("workTravel") != null), "every working man has a journey")
 	check(G.dayCount >= 2 or G.result != "", "the campaign clock has rolled into a new day")
+
+
+## A long, busy soak run only on request (-- --long-soak): several games
+## played for days with every order used at random, checking the state for
+## anything left inconsistent.
+func _test_long_soak() -> void:
+	for game in 3:
+		Game.new_game("classic", ["reserve", "line", "front"][game])
+		Game.vision.real_throttle = false
+		var G := Game.G
+		Game.rng.seed = 1000 + game
+		var problems := {}
+		var t := 0.0
+		while t < 9000.0 and G.result == "":
+			for i in 200:
+				Game.tick(0.1)
+			t += 20.0
+			_soak_act(G)
+			for p in _soak_problems(G):
+				problems[p] = int(problems.get(p, 0)) + 1
+		print("soak game %d: day %d, front %d, result '%s', sap %.2f, taken %d, shot %d, captured %d, burials %d, raids %d" % [
+			game, G.dayCount, G.F, G.result, G.get("sap", 0.0), G.get("prisonersTaken", 0), G.get("prisonersShot", 0),
+			G.get("menCaptured", 0), G.get("burials", 0), G.raidRecords.size()])
+		for p in problems:
+			print("  PROBLEM x%d: %s" % [problems[p], p])
+		check(problems.is_empty(), "soak game %d stays consistent" % game)
+
+
+func _soak_act(G: Dictionary) -> void:
+	var r := Game.rng.randf()
+	if G.get("prisonerChoice") != null and r < 0.5:
+		if Game.rng.randf() < 0.3:
+			Game.prisoners.execute()
+		else:
+			Game.prisoners.send_back()
+	if r < 0.05:
+		Game.comforts.set_scale(Game.pick(Comforts.SCALE_ORDER))
+	if Game.is_night() and G.raid == null and r < 0.5 and G.F >= 0 and G.F < 5:
+		var obj: String = Game.pick(Raids.WORK_ORDER + Raids.RAID_ORDER)
+		var fit: Array = Game.in_t(G.F, 0).filter(func(s): return s.role == "line" and not s.wounded)
+		Game.raids.start_raid(obj, fit.slice(0, 1 if obj == "listen" else 3))
+	if r > 0.97 and G.F >= 0 and G.F < 5:
+		var men: Array = Game.in_t(G.F, 0).filter(func(s): return s.role == "line" and not s.wounded)
+		Game.set_selection(men.slice(0, maxi(0, men.size() - 2)).map(func(s): return s.id))
+		Game.combat.order_attack()
+		Game.set_selection([])
+
+
+func _soak_problems(G: Dictionary) -> Array:
+	var out: Array = []
+	var march = G.get("prisonerMarch")
+	for s in G.men:
+		if not s.alive:
+			continue
+		if s.role == "escort" and (march == null or not s.id in march.guards):
+			out.append("an escort with no march to guard")
+		if s.side == 0 and s.role == "raid" and (G.raid == null or not s.id in G.raid.slot):
+			out.append("a raider with no raid")
+		if s.role == "down" and s.get("injury") == null and s.get("rescuedBy") == null:
+			out.append("a man down with neither an injury spot nor a bearer")
+		if s.get("rescuedBy") != null:
+			var b = Game.by_id(s.rescuedBy)
+			if b == null or not b.alive or not (b.role in ["raid", "rescue", "assault", "retreat"]):
+				out.append("a man carried by nobody (bearer role %s)" % (b.role if b != null else "gone"))
+		if is_nan(float(s.morale)) or s.morale < 0.0 or s.morale > 100.0:
+			out.append("a morale out of range")
+		if s.side == 0 and s.role == "line" and (s.t < 0 or s.t > maxi(0, G.F)):
+			out.append("a line soldier outside our trenches (t=%d F=%d)" % [s.t, G.F])
+	if G.get("sap", 0.0) < 0.0 or G.get("sap", 0.0) > Raids.SAP_MAX + 0.001:
+		out.append("sap out of range")
+	var c = G.get("prisonerChoice")
+	if c != null and G.seconds - float(c.at) > Prisoners.DECIDE + 1.0:
+		out.append("a prisoner decision left hanging")
+	for side in 2:
+		if G.sides[side].morale < 0 or G.sides[side].morale > 100:
+			out.append("company morale out of range")
+	return out

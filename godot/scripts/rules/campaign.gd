@@ -11,7 +11,7 @@ extends RefCounted
 const TOUR_DAYS := 30
 ## The one save slot (tests point it elsewhere).
 var save_path := "user://mud-and-wire.save"
-const SAVE_VERSION := 3
+const SAVE_VERSION := 4
 
 ## NEWS: historical items from June 1916, posted at dawn in the scripted tour.
 const NEWS := {

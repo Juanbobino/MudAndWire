@@ -332,6 +332,9 @@ func taken(s: Dictionary, t: int) -> void:
 		G.fallen.append("%s — shot after surrendering in the %s" % [Game.combat.label(s), Config.TN[t]])
 		G.sides[0].morale = clampf(G.sides[0].morale + SHOT_AFTER_SURRENDER, 0, 100)
 		G.dead.append({"x": spot.x, "y": spot.y, "side": 0, "witnessed": true, "id": s.id, "at": G.seconds})
+		Game.command.record_result("death", Game.combat.label(s))
+		Game.campaign.on_result("death", s, "shot after surrendering")
+		G.mail.push_front({"day": G.dayCount, "text": "You write to the family of %s." % Game.combat.label(s)})
 		Game.msg("%s puts his hands up in the %s and is shot where he stands." % [Game.combat.label(s), Game.tn(t)])
 		return
 	G.menCaptured += 1
