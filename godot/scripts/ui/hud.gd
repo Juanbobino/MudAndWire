@@ -11,6 +11,9 @@ signal new_battle_requested
 signal aim_requested(kind: String)
 
 var status: Label
+## Standing with Battalion and the order in hand, under the status line.
+var order_line: Label
+var _order_chip: PanelContainer
 var pause_button: Button
 var settings_button: Button
 var orders: OrdersPanel
@@ -65,6 +68,11 @@ func _ready() -> void:
 	live.position = Vector2(14, 15)
 	status = UiTheme.text_label("", 12, UiTheme.LIVE, null, false)
 	live.add_child(status)
+	_order_chip = _chip(Color(40 / 255.0, 26 / 255.0, 20 / 255.0, 0.82), Color("#8a5a40"), 4, 9, 5)
+	add_child(_order_chip)
+	_order_chip.position = Vector2(14, 48)
+	order_line = UiTheme.text_label("", 11, Color("#f0c9a8"), null, false)
+	_order_chip.add_child(order_line)
 	var header := HBoxContainer.new()
 	header.add_theme_constant_override("separation", 6)
 	add_child(header)
@@ -309,6 +317,10 @@ func _process(delta: float) -> void:
 	var weather := "THUNDERSTORM" if Game.is_storm() else "HEAVY RAIN" if Game.is_rain() else ("MIST" if G.get("fog", 0.0) > 0.2 else "CLEAR")
 	status.text = "● %s%s · %s%s" % ["LIVE BATTLE" if on else ("EVENING DISPATCH" if dispatch.visible else "PAUSED"),
 		" · ASSAULT IN PROGRESS" if G.assault[0] != null or G.assault[1] != null else "", weather, (" · STAND-TO" if G.standTo else "") + (" · " + Game.buildup.expected_text() if Game.buildup.expected_text() != "" else "")]
+	var order_text: String = Game.standing.hud_text()
+	if order_line.text != order_text:
+		order_line.text = order_text
+		_order_chip.reset_size()
 	pause_button.text = "Pause" if on else "Resume"
 	# The dispatch holds the battle until it is read: Carry On resumes it.
 	pause_button.visible = not dispatch.visible

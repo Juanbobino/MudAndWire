@@ -1057,20 +1057,73 @@ func _test_weekly_orders() -> void:
 func _test_battalion_orders() -> void:
 	var G := _quiet_game()
 	var C := Game.campaign
+	var S := Game.standing
+	check(is_equal_approx(S.value(), Standing.START), "standing with Battalion starts at 50")
 	G.nextHQOrder = 0.0
 	run_for(100.0, func(): return G.hqOrder != null)
-	check(G.hqOrder != null, "a battalion dispatch arrives by runner")
-	G.hqOrder.type = "patrol"
+	check(G.hqOrder != null and S.order() != null and S.order().status == "dispatched", "a battalion dispatch arrives by runner with an order")
+	check(S.order().due > S.now(), "the order carries a deadline")
 	C.acknowledge_order()
-	check(G.hqOrder == null and G.patrolDue != null, "acknowledging a patrol order sets a deadline")
+	check(G.hqOrder == null and S.order().status == "active", "acknowledging the order binds it")
+	run_for(5.0)
+	check(G.hqPending == false and S.order() != null, "no second dispatch while an order is in hand")
+	# A raid order met.
+	G.battalionOrder = null
+	S.dispatch("raid").status = "active"
 	var ammo: int = G.sides[0].ammo
-	C.patrol_report(true)
-	check(G.patrolDue == null and G.sides[0].ammo == ammo + 3, "a successful raid earns battalion's commendation")
-	C.receive_order("hold")
+	var before := S.value()
+	C.on_raid_task()
+	check(S.order() == null and G.sides[0].ammo == ammo + 3 and S.value() > before, "a raid order met earns standing and munitions")
+	# A recon order met by a patrol's report.
+	S.dispatch("recon").status = "active"
+	S.on_observations()
+	check(S.order() == null and G.ordersHistory[-1].status == "met", "observations meet a recon order")
+	# An unanswered dispatch binds anyway, at a cost.
+	S.dispatch("hold")
 	var morale: float = G.sides[0].morale
-	G.hqOrder.deadline = G.seconds
+	before = S.value()
+	G.battalionOrder.ackBy = G.seconds
 	run_for(0.1)
-	check(G.hqOrder == null and G.sides[0].morale < morale, "an unanswered order costs confidence")
+	check(S.order().status == "active" and S.value() < before and G.sides[0].morale < morale, "an unanswered order binds anyway and costs standing")
+	# A hold order kept to its deadline.
+	G.battalionOrder.due = S.now() + 1.0
+	before = S.value()
+	run_for(2.0)
+	check(S.order() == null and S.value() > before, "holding the line to the deadline meets the order")
+	# A capture order failed comes back harsher.
+	S.dispatch("capture").status = "active"
+	G.battalionOrder.due = S.now() + 1.0
+	before = S.value()
+	run_for(2.0)
+	check(S.value() <= before + Standing.ORDERS.capture.loss + 0.01, "a failed attack order costs standing")
+	check(S.order() != null and S.order().type == "capture" and S.order().renewed and S.order().due <= (G.dayCount + 1) * 1440.0 + 360.0,
+		"a failed attack order is renewed, due sooner")
+	G.battalionOrder.due = S.now() + 1.0
+	run_for(2.0)
+	check(S.order() == null, "a renewed order is not renewed again")
+	# Protest: withdrawn or refused, never twice.
+	var outcomes := {}
+	for i in 30:
+		G.battalionOrder = null
+		G.standing = 50.0
+		S.dispatch("capture")
+		var r := S.protest()
+		outcomes[r] = true
+		if i == 0:
+			check(S.protest() == "", "an order can be protested only once")
+	check(outcomes.has("withdrawn") and outcomes.has("refused"), "a protest may be granted or refused")
+	G.battalionOrder = null
+	# Capturing the target meets a capture order at once.
+	S.dispatch("capture").status = "active"
+	var front: int = G.F
+	G.F = S.order().target
+	S.step(0.0)
+	G.F = front
+	check(S.order() == null and G.ordersHistory[-1].status == "met", "taking the trench meets the attack order")
+	# At 0 the captain is relieved of command.
+	G = _quiet_game()
+	Game.standing.change(-60.0, "Test.")
+	check(G.result != "" and not G.won and G.endTitle == "RELIEVED OF COMMAND", "standing at zero relieves the captain: the game is lost")
 
 
 func _test_post() -> void:

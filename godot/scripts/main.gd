@@ -8,7 +8,7 @@ extends Node
 ##     [--hour=H] [--rain] [--flare] [--guns] [--shell=he|smoke|gas]
 ##     [--when-shelling] [--at-burst] [--burst-delay=SECONDS]
 ##     [--duties] [--command=stores|works|company|intel|battalion]
-##     [--buildup] [--raid=scout|wire|mg] [--enemy-raid=wire|bomb|snatch] [--grounded]
+##     [--buildup] [--order=capture|raid|recon|hold|wire|op] [--raid=scout|wire|mg] [--enemy-raid=wire|bomb|snatch] [--grounded]
 ##     [--scripted] [--day=N] [--journal=PAGE] [--guide=morale|rations] [--scene]
 ##     [--closing=article|memorial|record] [--settings] [--training]
 ##     [--smoke] [--remark] [--briefing] [--object=hq|hospital|cannon] [--tab=TAB] [--speed-menu] [--paused]
@@ -378,6 +378,12 @@ func _parse_capture_args() -> void:
 		Game.raids.note_rear()
 		for r in Game.G.rumours:
 			r.at = Game.G.seconds - 600.0
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--order="):
+			# A binding battalion order in hand.
+			Game.G.standing = 38.0
+			Game.campaign.receive_order(arg.trim_prefix("--order="))
+			Game.campaign.acknowledge_order()
 	if "--buildup" in OS.get_cmdline_user_args():
 		# A patrol has seen the enemy getting ready to come over.
 		var rate: float = Config.DIFFICULTY_LEVELS[Game.G.difficulty].enemyRate
@@ -550,7 +556,7 @@ func _stage_campaign(day: int) -> void:
 	G.dayMinute = 600.0
 	G.ui.briefing = false
 	G.ui.openScene = ""
-	Game.campaign.receive_order("patrol")
+	Game.campaign.receive_order("raid")
 	Game.campaign.start_rats()
 
 

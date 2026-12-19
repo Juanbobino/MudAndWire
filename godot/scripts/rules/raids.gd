@@ -295,6 +295,7 @@ func finish_raid(r: Dictionary, reason := "returned") -> void:
 			if r.scoutWarning != null:
 				intelligence(r.scoutWarning)
 			Game.buildup.learn("raid")
+			Game.standing.on_observations()
 			notes("Night-raid scout", record.reports)
 			if G.tour != null:
 				G.tour.reconReturns.append(G.dayCount)
@@ -1242,6 +1243,7 @@ func resolve_recon(roll := -1.0) -> void:
 			reports.append("Attack preparations: %s %s · %s." % [intel.text, intel.reliability, intel.timing] if intel != null \
 				else "No clear assembly observed. An attack remains possible.")
 	notes("Night reconnaissance · " + m.soldierName, reports)
+	Game.standing.on_observations()
 	if G.tour != null:
 		G.tour.reconReturns.append(G.dayCount)
 	G.intel = G.seconds + INTEL_TIME

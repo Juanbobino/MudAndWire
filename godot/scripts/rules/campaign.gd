@@ -273,6 +273,7 @@ func award(o: Dictionary) -> void:
 				overflow.append(man.id)
 		Game.command.queue_surplus(overflow, "Weekly reward soldiers wait for trench billets")
 	Game.msg("Weekly order complete: %s. Reward delivered: %s." % [o.title, o.rewardText])
+	Game.standing.change(Standing.WEEKLY_MET, "")
 
 
 ## Ports updateWeeklyObjectives().
@@ -305,15 +306,18 @@ func close_week() -> void:
 			else:
 				o.status = "failed"
 				Game.msg("Weekly order missed: %s. Confirmed deaths reached %d." % [o.title, w.confirmedDeaths])
+				Game.standing.change(Standing.WEEKLY_MISSED, "Too many men were lost for nothing.")
 		elif o.type == "hold":
 			if w.holdDays >= o.days:
 				award(o)
 			else:
 				o.status = "failed"
 				Game.msg("Weekly order missed: %s. The position was held %d of %d days." % [o.title, w.holdDays, o.days])
+				Game.standing.change(Standing.WEEKLY_MISSED, "The weekly orders were not met.")
 		else:
 			o.status = "failed"
 			Game.msg("Weekly order missed: %s." % o.title)
+			Game.standing.change(Standing.WEEKLY_MISSED, "The weekly orders were not met.")
 
 
 func objective_progress(o: Dictionary) -> String:
@@ -355,6 +359,7 @@ func on_result(kind: String, s: Variant = null, cause := "") -> void:
 			record.positionsTaken += 1
 		"lost":
 			record.positionsLost += 1
+	Game.standing.on_result(kind)
 	update_week()
 
 
@@ -392,6 +397,7 @@ func on_assault_launched() -> void:
 func on_raid_task() -> void:
 	if G.week != null:
 		G.week.raids += 1
+	Game.standing.on_raid()
 	update_week()
 
 
@@ -415,41 +421,32 @@ func patrol_report(done: bool) -> void:
 
 ## A dispatch from battalion every 20–30 minutes, carried by telephone and runner.
 func hq_step(dt: float) -> void:
-	G.nextHQOrder -= dt
-	if G.nextHQOrder <= 0 and not G.hqPending and G.hqOrder == null:
+	# One binding order at a time (Standing): the next is sent once the last is closed.
+	if Game.standing.order() == null:
+		G.nextHQOrder -= dt
+	if G.nextHQOrder <= 0 and not G.hqPending and Game.standing.order() == null:
 		G.hqPending = true
 		Game.msg("A dispatch from battalion headquarters is on its way by telephone and runner.")
-		Game.later(Game.rnd(45, 90) + dispatch_delay(), "headquarters", {"type": "hold" if Game.rng.randf() < 0.5 else "patrol"})
-		G.nextHQOrder = Game.rnd(1200, 1800)
-	if G.hqOrder != null and G.seconds >= G.hqOrder.deadline:
-		G.sides[0].morale = clampf(G.sides[0].morale - 4, 0, 100)
-		Game.msg("The battalion order went unanswered. Confidence in the company has suffered.")
-		G.hqOrder = null
+		Game.later(Game.rnd(45, 90) + dispatch_delay(), "headquarters", {"type": Game.standing.pick_type()})
+		G.nextHQOrder = Game.rnd(300, 600)
+	G.hqOrder = Game.standing.order() if Game.standing.order() != null and Game.standing.order().status == "dispatched" else null
 
 
 ## The dispatch arrives (dispatchPending 'headquarters').
 func receive_order(type: String) -> void:
 	G.hqPending = false
-	G.hqOrder = {"type": type, "deadline": G.seconds + 240.0}
-	Game.msg("Battalion order received: hold the sector and conserve your strength. Acknowledge it at the officers' tent." if type == "hold" \
-		else "Battalion order received: prepare a patrol and keep the front alert. Acknowledge it at the officers' tent.")
-	Game.toast("Battalion order · acknowledge in the journal")
+	if not type in Standing.ORDERS:
+		type = Game.standing.pick_type()
+	var o: Dictionary = Game.standing.dispatch(type)
+	G.hqOrder = o
+	Game.msg("Battalion order received: %s, by %s. %s Acknowledge or protest it at the officers' tent." % [o.title, Game.standing.due_text(o), o.detail])
+	Game.toast("Battalion order · " + o.title)
 
 
 ## Ports the 'ackHQ' order.
 func acknowledge_order() -> void:
-	var o = G.hqOrder
-	if o == null:
-		return
+	Game.standing.acknowledge()
 	G.hqOrder = null
-	if o.type == "hold":
-		G.sides[0].morale = clampf(G.sides[0].morale + 4, 0, 100)
-		Game.msg("You acknowledge the order to hold. The company settles into its positions.")
-	else:
-		var day: int = G.dayCount + 2
-		G.patrolDue = {"day": day}
-		G.calendarEvents.append({"day": day + 1, "type": "patrolDue", "status": "ordered"})
-		Game.msg("You acknowledge the patrol order. Battalion expects a night raid, any objective, before dawn on %s." % Command.date_text(day + 1))
 
 
 ## Ports tourDispatchDelay(): a cut line behind the front slows orders unless a runner is posted.

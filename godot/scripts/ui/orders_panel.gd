@@ -411,7 +411,9 @@ func _refresh_object() -> void:
 			_title.text = "Officers’ tent"
 			_detail.text = "%d expected deliver%s · %s" % [incoming.size(), "y" if incoming.size() == 1 else "ies",
 				"Battalion order awaiting acknowledgement" if G.hqOrder != null else "Company reports and support"]
-			key = str(["hq", tab, G.hqOrder != null, incoming.size(), G.running, G.reconPlan != null])
+			var bo = Game.standing.order()
+			key = str(["hq", tab, G.hqOrder != null, incoming.size(), G.running, G.reconPlan != null, roundi(Game.standing.value()),
+				[bo.status, bo.protested, bo.title, Game.standing.left_text(bo)] if bo != null else null])
 		"hospital":
 			var wounded: Array = G.men.filter(func(s): return s.alive and s.side == 0 and s.wounded)
 			var in_care: int = wounded.filter(func(s): return s.role == "hospital").size()
@@ -567,11 +569,22 @@ func _hq() -> void:
 	_nav_button("Recon away" if G.reconPlan != null else "Recon", func(): command_requested.emit("intel"))
 	_nav_button("More", func(): _toggle("more"), false, tab == "more")
 	if tab == "reports":
-		if G.hqOrder != null:
-			_para("Battalion order · " + ("Hold the sector and conserve strength." if G.hqOrder.type == "hold" else "Prepare a night patrol and keep the front alert."), true)
-			_button("Acknowledge battalion order", Game.campaign.acknowledge_order, not G.running, _row())
+		var S := Game.standing
+		_para("Standing with Battalion: %d / 100. At 0 you are relieved of command." % roundi(S.value()))
+		var o = S.order()
+		if o != null:
+			_para("Battalion order · %s · due %s (%s left)" % [o.title, S.due_text(o), S.left_text(o)], true)
+			_para("%s Met: standing +%d, %s. Failed: standing %d, rations cut%s." % [o.detail, roundi(o.gain), o.rewardText,
+				roundi(o.loss), ", and the attack is ordered again" if o.type == "capture" and not o.renewed else ""])
+			var row := _row()
+			if o.status == "dispatched":
+				_button("Acknowledge the order", Game.campaign.acknowledge_order, not G.running, row)
+			if not o.protested:
+				_button("Protest the order", func(): S.protest(), not G.running, row)
+			else:
+				_para("You have already protested this order.")
 		else:
-			_para("No battalion order is awaiting acknowledgement.")
+			_para("No battalion order in hand. The next dispatch will come up by runner.")
 		for entry in G.feed:
 			if String(entry.text).contains("Morning report:"):
 				_para(entry.text)

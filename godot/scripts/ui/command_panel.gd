@@ -474,6 +474,9 @@ func _event_chip(e: Dictionary) -> PanelContainer:
 			text = "Relief of the company"
 		"patrolDue":
 			text = "Patrol report due"
+		"orderDue":
+			text = "Order due: " + String(e.get("title", ""))
+			colours = [Color("#5a3a30"), Color("#f2c2a8")]
 		"companyOperation":
 			text = ("Friendly" if e.get("kind", "") == "friendly" else "Enemy") + " regional offensive"
 			colours = [Color("#5c4430"), Color("#f0cb8a")]
@@ -481,6 +484,8 @@ func _event_chip(e: Dictionary) -> PanelContainer:
 			text = String(e.type).capitalize()
 	if e.status == "arrived" or e.status == "complete":
 		text += " · done"
+	elif e.status == "failed":
+		text += " · failed"
 	var p := PanelContainer.new()
 	p.add_theme_stylebox_override("panel", UiTheme.box(colours[0], colours[0], 3, 3, 2))
 	p.add_child(UiTheme.text_label(text, 8, colours[1]))
