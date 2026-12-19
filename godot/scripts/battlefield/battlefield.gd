@@ -659,7 +659,7 @@ func _place(view: SoldierView, p: Vector2, lift := 0.0) -> void:
 ## - a rifleman standing to, firing, or awaiting an assault on his trench
 ##   steps up onto the fire step;
 ## - an enemy rifleman seen only because he fired, from cover in his trench,
-##   shows just his head and rifle over the parapet, and only while firing.
+##   rises over the parapet, head first, fires, and sinks back down.
 func _presented(s: Dictionary, pose: Dictionary) -> Dictionary:
 	if rig.view == "top" or s.role != "line" or s.wounded or pose.get("walk", false) or s.t < 0 or s.t >= Config.XS.size() \
 			or pose.get("grip", false):
@@ -682,7 +682,7 @@ func _presented(s: Dictionary, pose: Dictionary) -> Dictionary:
 		var shown := pose.duplicate()
 		shown.x = lip.x
 		shown.y = lip.y
-		shown.peek = true
+		shown.peek = maxf(0.02, peek_amount(s, defending))
 		shown.lift = 1.5 * TrenchTerrain.LIFT
 		return shown
 	# Only the front line stands to on the fire step; the support and reserve
@@ -736,7 +736,30 @@ func _sniped(s: Dictionary, idle: Dictionary) -> void:
 ## (the man chosen for the next shot, Combat.shooter_plan), fires, and ducks
 ## back down just after.
 const RISE_BEFORE := 0.75
-const DUCK_AFTER := 0.5
+const DUCK_AFTER := 0.75
+## How long an enemy rifleman takes to rise over his parapet, how long he
+## holds there after his shot, and how long he takes to sink back down.
+const RISE_TIME := 0.45
+const HOLD_AFTER := 0.15
+const SINK_TIME := 0.5
+
+
+## How far an enemy rifleman firing from cover has risen over his parapet:
+## 0 hidden below it, 1 head, shoulders and rifle up. He comes up as his shot
+## nears, holds a moment after it and sinks back, rather than popping in
+## and out (eased at both ends).
+static func peek_amount(s: Dictionary, defending: bool) -> float:
+	if defending:
+		return 1.0
+	var now: float = Game.G.seconds
+	var amount := 0.0
+	var aim: float = s.get("aimAt", -100.0)
+	if Game.combat.shooter_plan(s.side) == s.id and aim - now <= RISE_BEFORE and aim - now > -0.3:
+		amount = clampf((RISE_BEFORE - (aim - now)) / RISE_TIME, 0.0, 1.0)
+	var since := now - float(s.get("visionFiredAt", -100.0))
+	if since >= 0.0 and since < DUCK_AFTER:
+		amount = maxf(amount, 1.0 - clampf((since - HOLD_AFTER) / SINK_TIME, 0.0, 1.0))
+	return smoothstep(0.0, 1.0, amount)
 
 
 func _at_the_lip(s: Dictionary) -> bool:

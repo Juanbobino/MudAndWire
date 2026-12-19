@@ -472,6 +472,26 @@ func _parse_capture_args() -> void:
 			waited += get_process_delta_time()
 		await get_tree().process_frame
 		Game.G.running = false
+	if "--enemy-rise" in OS.get_cmdline_user_args():
+		# Waits for an enemy rifleman to start rising over his parapet to fire,
+		# and zooms in on him (with --series to watch him come up and go down).
+		var waited := 0.0
+		var man = null
+		while man == null and waited < 60.0:
+			var plan := Game.combat.shooter_plan(1)
+			if plan >= 0:
+				var s = Game.by_id(plan)
+				var threat = Game.G.assault[0]
+				if s != null and s.side == 1 and s.role == "line" and s.t >= 0 and (threat == null or threat.to != s.t or threat.engaged) \
+						and float(s.get("aimAt", -100.0)) - Game.G.seconds <= Battlefield.RISE_BEFORE:
+					man = s
+			await get_tree().process_frame
+			waited += get_process_delta_time()
+		if man != null:
+			var at: Vector2 = TrenchTerrain.across(man.t, Game.pos_of(man).y, 19.0).p
+			battlefield.rig.zoom = 0.22
+			battlefield.rig.focus = TrenchTerrain.world(at.x, at.y)
+			battlefield.rig._apply()
 	if "--when-shelling" in OS.get_cmdline_user_args():
 		var waited := 0.0
 		while Game.G.shells.is_empty() and waited < 20.0:

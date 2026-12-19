@@ -93,10 +93,14 @@ static func frame(key: String) -> Dictionary:
 ## the parapet: only his helmet, shoulders and rifle. The frame's anchor is
 ## the bottom of the cut, which stands on the parapet's top.
 const PEEK_HEIGHT := 13.0
+## Steps in which he rises into view: each shows a little more of him.
+const PEEK_STEPS := 10
 
 
-static func peek_frame(team: String) -> Dictionary:
-	var key := team + "-peek"
+## The top `step` tenths of the peeking figure: helmet first, then face,
+## shoulders and rifle as he comes up over the parapet.
+static func peek_frame(team: String, step := PEEK_STEPS) -> Dictionary:
+	var key := "%s-peek%d" % [team, step]
 	if _frames.has(key):
 		return _frames[key]
 	var vb: Array = Config.FRAME_VIEWBOX[team + "-ready"]
@@ -104,7 +108,7 @@ static func peek_frame(team: String) -> Dictionary:
 	var sheet := _sheet_image(Config.SOLDIER_SHEETS[team])
 	var region := Rect2i(roundi(vb[0] / Config.SHEET_SCALE), roundi(vb[1] / Config.SHEET_SCALE), roundi(vb[2] / Config.SHEET_SCALE), roundi(vb[3] / Config.SHEET_SCALE))
 	var map_per_pixel: float = m[3] / region.size.y
-	region.size.y = roundi(PEEK_HEIGHT / map_per_pixel)
+	region.size.y = maxi(1, roundi(PEEK_HEIGHT * step / PEEK_STEPS / map_per_pixel))
 	var image := sheet.get_region(region)
 	_frames[key] = {
 		"texture": ImageTexture.create_from_image(image),
@@ -620,8 +624,9 @@ func refresh(s: Dictionary, pose: Dictionary, delta: float, light: Color) -> voi
 	var key := colour + "-stand"
 	# Duties pick a pose: prone sleepers, a man on a stretcher, a digger bent to work.
 	var pose_frame: String = pose.get("frame", "")
-	if pose.get("peek", false):
-		key = colour + "-peek"
+	var peek: float = float(pose.get("peek", 0.0))
+	if peek > 0.0:
+		key = "%s-peek%d" % [colour, clampi(ceili(peek * PEEK_STEPS), 1, PEEK_STEPS)]
 	elif pose.has("climbPhase") and float(pose.climbPhase) < 0.0:
 		key = colour + "-climbgrip"
 	elif pose.has("climb"):
@@ -682,8 +687,8 @@ func refresh(s: Dictionary, pose: Dictionary, delta: float, light: Color) -> voi
 		elif key.begins_with("walker/"):
 			var part := key.split("/")
 			f = walker_frame(part[1], part[2], int(part[3]), int(part[4]))
-		elif key.ends_with("-peek"):
-			f = peek_frame(colour)
+		elif key.contains("-peek"):
+			f = peek_frame(colour, int(key.get_slice("-peek", 1)))
 		else:
 			f = frame(key)
 		var glow: Color = SELECT_COLOURS.get(UserSettings.colour_mode, SELECT_COLOURS.off) if _selected else Color(0, 0, 0, 0)

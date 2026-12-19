@@ -59,6 +59,7 @@ func _ready() -> void:
 	_test_camp_crew()
 	_test_cannon_mark()
 	_test_zoom_at_pointer()
+	_test_enemy_peek()
 	_test_soak()
 	print("%d checks, %d failed" % [_checks, _failures])
 	get_tree().quit(1 if _failures else 0)
@@ -1437,6 +1438,25 @@ func _test_zoom_at_pointer() -> void:
 	var after := rig.screen_to_map(point)
 	check(rig.zoom < 1.0 and before.distance_to(after) < 0.5, "zooming in keeps the ground under the pointer (moved %.2f)" % before.distance_to(after))
 	rig.queue_free()
+
+
+## An enemy rifleman firing from cover rises over his parapet, fires and
+## sinks back down, rather than popping in and out.
+func _test_enemy_peek() -> void:
+	Game.new_game("classic", "line")
+	var G := Game.G
+	var s: Dictionary = G.men.filter(func(m): return m.side == 1 and m.role == "line")[0]
+	G.seconds = 100.0
+	s.visionFiredAt = 100.0
+	var heights := []
+	for t in [0.0, 0.1, 0.3, 0.45, 0.6, 0.8]:
+		G.seconds = 100.0 + t
+		heights.append(Battlefield.peek_amount(s, false))
+	var sinking := true
+	for i in range(1, heights.size()):
+		sinking = sinking and heights[i] <= heights[i - 1]
+	check(heights[0] == 1.0 and sinking and heights[3] > 0.0 and heights[3] < 1.0 and heights[-1] == 0.0,
+		"after his shot an enemy rifleman holds, then sinks gradually below the parapet %s" % str(heights))
 
 
 func _scripts(dir: String) -> Array:
