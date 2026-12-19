@@ -41,6 +41,9 @@ var toast_label: Label
 var aim_hint: PanelContainer
 var aim_label: Label
 var raid_panel: PanelContainer
+## Prisoners taken: send them back or shoot them.
+var prisoner_panel: PanelContainer
+var prisoner_label: RichTextLabel
 var raid_label: RichTextLabel
 var raid_down: Button
 var raid_abort: Button
@@ -170,6 +173,25 @@ func _ready() -> void:
 	raid_row.add_child(raid_down)
 	raid_abort = UiTheme.make_button("Abort", "small", Game.raids.abort_raid)
 	raid_row.add_child(raid_abort)
+
+	prisoner_panel = _chip(Color(23 / 255.0, 25 / 255.0, 20 / 255.0, 0.94), Color("#b8603f"), 5, 14, 9)
+	prisoner_panel.mouse_filter = Control.MOUSE_FILTER_STOP
+	prisoner_panel.visible = false
+	add_child(prisoner_panel)
+	var prisoner_row := HBoxContainer.new()
+	prisoner_row.add_theme_constant_override("separation", 8)
+	prisoner_panel.add_child(prisoner_row)
+	prisoner_label = UiTheme.rich("", 13, Color("#f4e7be"))
+	prisoner_label.fit_content = true
+	prisoner_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	prisoner_label.size_flags_vertical = Control.SIZE_SHRINK_CENTER
+	prisoner_row.add_child(prisoner_label)
+	var send := UiTheme.make_button("Send back", "small", func(): Game.prisoners.send_back())
+	send.tooltip_text = "Escorted to the rear for questioning: Battalion is pleased, and their interrogation reports what the enemy is preparing."
+	prisoner_row.add_child(send)
+	var shoot := UiTheme.make_button("Shoot", "small", func(): Game.prisoners.execute())
+	shoot.tooltip_text = "Company morale falls hard, the men who do it never forget it, Battalion may hear of it, and for a week the enemy gives no quarter."
+	prisoner_row.add_child(shoot)
 
 	command_panel = CommandPanel.new()
 	command_panel.visible = false
@@ -355,6 +377,7 @@ func _process(delta: float) -> void:
 	_refresh_speed()
 	_refresh_pause()
 	_refresh_raid()
+	_refresh_prisoners()
 	aim_hint.visible = _aiming != ""
 	if aim_hint.visible:
 		aim_label.text = {"he": "Click the battlefield to place the shell", "gas": "Click the battlefield to place the gas shell",
@@ -514,6 +537,17 @@ func _game_over(_text: String, _won: bool) -> void:
 	if tutorial.active:
 		tutorial.active = false
 		tutorial.visible = false
+
+
+func _refresh_prisoners() -> void:
+	var c = Game.G.get("prisonerChoice")
+	prisoner_panel.visible = c != null
+	if c == null:
+		return
+	prisoner_label.text = "[b]%s[/b] · taken in the %s · sent back in %ds unless you decide" % [
+		"1 PRISONER" if c.n == 1 else "%d PRISONERS" % c.n, Game.tn(c.t), ceili(maxf(0.0, Prisoners.DECIDE - (Game.G.seconds - float(c.at))))]
+	prisoner_panel.reset_size()
+	prisoner_panel.position = Vector2((size.x - prisoner_panel.size.x) / 2.0, 150 if raid_panel.visible else 104)
 
 
 ## The night raid's bar (the original's .raid-hud): objective, phase, alert and flares.

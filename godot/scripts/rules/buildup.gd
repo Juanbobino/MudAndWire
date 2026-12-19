@@ -31,9 +31,9 @@ const DISRUPT_REACH := 42.0
 const POSTPONE := 300.0
 const MAX_POSTPONE := 2
 ## How wide each source's estimate is (game minutes either side of the truth).
-const ERROR := {"patrol": 45.0, "raid": 90.0, "aerial": 90.0, "listening": 120.0, "post": 150.0}
+const ERROR := {"prisoner": 30.0, "patrol": 45.0, "raid": 90.0, "aerial": 90.0, "listening": 120.0, "post": 150.0}
 const SOURCE := {"patrol": "Night reconnaissance patrol", "raid": "Night-raid scout", "listening": "Listening post",
-	"aerial": "Friendly aerial observer", "post": "Observation post"}
+	"aerial": "Friendly aerial observer", "post": "Observation post", "prisoner": "Prisoner interrogation"}
 ## The observation post looks every POST_LOOK seconds once ladders are up.
 const POST_LOOK := 60.0
 const POST_CHANCE := 0.5

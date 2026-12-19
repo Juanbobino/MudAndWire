@@ -1209,6 +1209,8 @@ func capture(side: int, a: Dictionary, att: Array) -> void:
 	var losers: Array = G.men.filter(func(s): return s.alive and s.side == def and s.t == t and not (s.role in Config.OFF_MAP))
 	if side == 0:
 		var next := t + 1
+		var surrendered := Game.prisoners.surrender(losers, t, att)
+		losers = losers.filter(func(s): return not surrendered.has(s))
 		for s in losers:
 			if next > 5:
 				s.alive = false
@@ -1228,9 +1230,11 @@ func capture(side: int, a: Dictionary, att: Array) -> void:
 				s.alive = false
 				continue
 			if s.wounded and cut:
-				s.alive = false
 				left += 1
-				G.fallen.append("%s — wounded, left behind when the %s fell" % [label(s), Config.TN[t]])
+				Game.prisoners.taken(s, t)
+				continue
+			if cut and Game.rng.randf() < Prisoners.TAKEN_FIT:
+				Game.prisoners.taken(s, t)
 				continue
 			var start := Game.pos_of(s)
 			if cut and Game.rng.randf() < 0.3:
@@ -1242,7 +1246,7 @@ func capture(side: int, a: Dictionary, att: Array) -> void:
 				target = Game.trench_billet(back, Config.BILLET_ROWS[(s.id + 3) % Config.BILLET_ROWS.size()])
 			begin_retreat_walk(s, back, start, target, not cut)
 		if left:
-			Game.msg("%d wounded could not be carried back: the route was cut." % left)
+			Game.msg("%d wounded could not be carried back: the route was cut, and the enemy has them." % left)
 	if side == 0:
 		T.captured = true
 	G.F += 1 if side == 0 else -1
@@ -1256,10 +1260,7 @@ func capture(side: int, a: Dictionary, att: Array) -> void:
 				s.t = t
 				s.injury = null
 			else:
-				s.alive = false
-				G.dayLosses += 1
-				G.campaignLosses += 1
-				G.fallen.append("%s — wounded, left between the lines when the %s fell" % [label(s), Config.TN[t]])
+				Game.prisoners.taken(s, t)
 	for s in att:
 		s.t = t
 		s.role = "line"

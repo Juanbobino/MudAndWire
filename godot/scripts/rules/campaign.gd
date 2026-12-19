@@ -1306,6 +1306,14 @@ func closing_article() -> Dictionary:
 		toll += "; %d more %s missing or unaccounted for" % [f.missing.size(), "is" if f.missing.size() == 1 else "are"]
 	var body := "%s\n\n%s\n\n%s. %d %s on the company's books, including %d wounded." % [ground, ending, toll, f.men.size(),
 		"man remains" if f.men.size() == 1 else "men remain", f.wounded.size()]
+	var taken: int = G.get("prisonersTaken", 0)
+	var shot: int = G.get("prisonersShot", 0)
+	if taken > 0:
+		body += " The company sent %d German prisoner%s back for questioning." % [taken, "" if taken == 1 else "s"]
+	if shot > 0:
+		body += " It is said in the battalion, though never written down, that %d more did not reach the cages." % shot
+	if int(G.get("menCaptured", 0)) > 0:
+		body += " %d of the company's own men are prisoners of war." % G.menCaptured
 	return {"title": title, "date": Command.date_text(G.dayCount) + " 1916", "body": body, "dispatch": G.result}
 
 
@@ -1339,6 +1347,8 @@ func closing_stats() -> Array:
 			["Battalion orders met · failed · withdrawn", "%d · %d · %d" % [Game.standing.grade().met, Game.standing.grade().failed, Game.standing.grade().withdrawn]],
 			["Final standing with Battalion", "%d / 100" % roundi(Game.standing.value())],
 			["Night raids sent · successful", "%d · %d" % [raids.size(), raids.filter(func(r): return r.status in ["Success", "Partial success"]).size()]],
+			["Prisoners taken · shot", "%d · %d" % [int(G.get("prisonersTaken", 0)), int(G.get("prisonersShot", 0))]],
+			["Our men taken prisoner", str(int(G.get("menCaptured", 0)))],
 			["Enemy raids recorded", str(G.nightWatch.records.filter(func(r): return r.visible and r.finished).size())],
 			["Shells fired · HE, gas, smoke", "%d, %d, %d" % [record.shells.shell, record.shells.gas, record.shells.smoke]]]],
 		["Stores at stand-down", [

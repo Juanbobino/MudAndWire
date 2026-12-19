@@ -39,6 +39,7 @@ func _ready() -> void:
 	_test_raid_outcomes()
 	_test_night_work()
 	_test_sap_and_stretchers()
+	_test_prisoners()
 	_test_enemy_raid()
 	_test_recon()
 	_test_intelligence()
@@ -953,6 +954,54 @@ func _test_sap_and_stretchers() -> void:
 	morale = G.sides[0].morale
 	R.bodies_dawn()
 	check(G.sides[0].morale < morale, "our dead lying out lower morale at dawn")
+
+
+func _test_prisoners() -> void:
+	var G := _quiet_game()
+	var P := Game.prisoners
+	var att: Array = Game.in_t(G.F, 0).slice(0, 3)
+	# Trapped and broken defenders give themselves up.
+	G.sides[1].morale = 10.0
+	var losers: Array = Game.in_t(5, 1)
+	var taken: Array = P.surrender(losers, 5, att)
+	check(not taken.is_empty() and taken.all(func(s): return not s.alive), "trapped defenders surrender and leave the field")
+	check(G.prisonerChoice != null and G.prisonerChoice.n == taken.size(), "the captain must decide what becomes of them")
+	# Undecided, they are sent back; their questioning reports.
+	var standing: float = Game.standing.value()
+	run_for(Prisoners.DECIDE + 1.0, func(): return G.prisonerChoice == null)
+	check(G.prisonerChoice == null and G.prisonersTaken == taken.size() and Game.standing.value() > standing, "undecided prisoners are sent back, and Battalion is glad of them")
+	var notes: int = G.captainKnowledge.notes.size()
+	run_for(Prisoners.INTERROGATE + 1.0, func(): return G.interrogation == null)
+	check(G.captainKnowledge.notes.size() > notes and "Interrogation" in String(G.captainKnowledge.notes[-1].source), "their interrogation is reported")
+	# The interrogation gives away an attack in preparation, closely.
+	G.ai.timer = 6.0 + 300.0 * float(Config.DIFFICULTY_LEVELS[G.difficulty].enemyRate)
+	run_for(0.5)
+	check(Game.buildup.active() and not Game.buildup.known(), "an attack is being prepared, unseen")
+	P.interrogate(2)
+	check(Game.buildup.known() and G.buildup.source == "prisoner" and G.buildup.to - G.buildup.from <= 61.0, "prisoners give away the attack within the hour")
+	# Shooting them.
+	losers = Game.in_t(5, 1)
+	taken = []
+	for i in 10:
+		taken = P.surrender(Game.in_t(3, 1), 3, att)
+		if not taken.is_empty():
+			break
+	var morale: float = G.sides[0].morale
+	var shooter: Dictionary = att[0]
+	var mine: float = Game.soldier_morale(shooter)
+	P.execute()
+	check(G.prisonersShot == taken.size() and G.sides[0].morale <= morale - 14.0, "shooting prisoners costs the company dearly")
+	check(Game.soldier_morale(shooter) <= mine - 11.0, "the men who shot them take it hardest")
+	check(P.no_quarter() and P.surrender(Game.in_t(4, 1), 4, att).is_empty(), "afterwards their men no longer surrender")
+	var victim: Dictionary = Game.in_t(G.F, 0)[0]
+	P.taken(victim, G.F)
+	check(not victim.alive and "shot after surrendering" in String(G.fallen[-1]) and G.menCaptured == 0, "and ours who surrender are shot")
+	# Without that, our men cut off are taken prisoner.
+	G.noQuarterUntil = -1
+	var pow: Dictionary = Game.in_t(G.F, 0)[0]
+	P.taken(pow, G.F)
+	check(not pow.alive and G.menCaptured == 1 and "taken prisoner" in String(G.fallen[-1]), "our men cut off are taken prisoner")
+	check(Game.campaign.memorial()[-1].fate == "missing", "a prisoner of war is not listed as dead")
 
 
 func _test_raid_outcomes() -> void:

@@ -444,6 +444,10 @@ func _parse_capture_args() -> void:
 		Game.artillery.cannon_at(Config.XS[3] - 10.0, 250.0, _capture.shell)
 	if "--duties" in OS.get_cmdline_user_args():
 		_stage_duties()
+	if "--prisoners" in OS.get_cmdline_user_args():
+		Game.prisoners.surrender(Game.in_t(Game.G.F + 1, 1).slice(0, 3).map(func(s): return s), Game.G.F + 1, [])
+		if Game.G.prisonerChoice == null:
+			Game.G.prisonerChoice = {"n": 3, "t": Game.G.F + 1, "at": Game.G.seconds, "capturers": []}
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--sap="):
 			Game.G.sap = float(arg.get_slice("=", 1))
