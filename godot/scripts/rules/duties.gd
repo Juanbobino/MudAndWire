@@ -733,10 +733,12 @@ func rest_position(s: Dictionary) -> Dictionary:
 			if r.shelter:
 				var q: Vector2 = r.returnPath[0] if not r.returnPath.is_empty() else home
 				return {"x": q.x, "y": q.y, "walk": false, "flip": false, "hidden": r.wakeInside}
-			return {"x": home.x, "y": home.y, "walk": false, "flip": false, "frame": "prone"}
+			return {"x": home.x, "y": home.y, "walk": false, "flip": false, "frame": "doze"}
 	if r.shelter:
 		return {"x": home.x, "y": home.y, "walk": false, "flip": false, "hidden": true}
-	return {"x": home.x, "y": home.y, "walk": false, "flip": false, "frame": "prone"}
+	# Asleep in the open trench: sat against the wall, not flat on the floor
+	# as a man takes cover in the open.
+	return {"x": home.x, "y": home.y, "walk": false, "flip": false, "frame": "doze"}
 
 
 ## Ports mwRestStep(): danger wakes sleepers, and tired men take turns to rest.

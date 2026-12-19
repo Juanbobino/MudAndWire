@@ -57,6 +57,7 @@ func _ready() -> void:
 	_test_parity_additions()
 	_test_glyphs()
 	_test_camp_crew()
+	_test_cannon_mark()
 	_test_soak()
 	print("%d checks, %d failed" % [_checks, _failures])
 	get_tree().quit(1 if _failures else 0)
@@ -579,7 +580,7 @@ func _test_rest() -> void:
 	# Exposed rest at the front.
 	var front: Dictionary = Game.in_t(2, 0).filter(func(x): return x.role == "line")[0]
 	D.begin_rest(front)
-	check(front.role == "sleep" and Game.pos_of(front).get("frame", "") == "prone", "without a dugout he dozes on the fire-step")
+	check(front.role == "sleep" and Game.pos_of(front).get("frame", "") == "doze", "without a dugout he dozes sat in the trench, not lying prone")
 
 
 func _test_hospital() -> void:
@@ -1406,6 +1407,22 @@ func _test_camp_crew() -> void:
 	var gunners: Array = crew.men.filter(func(m): return m.role.begins_with("gunner"))
 	check(gunners.all(func(m): return m.steps[0].get("pose", "") == "cower" and m.order[0] == "fetch a shell"), "a shot sends the gunners to duck, then fetch a shell")
 	crew.queue_free()
+
+
+## The cannon's aim mark lasts only until its shell has landed.
+func _test_cannon_mark() -> void:
+	Game.new_game("classic", "line")
+	var G := Game.G
+	G.running = true
+	Game.artillery.cannon_at(Config.XS[3] - 10.0, 250.0, "he")
+	check(G.lastArtilleryTarget != null, "firing the cannon marks its aim point")
+	var landed := false
+	for i in 120:
+		run_for(0.25)
+		if G.blasts.any(func(b): return b.side == 0):
+			landed = true
+			break
+	check(landed and G.lastArtilleryTarget == null, "the aim mark is gone once the shell has landed")
 
 
 func _scripts(dir: String) -> Array:

@@ -164,7 +164,7 @@ func cannon_at(x: float, y: float, kind := "he") -> bool:
 		"x": FRIENDLY_GUN.x, "y": FRIENDLY_GUN.y, "ox": FRIENDLY_GUN.x, "oy": FRIENDLY_GUN.y,
 		"tx": x, "ty": y, "flight": maxf(0.7, Vector2(x, y).distance_to(FRIENDLY_GUN) / 540.0),
 		"elapsed": 0.0, "arc": 48.0, "side": 0, "kind": "ground",
-		"gas": kind == "gas", "smoke": kind == "smoke",
+		"gas": kind == "gas", "smoke": kind == "smoke", "cannon": true,
 	})
 	G.lastArtilleryTarget = {"x": x, "y": y, "r": shell.scatterRadius, "until": G.seconds + 15, "kind": kind}
 	var rear_delay := 4.0 if Game.combat.isolated(G.F) else 0.0
@@ -240,6 +240,9 @@ func impact(sh: Dictionary) -> void:
 	add_crater(sh.tx, sh.y, sh)
 	Game.sound_event.emit("impact", sh.tx, sh.side)
 	var big: bool = sh.side == 0
+	if sh.get("cannon", false):
+		# The battery's shot is down: its aim mark goes with it.
+		G.lastArtilleryTarget = null
 	if sh.get("smoke", false):
 		G.smoke.append({"x": sh.tx, "y": sh.y, "age": 0.0, "wind": G.wind})
 		Game.msg("The smoke shell bursts. A grey screen spreads and drifts on the wind; nobody on either side can shoot straight through it.")
