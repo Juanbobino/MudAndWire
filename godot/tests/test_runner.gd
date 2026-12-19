@@ -1345,15 +1345,6 @@ func _test_parity_additions() -> void:
 	check(hud_enemy.raids.any(func(s): return s.begins_with("WIRE ")) and hud_enemy.raids.any(func(s): return s.begins_with("MG SILENCED ")),
 		"trench HUD reports raid wire and silenced MG findings")
 
-	# 5. Battlefield view setting persistence
-	UserSettings.path = "user://test-view.tmp"
-	UserSettings.set_view("top")
-	UserSettings._loaded = false
-	UserSettings.ensure_loaded()
-	check(UserSettings.battlefield_view == "top", "2D top-down view persists in UserSettings")
-	UserSettings.set_view("angled")
-	DirAccess.remove_absolute(ProjectSettings.globalize_path(UserSettings.path))
-	UserSettings.path = "user://settings.cfg"
 
 
 ## A browser has no system fonts to borrow from: every character the interface

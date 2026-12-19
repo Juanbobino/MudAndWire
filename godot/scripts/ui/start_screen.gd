@@ -2,13 +2,11 @@ class_name StartScreen
 extends CenterContainer
 ## New-game screen: game mode and difficulty.
 
-signal begin(view: String, mode: String, difficulty: String)
+signal begin(mode: String, difficulty: String)
 signal load_requested
 signal training_requested
 signal settings_requested
 
-## Battlefield view: "top" (2D top-down) or "angled" (2.5D).
-var view := "angled"
 var mode := "classic"
 var difficulty := "line"
 var _groups := {}
@@ -50,9 +48,6 @@ func _ready() -> void:
 	title.add_theme_constant_override("outline_size", 0)
 	box.add_child(_spaced(title, 3))
 	box.add_child(UiTheme.text_label("Keep the company supplied, rested and ready. Select a soldier for orders, a field gun for shells or gas, and Officers for reports and support.", 14, UiTheme.SOFT))
-	UserSettings.ensure_loaded()
-	view = UserSettings.battlefield_view
-	box.add_child(_choice("Battlefield view", "view", [["top", "2D · Top-down", ""], ["angled", "2.5D · Angled", ""]]))
 	var modes := []
 	for key in Config.MODE_ORDER:
 		modes.append([key, Config.GAME_MODES[key].label, Config.GAME_MODES[key].detail])
@@ -68,7 +63,7 @@ func _ready() -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
 	box.add_child(row)
-	row.add_child(UiTheme.make_button("Begin battle", "primary", func(): begin.emit(view, mode, difficulty)))
+	row.add_child(UiTheme.make_button("Begin battle", "primary", func(): begin.emit(mode, difficulty)))
 	var training := UiTheme.make_button("Play Tutorial", "primary", func(): training_requested.emit())
 	training.tooltip_text = "A guided practice battle, one lesson at a time"
 	row.add_child(training)
@@ -98,8 +93,6 @@ static func _spaced(label: Label, spacing: int) -> Label:
 ## Shows the start screen again, offering the saved game if there is one.
 func refresh() -> void:
 	visible = true
-	UserSettings.ensure_loaded()
-	view = UserSettings.battlefield_view
 	_sync()
 	var save = Game.campaign.read_save()
 	_load.visible = save != null
@@ -139,8 +132,6 @@ func _choice(title: String, field: String, options: Array) -> Control:
 		card.set_meta("value", option[0])
 		card.pressed.connect(func():
 			set(field, option[0])
-			if field == "view":
-				UserSettings.set_view(option[0])
 			_sync())
 		grid.add_child(card)
 		_groups[field].append(card)

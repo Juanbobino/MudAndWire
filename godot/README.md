@@ -51,7 +51,7 @@ The **Godot web build** workflow (`.github/workflows/godot-web.yml`) runs the ru
 
 Each battle opens with the **Orders of the Week**, the battalion's dispatch for the week; acknowledge it to take command.
 
-The keys are the original's. Every key above except `Esc` and `Shift` can be rebound in Settings. You can switch between the **2D · Top-down** and **2.5D · Angled** views on the start screen or in the pause menu. Settings are kept in `user://settings.cfg` and the one saved game in `user://mud-and-wire.save` (Godot's user data folder). **Play Tutorial** on the start screen is a guided practice battle; the battlefield clock is held while the journal is open.
+The keys are the original's. Every key above except `Esc` and `Shift` can be rebound in Settings. Settings are kept in `user://settings.cfg` and the one saved game in `user://mud-and-wire.save` (Godot's user data folder). **Play Tutorial** on the start screen is a guided practice battle; the battlefield clock is held while the journal is open.
 
 ## Tests
 

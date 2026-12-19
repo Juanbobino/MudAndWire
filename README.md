@@ -8,7 +8,7 @@ The playable game is a single self-contained HTML file. Its images and audio are
 
 Open [`index.html`](index.html) in a desktop browser. Chrome is the tested browser.
 
-Choose a 2D or 2.5D battlefield on the start screen or in the pause menu. Switching views keeps the same battle.
+The battlefield is seen in 2.5D, at an angle, with upright figures.
 
 ### Default controls
 

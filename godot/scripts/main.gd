@@ -43,7 +43,7 @@ func _ready() -> void:
 	start_screen.training_requested.connect(_start_training)
 	start_screen.settings_requested.connect(func(): hud.show_settings(true))
 	hud.journal_panel.tutorial_requested.connect(_start_training)
-	hud.tutorial.campaign_requested.connect(func(): _begin(start_screen.view, start_screen.mode, start_screen.difficulty))
+	hud.tutorial.campaign_requested.connect(func(): _begin(start_screen.mode, start_screen.difficulty))
 	battlefield.remark_requested.connect(func(kind, _id):
 		if kind == "trench" and hud.tutorial.active:
 			hud.tutorial.note("flag"))
@@ -52,10 +52,6 @@ func _ready() -> void:
 			_show_start())
 	hud.new_battle_requested.connect(_show_start)
 	hud.aim_requested.connect(func(kind): battlefield.set_aim("" if battlefield.aiming == kind else kind))
-	hud.view_requested.connect(func(v):
-		UserSettings.set_view(v)
-		start_screen.view = v
-		_set_view(v))
 	hud.orders.sight_toggled.connect(func(on): battlefield.sight.enabled = on)
 	battlefield.aim_changed.connect(hud.set_aiming)
 	battlefield.remark_requested.connect(hud.company_remark)
@@ -65,13 +61,13 @@ func _ready() -> void:
 	_parse_capture_args()
 
 
-func _begin(view: String, mode: String, difficulty: String) -> void:
+func _begin(mode: String, difficulty: String) -> void:
 	start_screen.visible = false
 	hud.visible = true
 	Game.new_game(mode, difficulty)
 	# The original opens the Orders of the Week as every battle begins.
 	Game.G.ui.briefing = true
-	_set_view(view)
+	_set_view()
 
 
 func _load_saved() -> void:
@@ -82,7 +78,7 @@ func _load_saved() -> void:
 	start_screen.visible = false
 	hud.visible = true
 	Game.restore(data.game, data.sid, data.namePool)
-	_set_view(start_screen.view)
+	_set_view()
 	Game.toast("Resumed on Day %d, %s" % [Game.G.dayCount, Game.clock_text()])
 
 
@@ -91,7 +87,7 @@ func _start_training() -> void:
 	hud.visible = true
 	hud.show_journal(false)
 	hud.tutorial.start()
-	_set_view(start_screen.view)
+	_set_view()
 
 
 func _show_start() -> void:
@@ -104,9 +100,9 @@ func _show_start() -> void:
 	start_screen.visible = true
 
 
-func _set_view(view: String) -> void:
-	battlefield.set_view(view)
-	hud.set_view(view)
+## The battlefield is always seen at the 2.5D angle.
+func _set_view() -> void:
+	battlefield.set_view("angled")
 
 
 ## The raid key held keeps a night raid flat on the ground (raidGround). Taken
@@ -237,7 +233,6 @@ func _parse_capture_args() -> void:
 		return
 	var args := OS.get_cmdline_user_args()
 	if "--training" in args:
-		start_screen.view = "angled"
 		_start_training()
 		for arg in args:
 			if arg.begins_with("--lesson="):
@@ -246,7 +241,7 @@ func _parse_capture_args() -> void:
 				hud.tutorial._asked = hud.tutorial.lesson().id
 				hud.tutorial._key = ""
 	elif not "--menu" in args:
-		_begin("top" if "--top" in args else "angled", "scripted" if "--scripted" in args else "classic", "line")
+		_begin("scripted" if "--scripted" in args else "classic", "line")
 		Game.G.ui.briefing = "--briefing" in args
 	if _capture.has("day"):
 		_stage_campaign(_capture.day)
