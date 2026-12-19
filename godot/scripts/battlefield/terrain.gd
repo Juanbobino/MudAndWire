@@ -34,7 +34,7 @@ uniform vec4 holes[240];
 uniform int hole_count = 0;
 uniform float lift = 0.0812;
 // How strongly slopes catch the light or fall into shadow.
-uniform float shade_gain = 2.6;
+uniform float shade_gain = 1.9;
 varying vec2 map;
 varying float shade;
 void vertex() {
@@ -62,7 +62,7 @@ void vertex() {
 	}
 	// Light from the upper left of the field, as the original's relief.
 	vec2 g = slope * shade_gain;
-	shade = clamp(0.45 + 0.55 * (0.45 * g.x + 0.55 * g.y + 0.7) / (0.7 * length(vec3(g, 1.0))), 0.52, 1.16);
+	shade = clamp(0.45 + 0.55 * (0.45 * g.x + 0.55 * g.y + 0.7) / (0.7 * length(vec3(g, 1.0))), 0.66, 1.12);
 }
 // The browser blends and shades in display colours; with the linear tone
 // mapper this renderer passes colours straight through, so do the same.
