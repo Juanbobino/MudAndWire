@@ -38,6 +38,7 @@ func _ready() -> void:
 	_test_raid()
 	_test_raid_outcomes()
 	_test_night_work()
+	_test_sap_and_stretchers()
 	_test_enemy_raid()
 	_test_recon()
 	_test_intelligence()
@@ -856,6 +857,90 @@ func _test_night_work() -> void:
 	R.start_enemy_raid(pool.slice(0, 2), "wire")
 	run_for(20.0, func(): return G.eraid == null or G.eraid.spotted)
 	check(G.eraid == null or G.eraid.spotted, "the listening post gives warning of enemy raiders")
+
+
+func _test_sap_and_stretchers() -> void:
+	var G := _quiet_game()
+	var R := Game.raids
+	G.dayMinute = 23.0 * 60.0
+	G.nextFlare = 100000.0
+	G.ai.raidCool = 100000.0
+	# A sapping party digs the sap further out.
+	var cross: float = Game.combat.cross_time(Raids.SAP_FROM, Raids.SAP_FROM + 1)
+	var men := _raiders(4)
+	check(R.start_raid("sap", men), "a sapping party goes out")
+	G.nextFlare = 100000.0
+	run_for(120.0, func(): return G.raid.done)
+	near(G.sap, Raids.SAP_PER_MAN * G.raid.ids.size(), "each sapper digs 3% of the way across", 0.001)
+	run_for(60.0, func(): return G.raid == null)
+	check(G.raid == null and men.all(func(s): return s.role == "line"), "the sapping party comes back in")
+	check(Game.combat.cross_time(Raids.SAP_FROM, Raids.SAP_FROM + 1) < cross, "the sap shortens our crossing")
+	check(Game.combat.cross_time(Raids.SAP_FROM + 1, Raids.SAP_FROM) >= cross - 0.01, "the sap does not help their assault")
+	G.sap = 0.4
+	var sapper := _raiders(2)
+	R.start_raid("sap", sapper)
+	G.nextFlare = 100000.0
+	run_for(30.0, func(): return G.raid.phase == "work")
+	check(Game.pos_of(sapper[0]).get("frame", "") == "work/dig", "the sappers dig at the sap head")
+	var head := Raids.sap_point(0.4)
+	check(absf(Game.pos_of(sapper[0]).x - head.x) < 12.0, "they work at the head of the sap")
+	R.abort_raid()
+	run_for(60.0, func(): return G.raid == null)
+	# A listening post goes out under cover inside the sap.
+	var listener := _raiders(1)
+	R.start_raid("listen", listener)
+	G.raid.pos = 0.2
+	var alert: float = G.raid.alert
+	run_for(1.0)
+	check(R.in_sap(G.raid) and G.raid.alert - alert < 0.2, "men in the sap are hard to see")
+	R.abort_raid()
+	run_for(60.0, func(): return G.raid == null)
+	G.sap = Raids.SAP_MAX
+	check(R.raid_blocker(_raiders(2), "sap") != "", "the sap stops short of their wire")
+	# A stretcher party brings in a wounded man and a dead one.
+	check(R.raid_blocker(_raiders(2), "recover") != "", "a stretcher party needs someone lying out")
+	var front: Array = Game.in_t(G.F, 0).filter(func(s): return s.role == "line")
+	var hurt: Dictionary = front[0]
+	hurt.wounded = true
+	hurt.role = "down"
+	hurt.injury = {"x": Config.XS[G.F] + 120.0, "y": 240.0}
+	hurt.rescuedBy = null
+	G.dead.append({"x": Config.XS[G.F] + 160.0, "y": 300.0, "side": 0, "witnessed": true, "id": -5, "at": G.seconds})
+	var out: Dictionary = R.lying_out()
+	check(out.wounded.has(hurt) and out.dead.size() == 1, "the wounded and dead lying out are found")
+	var bearers := _raiders(2)
+	var morale: float = G.sides[0].morale
+	check(R.start_raid("recover", bearers), "a stretcher party goes out")
+	G.nextFlare = 100000.0
+	run_for(90.0, func(): return G.raid.done)
+	check(hurt.get("rescuedBy") == bearers[0].id and Game.pos_of(hurt).x == Game.pos_of(bearers[0]).x - 9.0, "the wounded man is carried by his bearer")
+	run_for(90.0, func(): return G.raid == null)
+	check(hurt.role != "down" and hurt.alive, "the wounded man is brought in")
+	check(R.lying_out().dead.is_empty() and G.burials == 1 and G.sides[0].morale > morale, "the dead man is buried behind the lines")
+	# A bearer who falls drops his man where he lies.
+	var hurt2: Dictionary = Game.in_t(G.F, 0).filter(func(s): return s.role == "line")[0]
+	hurt2.wounded = true
+	hurt2.role = "down"
+	hurt2.injury = {"x": Config.XS[G.F] + 100.0, "y": 240.0}
+	hurt2.rescuedBy = null
+	for s in Game.in_t(G.F - 1, 0).filter(func(x): return x.role == "line" and not x.wounded).slice(0, 3):
+		s.t = G.F
+	var pair := _raiders(2)
+	G.dayMinute = 23.0 * 60.0
+	check(R.start_raid("recover", pair), "a second stretcher party goes out")
+	G.nextFlare = 100000.0
+	run_for(90.0, func(): return G.raid == null or G.raid.done)
+	Game.combat.casualty(pair[0], 0, 0, "test")
+	pair[0].alive = false
+	run_for(0.2)
+	check(hurt2.get("rescuedBy") == null and hurt2.get("injury") != null and hurt2.role == "down", "a fallen bearer's man is left lying out")
+	run_for(90.0, func(): return G.raid == null)
+	# Our dead left out wear on the men each morning.
+	for i in 3:
+		G.dead.append({"x": Config.XS[G.F] + 150.0, "y": 200.0 + i * 20, "side": 0, "witnessed": true, "id": -10 - i, "at": G.seconds})
+	morale = G.sides[0].morale
+	R.bodies_dawn()
+	check(G.sides[0].morale < morale, "our dead lying out lower morale at dawn")
 
 
 func _test_raid_outcomes() -> void:

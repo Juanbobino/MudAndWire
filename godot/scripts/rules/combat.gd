@@ -662,7 +662,7 @@ func casualty(s: Variant, x: float, y: float, cause: String) -> void:
 
 func cross_time(a: int, b: int) -> float:
 	return maxf(28.0, absf(Config.XS[b] - Config.XS[a]) / 16.0) / (0.65 if Game.is_rain() else 1.0) \
-		* (1.0 + 0.5 * G.trenches[b].wire / 100.0) * (1.0 + 0.4 * G.mud / 100.0)
+		* (1.0 + 0.5 * G.trenches[b].wire / 100.0) * (1.0 + 0.4 * G.mud / 100.0) * Game.raids.sap_crossing(a, b)
 
 
 ## Ports forecast() from assaults.js: crossing readiness rating and tactical notes.

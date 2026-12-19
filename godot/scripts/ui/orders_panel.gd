@@ -322,7 +322,12 @@ func _work_section(men: Array) -> void:
 		var why: String = Game.raids.raid_blocker(men, obj)
 		var b := _button(Raids.RAIDS[obj], func(): Game.raids.start_raid(obj, Game.selected_men()), why != "", row)
 		b.tooltip_text = why if why != "" else Raids.WORK_NOTES[obj]
-	_para(Raids.WORK_NOTES.wiring + " " + Raids.WORK_NOTES.listen, false, true)
+	var sap: float = Game.G.get("sap", 0.0)
+	var out: Dictionary = Game.raids.lying_out()
+	_para("The sap: %s. Lying out in front: %d wounded, %d dead." % [
+		"%d%% of the way across no man's land" % roundi(sap * 100) if sap > 0 else "not begun", out.wounded.size(), out.dead.size()], false, true)
+	for obj in Raids.WORK_ORDER:
+		_para("%s — %s" % [Raids.RAIDS[obj], Raids.WORK_NOTES[obj]], false, true)
 
 
 func _more_key(men: Array, t: int) -> String:

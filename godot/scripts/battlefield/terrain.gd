@@ -144,6 +144,8 @@ static var heights := PackedFloat32Array()
 static var nx := 0
 static var ny := 0
 static var with_sap := false
+## How far our night sap is dug (share of no man's land) in the built relief.
+static var built_dig := 0.0
 ## How far each grid point is open ground (1) rather than trench, bank or
 ## parapet (0): only open ground takes lumps and shell holes.
 static var surface := PackedFloat32Array()
@@ -194,6 +196,9 @@ static func relief_document(sap: bool) -> String:
 	if sap:
 		for route in MapArt.link_paths(2):
 			lines.append(route.pts)
+	var dig := Game.raids.sap_drawn()
+	if dig > 0.0:
+		lines.append(Raids.sap_points(dig))
 	var d := PackedStringArray()
 	for line in lines:
 		d.append(MapArt.path_d(line))
@@ -230,6 +235,7 @@ static func relief_document(sap: bool) -> String:
 static func build_relief(sap: bool) -> void:
 	with_sap = sap
 	built_front = front()
+	built_dig = Game.raids.sap_drawn()
 	var image := Image.new()
 	image.load_svg_from_string(relief_document(sap), 1.0)
 	var w := image.get_width()

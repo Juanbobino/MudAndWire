@@ -8,28 +8,44 @@ extends RefCounted
 
 ## RAIDS: the three raid tasks.
 const RAIDS := {"scout": "Scout their line", "wire": "Cut their wire", "mg": "Bomb the machine gun",
-	"wiring": "Wiring party", "listen": "Listening post"}
+	"wiring": "Wiring party", "listen": "Listening post", "sap": "Sapping party", "recover": "Stretcher party"}
 const RAID_ORDER: Array[String] = ["scout", "wire", "mg"]
 ## Night work in no man's land: not raids on the enemy, but jobs out in front
 ## of our own line that can only be done in the dark, and cost men if seen.
 ## A wiring party mends our entanglement; a listening post lies out and
-## listens for digging, assembly and raiders coming over.
-const WORK_ORDER: Array[String] = ["wiring", "listen"]
+## listens for digging, assembly and raiders coming over. A sapping party
+## pushes a narrow trench out toward their line; a stretcher party brings in
+## our wounded and dead lying out in front.
+const WORK_ORDER: Array[String] = ["wiring", "listen", "sap", "recover"]
 const WORK_NOTES := {
 	"wiring": "2–4 men go out to our own wire and hammer in stakes and coils: +60% entanglement. The mallets carry; flares and their guns follow the noise.",
 	"listen": "1–2 men crawl out and lie still for 90 s, listening. They may hear the enemy preparing an assault or a raid coming over, or mistake the wind for digging.",
+	"sap": "2–4 men dig the sap further out from the front line, about 3% of no man's land a man each night. Parties going out move under cover inside it, and our assaults cross the open faster. Picks ring on stones; flares find the noise.",
+	"recover": "2–4 men go out with stretchers to our men lying in front of the line. Each brings one in: a wounded man to the aid post before he bleeds to death, or a dead man to be buried behind the lines.",
 }
 ## How far out each job goes (share of no man's land), and its exposure
 ## next to a raid at the enemy wire.
 const WORK_REACH := {"wiring": 0.14, "listen": 0.32}
-const WORK_EXPOSURE := {"wiring": 0.6, "listen": 0.3}
+const WORK_EXPOSURE := {"wiring": 0.6, "listen": 0.3, "sap": 0.5, "recover": 0.45}
 ## The listening post listens every LISTEN_EVERY seconds; now and then it
 ## brings back digging that is not there.
 const LISTEN_EVERY := 15.0
 const LISTEN_FALSE := 0.15
 const WIRING_GAIN := 60.0
 ## RAID_TASK_TIMING: seconds of work at the objective, and the grenade's flight and fuse.
-const TASK_TIME := {"scout": 20.0, "wire": 42.0, "mg": 12.0, "wiring": 45.0, "listen": 90.0}
+const TASK_TIME := {"scout": 20.0, "wire": 42.0, "mg": 12.0, "wiring": 45.0, "listen": 90.0, "sap": 60.0, "recover": 25.0}
+## The sap: dug out from our front line (SAP_FROM) in a zigzag at SAP_Y,
+## SAP_PER_MAN of no man's land a man each night, until SAP_MAX, short of
+## their wire. Men inside it are seen SAP_COVER as easily, and our assaults
+## from its trench cross SAP_ASSAULT faster for each share of the way dug.
+const SAP_FROM := 2
+const SAP_Y := 262.0
+const SAP_PER_MAN := 0.03
+const SAP_MAX := 0.6
+const SAP_COVER := 0.2
+const SAP_ASSAULT := 0.5
+## Our dead lying out: how many before the sight and the smell wear the men.
+const BODIES_WEAR := 2
 const GRENADE_FLIGHT := 0.9
 const GRENADE_FUSE := 0.7
 ## The raid crosses 86% of no man's land in 40 s.
@@ -55,6 +71,8 @@ var G: Dictionary:
 
 
 func init_state() -> void:
+	G.sap = 0.0
+	G.burials = 0
 	G.raid = null
 	G.eraid = null
 	G.raidRecords = []
@@ -72,6 +90,9 @@ func init_state() -> void:
 
 ## Every frame.
 func step(dt: float) -> void:
+	if G.F < SAP_FROM and G.get("sap", 0.0) > 0.0:
+		G.sap = 0.0
+		Game.msg("With the front line lost, the sap is lost with it.")
 	raid_step(dt)
 	enemy_raid_step(dt)
 	recon_plan_step()
@@ -85,7 +106,92 @@ static func is_work(obj: String) -> bool:
 
 ## How far out the party goes, as a share of no man's land.
 static func reach(r: Dictionary) -> float:
+	match r.obj:
+		"sap":
+			return maxf(0.04, float(Game.G.get("sap", 0.0)))
+		"recover":
+			return float(r.get("reach", 0.5))
 	return float(WORK_REACH.get(r.obj, REACH))
+
+
+# ---------- the sap ----------
+
+## The sap's course across no man's land, zigzagging every 28 units.
+static func sap_route() -> Array:
+	var a := Game.trench_x_at(SAP_FROM, SAP_Y)
+	var b := Game.trench_x_at(SAP_FROM + 1, SAP_Y)
+	var pts: Array = [Vector2(a, SAP_Y)]
+	var x := a + 22.0
+	var i := 0
+	while x < b - 10.0:
+		pts.append(Vector2(x, SAP_Y + (7.0 if i % 2 == 0 else -7.0)))
+		x += 28.0
+		i += 1
+	pts.append(Vector2(b, SAP_Y))
+	return pts
+
+
+## The share of the way across that the sap is dug, while it is ours.
+func sap_length() -> float:
+	return float(G.get("sap", 0.0)) if G.F == SAP_FROM else 0.0
+
+
+## The sap's course as far as it is dug (share `upto` of the way).
+static func sap_points(upto: float) -> Array:
+	var route := sap_route()
+	var a: float = route[0].x
+	var end_x: float = a + (route[-1].x - a) * upto
+	var out: Array = [route[0]]
+	for i in range(1, route.size()):
+		var q: Vector2 = route[i]
+		if q.x >= end_x:
+			var p: Vector2 = route[i - 1]
+			out.append(p.lerp(q, (end_x - p.x) / maxf(0.001, q.x - p.x)))
+			break
+		out.append(q)
+	return out
+
+
+## Where a man is in the sap, `at` of the way across.
+static func sap_point(at: float) -> Vector2:
+	var pts := sap_points(maxf(0.001, at))
+	return pts[-1]
+
+
+## How far the sap is dug, to draw: kept while we hold its trench.
+func sap_drawn() -> float:
+	if G.is_empty():
+		return 0.0
+	return snappedf(float(G.get("sap", 0.0)), 0.01) if G.F >= SAP_FROM else 0.0
+
+
+## Assault crossing time from our sapped front line is shorter.
+func sap_crossing(from: int, to: int) -> float:
+	return 1.0 - SAP_ASSAULT * sap_length() if from == SAP_FROM and to == SAP_FROM + 1 else 1.0
+
+
+# ---------- men lying out in front ----------
+
+func _nml_share(x: float) -> float:
+	return (x - Config.XS[G.F]) / (Config.XS[G.F + 1] - Config.XS[G.F])
+
+
+## Our wounded and dead lying out in no man's land.
+func lying_out() -> Dictionary:
+	if G.F < 0 or G.F >= 5:
+		return {"wounded": [], "dead": []}
+	var wounded: Array = G.men.filter(func(x): return x.alive and x.side == 0 and x.role == "down" and x.get("rescuedBy") == null \
+		and x.get("injury") != null and not G.rescues.any(func(q): return q.target == x.id))
+	var dead: Array = G.dead.filter(func(d): return d.side == 0 and _nml_share(d.x) > 0.06 and _nml_share(d.x) < 0.94)
+	return {"wounded": wounded, "dead": dead}
+
+
+## Every morning: our dead lying out in front wear on the men.
+func bodies_dawn() -> void:
+	var n: int = lying_out().dead.size()
+	if n >= BODIES_WEAR:
+		G.sides[0].morale = clampf(G.sides[0].morale - 1, 0, 100)
+		Game.msg("%d of our dead still lie out in front of the wire. The men can see them at stand-to." % n)
 
 
 static func raid_x(r: Dictionary) -> float:
@@ -109,10 +215,16 @@ func raid_blocker(men: Array, obj := "") -> String:
 		return "Night work goes out after dark" if is_work(obj) else "Raids go out after dark"
 	if obj == "wiring" and G.trenches[G.F].wire >= 100:
 		return "Our wire is whole"
+	if obj == "sap" and G.F != SAP_FROM:
+		return "A sap is dug out from our own front line"
+	if obj == "sap" and G.get("sap", 0.0) >= SAP_MAX - 0.001:
+		return "The sap is as far out as it can go: their wire is close"
+	if obj == "recover" and lying_out().wounded.is_empty() and lying_out().dead.is_empty():
+		return "None of our men lie out in front of the line"
 	var least := 1 if obj == "listen" else 2
 	var most := 2 if obj == "listen" else 4
 	if fit.size() < least or fit.size() > most or fit.size() != men.size() or fit.any(func(s): return s.t != G.F):
-		return "%s needs %d–%d fit men from the forward trench" % ["A listening post" if obj == "listen" else ("A wiring party" if obj == "wiring" else "A raid"), least, most]
+		return "%s needs %d–%d fit men from the forward trench" % ["A raid" if not is_work(obj) else ("A listening post" if obj == "listen" else "A " + RAIDS[obj].to_lower()), least, most]
 	return ""
 
 
@@ -137,14 +249,26 @@ func start_raid(obj: String, men: Array) -> bool:
 		"phase": "out", "pos": 0.0, "alert": 0.0, "frozen": false, "held": false, "fast": false,
 		"spotted": false, "done": false, "aborted": false, "work": 0.0, "n": ids.size(), "bomb": null,
 		"noiseClock": 0.0, "reason": "", "dawnExposed": false, "scoutWarning": null,
-		"listenClock": 0.0, "heard": [],
+		"listenClock": 0.0, "heard": [], "carried": [], "bodies": [], "reach": 0.5,
 	}
+	if obj == "recover":
+		var out := lying_out()
+		var far := 0.1
+		for w in out.wounded:
+			far = maxf(far, _nml_share(w.injury.x))
+		for d in out.dead:
+			far = maxf(far, _nml_share(d.x))
+		G.raid.reach = minf(REACH, far)
 	raid_record(G.raid)
 	G.nextFlare = Game.rnd(5, 10)
 	if is_work(obj):
-		Game.msg(("%d men go over the parapet with stakes, mallets and coils of wire for our own entanglement." % ids.size() if obj == "wiring" \
-			else "%s crawl%s out into no man's land to lie still and listen." % ["Two men" if ids.size() == 2 else "One man", "" if ids.size() == 2 else "s"]) \
-			+ " Hold Space (or Go to ground) to keep them flat under a flare; Abort brings them in.")
+		var going := {
+			"wiring": "%d men go over the parapet with stakes, mallets and coils of wire for our own entanglement." % ids.size(),
+			"listen": "%s crawl%s out into no man's land to lie still and listen." % ["Two men" if ids.size() == 2 else "One man", "" if ids.size() == 2 else "s"],
+			"sap": "%d men file up the sap with picks, shovels and empty sandbags to dig it further out." % ids.size(),
+			"recover": "%d men climb out with stretchers for our men lying in front of the wire." % ids.size(),
+		}
+		Game.msg(String(going[obj]) + " Hold Space (or Go to ground) to keep them flat under a flare; Abort brings them in.")
 		return true
 	Game.msg("%d men slip over the parapet. Objective: %s. Hold Space (or the Stay down button) to keep them flat; release to continue. Abort brings the party home." % [
 		ids.size(), RAIDS[obj].to_lower()])
@@ -309,6 +433,29 @@ func complete_raid(r: Dictionary) -> void:
 			else:
 				record.reports.append_array(r.heard)
 			record.effects.append("The listening post has done its watch.")
+		"sap":
+			var before: float = G.sap
+			G.sap = minf(SAP_MAX, before + SAP_PER_MAN * r.ids.size())
+			record.effects.append("The sap pushed out from %d%% to %d%% of the way across no man's land." % [roundi(before * 100), roundi(G.sap * 100)])
+		"recover":
+			var out := lying_out()
+			for id in r.ids:
+				var carrier = Game.by_id(id)
+				if not out.wounded.is_empty():
+					var w: Dictionary = out.wounded.pop_front()
+					w.rescuedBy = carrier.id
+					w.injury = null
+					r.carried.append(w.id)
+				elif not out.dead.is_empty():
+					var d: Dictionary = out.dead.pop_front()
+					G.dead.erase(d)
+					r.bodies.append(d)
+			if r.carried.is_empty() and r.bodies.is_empty():
+				record.effects.append("They found no one left to bring in.")
+			else:
+				record.effects.append("They lift %s." % " and ".join(
+					([("%d wounded" % r.carried.size())] if not r.carried.is_empty() else []) + \
+					([("%d dead" % r.bodies.size())] if not r.bodies.is_empty() else [])))
 	if is_work(r.obj):
 		G.sides[0].morale = clampf(G.sides[0].morale + 1, 0, 100)
 		Game.msg("%s done: %s Now they must get back in." % [RAIDS[r.obj], " ".join(record.effects)])
@@ -372,6 +519,8 @@ func finish_raid(r: Dictionary, reason := "returned") -> void:
 			if G.tour != null:
 				G.tour.reconReturns.append(G.dayCount)
 			record.effects.append("Survivors delivered the observations; recent scouting improves artillery aim for 900 seconds.")
+	if r.obj == "recover":
+		_bring_in(r, survivors, record)
 	var overflow: Array = []
 	for s in survivors:
 		s.role = "line"
@@ -412,6 +561,51 @@ func finish_raid(r: Dictionary, reason := "returned") -> void:
 	Game.toast("Raid debrief: " + record.status)
 
 
+## The stretcher party is back: the wounded it carries go to the aid post,
+## the dead to be buried. A man whose bearer fell is left where he lay.
+func _bring_in(r: Dictionary, survivors: Array, record: Dictionary) -> void:
+	var home: int = clampi(r.from, 0, maxi(0, G.F))
+	var brought := 0
+	for id in r.carried:
+		var w = Game.by_id(id)
+		if w == null or not w.alive:
+			continue
+		var bearer = Game.by_id(w.get("rescuedBy", -1)) if w.get("rescuedBy") != null else null
+		if bearer == null or not survivors.has(bearer):
+			_drop(w, r)
+			continue
+		w.rescuedBy = null
+		w.role = "line"
+		w.t = home
+		w.injury = null
+		Game.ensure_waiting_spot(w)
+		Game.duties.queue_hospital_evac(w)
+		brought += 1
+	r.carried = []
+	if brought > 0:
+		record.reports.append("%d wounded brought in to the aid post." % brought)
+	if r.bodies.is_empty():
+		return
+	if survivors.is_empty():
+		for d in r.bodies:
+			d.x = raid_x(r)
+			G.dead.append(d)
+		r.bodies = []
+		return
+	var n: int = r.bodies.size()
+	G.burials = int(G.get("burials", 0)) + n
+	G.sides[0].morale = clampf(G.sides[0].morale + minf(4, n), 0, 100)
+	for s in Game.in_t(home, 0):
+		s.morale = clampf(Game.soldier_morale(s) + 2, 0, 100)
+	record.reports.append("%d dead brought in and buried behind the lines. The padre reads the service; their families will know where they lie." % n)
+	r.bodies = []
+
+
+func _drop(w: Dictionary, r: Dictionary) -> void:
+	w.rescuedBy = null
+	w.injury = {"x": raid_x(r), "y": clampf(190.0 + r.carried.find(w.id) * 42.0, 90, 440)}
+
+
 ## Ports raidStep() as patrol-integration.js replaces it: holding still lowers
 ## exposure; flares, movement and noisy wire-cutting raise the enemy's alert.
 func raid_step(dt: float) -> void:
@@ -425,6 +619,12 @@ func raid_step(dt: float) -> void:
 	r.ids = r.ids.filter(func(id):
 		var s = Game.by_id(id)
 		return s != null and s.alive and not s.wounded and s.role == "raid")
+	for id in r.carried.duplicate():
+		var w = Game.by_id(id)
+		if w != null and w.alive and w.get("rescuedBy") != null and not r.ids.has(w.rescuedBy):
+			_drop(w, r)
+			r.carried.erase(id)
+			Game.msg("%s is dropped where his bearer fell." % Game.combat.label(w))
 	if r.ids.is_empty():
 		if r.bomb != null and not r.bomb.exploded:
 			return
@@ -443,6 +643,9 @@ func raid_step(dt: float) -> void:
 		else (0.15 * r.ids.size() + (8.0 if lit else 0.0)) * (1.2 if r.phase == "work" and r.obj == "mg" else 1.0)
 	# Night work is done nearer our own line, and a listening post lies still.
 	gain *= float(WORK_EXPOSURE.get(r.obj, 1.0)) if not (r.obj == "listen" and r.phase == "work" and not lit) else 0.05
+	# Inside the sap the men are below ground; only its diggers show at its head.
+	if in_sap(r) and not (r.obj == "sap" and r.phase == "work"):
+		gain *= SAP_COVER
 	r.alert = clampf(r.alert + gain * (0.6 if Game.is_rain() else 1.0) * (1.0 - 0.4 * G.fog) \
 		* (0.4 if Game.combat.in_smoke(raid_x(r), 250) else 1.0) * dt, 0.0, 100.0)
 	if not Game.is_night() and not r.spotted:
@@ -484,9 +687,13 @@ func raid_step(dt: float) -> void:
 			if r.pos >= reach(r):
 				r.phase = "work"
 				r.noiseClock = 0.0
-				Game.msg("The wiring party reaches our wire and sets to work. Keep them down while a flare burns." if r.obj == "wiring" \
-					else ("The listening post settles into a shell hole and goes still." if r.obj == "listen" \
-					else "The raiders reach their objective. Work begins; keep them down while a flare burns."))
+				var there := {
+					"wiring": "The wiring party reaches our wire and sets to work. Keep them down while a flare burns.",
+					"listen": "The listening post settles %s and goes still." % ("into the sap head" if in_sap(r) else "into a shell hole"),
+					"sap": "The sapping party reaches the sap head and starts to dig. Keep them down while a flare burns.",
+					"recover": "The stretcher party reaches the men lying out and starts to lift them.",
+				}
+				Game.msg(String(there.get(r.obj, "The raiders reach their objective. Work begins; keep them down while a flare burns.")))
 		"work":
 			r.work += dt
 			if r.obj == "listen" and not r.done:
@@ -494,13 +701,15 @@ func raid_step(dt: float) -> void:
 				if r.listenClock >= LISTEN_EVERY:
 					r.listenClock -= LISTEN_EVERY
 					listen(r)
-			if r.obj == "wire" or r.obj == "wiring":
+			if r.obj in ["wire", "wiring", "sap"]:
 				r.noiseClock += dt
 				if r.noiseClock >= 3.5:
 					r.noiseClock -= 3.5
 					if Game.rng.randf() < noise_risk():
 						r.alert = clampf(r.alert + 14, 0, 100)
-						Game.msg("Wire cutters snap against a stake. Enemy sentries listen toward the noise.")
+						Game.msg("A pick rings on a stone at the sap head. Enemy sentries listen toward the noise." if r.obj == "sap" \
+							else ("A mallet rings on a stake. Enemy sentries listen toward the noise." if r.obj == "wiring" \
+							else "Wire cutters snap against a stake. Enemy sentries listen toward the noise."))
 						if Game.rng.randf() < 0.5 and G.flare == null:
 							Game.artillery.launch_very_light(false, raid_x(r), 232.0)
 						else:
@@ -773,13 +982,29 @@ func night_watch_dawn() -> void:
 			Game.msg("Morning night-watch report: %s. %s" % [record.status, " ".join(record.effects)])
 
 
+## Whether the party is still below ground in the sap.
+func in_sap(r: Dictionary) -> bool:
+	return r.from == SAP_FROM and r.pos <= sap_length() + 0.005
+
+
 ## Where a raider is: abreast in no man's land.
 func raid_position(s: Dictionary) -> Dictionary:
 	if s.side == 0 and G.raid != null and s.id in G.raid.slot:
 		var r: Dictionary = G.raid
-		return {"x": raid_x(r), "y": 190.0 + r.slot[s.id] * 42.0, "walk": not r.frozen and r.phase != "work",
+		var slot: int = r.slot[s.id]
+		var x := raid_x(r)
+		var y := 190.0 + slot * 42.0
+		var sap := sap_length() if r.from == SAP_FROM else 0.0
+		if sap > 0.0 and (r.obj == "sap" or r.pos <= sap + 0.06):
+			# In single file along the sap, then out into the open from its head.
+			var q := sap_point(minf(r.pos, sap) - slot * 0.018)
+			var out := clampf((r.pos - sap) / 0.06, 0.0, 1.0) if r.obj != "sap" else 0.0
+			x = lerpf(q.x, x, out)
+			y = lerpf(q.y + slot * 3.0, y, out)
+		var work := {"wiring": "work/hammer", "sap": "work/dig"}
+		return {"x": x, "y": y, "walk": not r.frozen and r.phase != "work",
 			"flip": r.phase == "back", "frame": "prone" if r.frozen or (r.obj == "listen" and r.phase == "work") \
-				else (("work/hammer" if r.obj == "wiring" else "ready") if r.phase == "work" else "")}
+				else (String(work.get(r.obj, "ready")) if r.phase == "work" else "")}
 	if s.side == 1 and G.eraid != null and s.id in G.eraid.slot:
 		var r: Dictionary = G.eraid
 		var lit: bool = G.flare != null and G.flare.get("lit", false)

@@ -888,7 +888,25 @@ static func condition_defs() -> String:
 
 
 static func link_svg() -> String:
-	return "<g mask=\"url(#communication-damage-only-mask)\">%s</g>%s%s" % [captured_link_art(), damage_art(), consolidation_art()]
+	return "<g mask=\"url(#communication-damage-only-mask)\">%s</g>%s%s%s" % [captured_link_art(), damage_art(), consolidation_art(), night_sap_art()]
+
+
+## Our night sap: a narrow zigzag cut out from the front line, its spoil
+## bagged along the lips and fresh earth thrown up at its head.
+static func night_sap_art() -> String:
+	var dig := Game.raids.sap_drawn()
+	if dig <= 0.0:
+		return ""
+	var points := Raids.sap_points(dig)
+	var out := PackedStringArray(["<g shape-rendering=\"geometricPrecision\">", _sap_shallow(points)])
+	for p in sample(points, 9, 10, length(points) - 4):
+		var a := angle_of(p)
+		out.append(sap_bag(p.x - p.ty * 10.5, p.y + p.tx * 10.5, a, "#9c8660"))
+		out.append(sap_bag(p.x + p.ty * 10.5, p.y - p.tx * 10.5, a, "#8f7a56"))
+	var head: Vector2 = points[-1]
+	out.append("<ellipse cx=\"%s\" cy=\"%s\" rx=\"13\" ry=\"10\" fill=\"#6a563f\" opacity=\".85\"/>" % [f1(head.x + 6), f1(head.y)])
+	out.append("</g>")
+	return "".join(out)
 
 
 # ---------- shell craters (shellCraterArt) ----------
@@ -1026,7 +1044,7 @@ static func wire_svg(bounds: Rect2) -> String:
 ## What the ground picture depends on: rebuild it when this changes.
 static func ground_key() -> String:
 	var G := Game.G
-	var parts := [central_sap_built(), G.F, G.craters.size()]
+	var parts := [central_sap_built(), G.F, G.craters.size(), Game.raids.sap_drawn()]
 	for T in G.trenches:
 		parts.append("%d/%d/%d/%d/%d/%s" % [T.upgrade, int(T.dugout), floori(T.get("water", 0.0) / 5.0), floori(T.consol), int(T.get("captured", false)),
 			",".join(T.wireSections.map(func(v): return str(floori(v))))])

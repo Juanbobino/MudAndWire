@@ -8,7 +8,7 @@ extends Node
 ##     [--hour=H] [--rain] [--flare] [--guns] [--shell=he|smoke|gas]
 ##     [--when-shelling] [--at-burst] [--burst-delay=SECONDS]
 ##     [--duties] [--command=stores|works|company|intel|battalion]
-##     [--buildup] [--order=capture|raid|recon|hold|wire|op] [--raid=scout|wire|mg|wiring|listen] [--enemy-raid=wire|bomb|snatch] [--grounded]
+##     [--buildup] [--order=capture|raid|recon|hold|wire|op] [--raid=scout|wire|mg|wiring|listen|sap|recover] [--enemy-raid=wire|bomb|snatch] [--grounded]
 ##     [--scripted] [--day=N] [--journal=PAGE] [--guide=morale|rations] [--scene]
 ##     [--closing=article|memorial|record] [--settings] [--training]
 ##     [--smoke] [--remark] [--briefing] [--object=hq|hospital|cannon] [--tab=TAB] [--speed-menu] [--paused]
@@ -444,6 +444,9 @@ func _parse_capture_args() -> void:
 		Game.artillery.cannon_at(Config.XS[3] - 10.0, 250.0, _capture.shell)
 	if "--duties" in OS.get_cmdline_user_args():
 		_stage_duties()
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--sap="):
+			Game.G.sap = float(arg.get_slice("=", 1))
 	if _capture.has("raid") or _capture.has("eraid"):
 		_stage_raids()
 	if _capture.has("command"):
@@ -603,6 +606,15 @@ func _stage_raids() -> void:
 		var men: Array = Game.in_t(G.F, 0).filter(func(s): return s.role == "line").slice(0, 1 if _capture.raid == "listen" else 3)
 		if _capture.raid == "wiring":
 			G.trenches[G.F].wire = 35.0
+		if _capture.raid in ["sap", "recover"]:
+			G.sap = 0.36
+		if _capture.raid == "recover":
+			var hurt: Dictionary = men.pop_back()
+			hurt.wounded = true
+			hurt.role = "down"
+			hurt.injury = {"x": Config.XS[G.F] + 150.0, "y": 230.0}
+			G.dead.append({"x": Config.XS[G.F] + 175.0, "y": 300.0, "side": 0, "witnessed": true, "id": -1, "at": G.seconds})
+			men.append(Game.in_t(G.F, 0).filter(func(s): return s.role == "line" and not men.has(s))[0])
 		Game.raids.start_raid(_capture.raid, men)
 		G.raid.pos = minf(0.55, Raids.reach(G.raid))
 		if Raids.is_work(G.raid.obj):

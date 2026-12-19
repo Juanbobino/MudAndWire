@@ -493,6 +493,7 @@ func campaign_morning() -> void:
 	G.dayLetters = 0
 	process_calendar_events(G.dayCount)
 	Game.raids.night_watch_dawn()
+	Game.raids.bodies_dawn()
 	Game.campaign.dawn_end()
 
 

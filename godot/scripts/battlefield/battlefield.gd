@@ -242,7 +242,8 @@ func _update_ground(delta: float) -> void:
 	if _ground_check > 0:
 		return
 	_ground_check = 0.4
-	if Game.central_sap_built() != TrenchTerrain.with_sap or TrenchTerrain.front() != TrenchTerrain.built_front:
+	if Game.central_sap_built() != TrenchTerrain.with_sap or TrenchTerrain.front() != TrenchTerrain.built_front \
+			or Game.raids.sap_drawn() != TrenchTerrain.built_dig:
 		_build_relief()
 	var key := MapArt.ground_key()
 	if key == _ground_key:
