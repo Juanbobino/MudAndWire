@@ -846,6 +846,18 @@ func _test_night_work() -> void:
 	G.nextFlare = 100000.0
 	run_for(150.0, func(): return Game.buildup.known())
 	check(Game.buildup.known() and G.buildup.source == "listening", "the listening post hears the preparations")
+	# Under a flare he stays flat without being held down, and keeps listening.
+	G.raid.held = true
+	G.raid.alert = 20.0
+	var listened: float = G.raid.work
+	Game.artillery.launch_very_light(false, Raids.raid_x(G.raid), 190.0)
+	run_for(3.0, func(): return G.flare != null and G.flare.get("lit", false))
+	check(Game.flare_light_at(Game.pos_of(man[0]).x, Game.pos_of(man[0]).y), "a flare burns over the listener")
+	run_for(2.0)
+	check(G.raid != null and not G.raid.frozen and G.raid.work > listened, "holding a listener down changes nothing: he keeps listening")
+	check(G.raid.alert < 22.0, "a flare over a still listener hardly raises the alert")
+	check(Game.pos_of(man[0]).get("frame", "") == "prone", "the listener lies flat")
+	G.raid.held = false
 	run_for(150.0, func(): return G.raid == null)
 	check(G.raid == null and man[0].alive, "the listener comes back in")
 	# A listening post raises the alarm on a raid coming over.

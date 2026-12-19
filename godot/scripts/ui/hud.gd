@@ -530,9 +530,10 @@ func _refresh_raid() -> void:
 	if Game.G.flare != null:
 		flare = " [b]%s[/b]" % ("FLARE UP" if Game.G.flare.get("lit", false) else "FLARE RISING")
 	raid_label.text = "[b]%s[/b] · %s · %s%s%s · enemy alert %d%% %s%s" % ["NIGHT WORK" if work else "NIGHT RAID", Raids.RAIDS[r.obj], phase,
-		" · TASK COMPLETE" if r.done else "", " · [b]gone to ground[/b]" if r.frozen else "", roundi(r.alert), _bar(r.alert / 100.0), flare]
-	raid_down.text = ("Move on" if r.frozen else "Go to ground") + " · " + UserSettings.key_label("raidGround")
-	raid_down.disabled = r.fast
+		" · TASK COMPLETE" if r.done else "", " · [b]gone to ground[/b]" if r.frozen else (" · lying still" if Raids.lying_still(r) else ""), roundi(r.alert), _bar(r.alert / 100.0), flare]
+	var still := Raids.lying_still(r)
+	raid_down.text = "Lying still" if still else ("Move on" if r.frozen else "Go to ground") + " · " + UserSettings.key_label("raidGround")
+	raid_down.disabled = r.fast or still
 	raid_abort.disabled = r.phase == "back"
 	raid_panel.position = Vector2((size.x - raid_panel.size.x) / 2.0, 58)
 

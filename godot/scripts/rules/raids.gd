@@ -630,7 +630,9 @@ func raid_step(dt: float) -> void:
 			return
 		finish_raid(r, "No fit raider remains")
 		return
-	r.frozen = r.held and not r.fast
+	# A listener at his post already lies flat and still: no need to hold
+	# him down, and a flare finds him only by chance.
+	r.frozen = r.held and not r.fast and not lying_still(r)
 	if r.from > G.F or r.to != r.from + 1:
 		r.reason = "The front changed during the patrol"
 		r.phase = "back"
@@ -639,10 +641,10 @@ func raid_step(dt: float) -> void:
 	var lit: bool = r.ids.any(func(id):
 		var p := Game.pos_of(Game.by_id(id))
 		return Game.flare_light_at(p.x, p.y))
-	var gain: float = (0.32 if lit else 0.025) if r.frozen \
+	var gain: float = (0.32 if lit else 0.025) if r.frozen or lying_still(r) \
 		else (0.15 * r.ids.size() + (8.0 if lit else 0.0)) * (1.2 if r.phase == "work" and r.obj == "mg" else 1.0)
 	# Night work is done nearer our own line, and a listening post lies still.
-	gain *= float(WORK_EXPOSURE.get(r.obj, 1.0)) if not (r.obj == "listen" and r.phase == "work" and not lit) else 0.05
+	gain *= float(WORK_EXPOSURE.get(r.obj, 1.0)) if not lying_still(r) else (1.0 if lit else 0.3)
 	# Inside the sap the men are below ground; only its diggers show at its head.
 	if in_sap(r) and not (r.obj == "sap" and r.phase == "work"):
 		gain *= SAP_COVER
@@ -982,6 +984,11 @@ func night_watch_dawn() -> void:
 			Game.msg("Morning night-watch report: %s. %s" % [record.status, " ".join(record.effects)])
 
 
+## A listening post at work: flat in a shell hole, not moving.
+static func lying_still(r: Dictionary) -> bool:
+	return r.obj == "listen" and r.phase == "work" and not r.done
+
+
 ## Whether the party is still below ground in the sap.
 func in_sap(r: Dictionary) -> bool:
 	return r.from == SAP_FROM and r.pos <= sap_length() + 0.005
@@ -1003,7 +1010,7 @@ func raid_position(s: Dictionary) -> Dictionary:
 			y = lerpf(q.y + slot * 3.0, y, out)
 		var work := {"wiring": "work/hammer", "sap": "work/dig"}
 		return {"x": x, "y": y, "walk": not r.frozen and r.phase != "work",
-			"flip": r.phase == "back", "frame": "prone" if r.frozen or (r.obj == "listen" and r.phase == "work") \
+			"flip": r.phase == "back", "frame": "prone" if r.frozen or lying_still(r) \
 				else (String(work.get(r.obj, "ready")) if r.phase == "work" else "")}
 	if s.side == 1 and G.eraid != null and s.id in G.eraid.slot:
 		var r: Dictionary = G.eraid
