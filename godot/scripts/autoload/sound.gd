@@ -62,7 +62,10 @@ var _song_stopping := false
 func _ready() -> void:
 	process_mode = Node.PROCESS_MODE_ALWAYS
 	_random.seed = 0x19160701
-	for i in PANS.size():
+	# The web player wires buses added at run time into a loop with Master,
+	# and the browser mutes any such loop: no sound at all. It also ignores
+	# the panner effect, so on the web every sound simply goes to Master.
+	for i in (0 if OS.has_feature("web") else PANS.size()):
 		var bus := AudioServer.bus_count
 		AudioServer.add_bus(bus)
 		AudioServer.set_bus_name(bus, "Pan%d" % i)
@@ -232,6 +235,8 @@ func _live() -> bool:
 
 
 func _pan_bus(pan: float) -> String:
+	if OS.has_feature("web"):
+		return "Master"
 	var best := 0
 	for i in PANS.size():
 		if absf(PANS[i] - pan) < absf(PANS[best] - pan):
