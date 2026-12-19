@@ -575,7 +575,10 @@ func _stage_closing() -> void:
 		Game.tick(0.2)
 		Game.tick(0.2)
 	else:
-		Game.finish("The company held the line.", true)
+		# A classic tour run its course: relief, and Battalion's grade.
+		G.standing = 58.0
+		G.ordersHistory = [{"status": "met"}, {"status": "met"}, {"status": "failed"}]
+		Game.campaign.finish_tour()
 	hud.closing_report.show_page(_capture.closing)
 
 

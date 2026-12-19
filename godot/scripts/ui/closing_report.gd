@@ -105,6 +105,7 @@ func _text(text: String, muted := false) -> Label:
 
 func _build_article() -> void:
 	var a := Game.campaign.closing_article()
+	_verdict()
 	_text("FIELD EDITION · BRITISH EXPEDITIONARY FORCE · THE FRONT LINE CHRONICLE · %s" % a.date, true)
 	_heading(a.title, 24)
 	_text("A captain's final return from the front-line sector · Day %d" % Game.G.dayCount, true)
@@ -114,6 +115,30 @@ func _build_article() -> void:
 	_heading("Captain's final dispatch", 13)
 	_text(a.dispatch)
 	_text("Fictional field newspaper · compiled from this game's company records.", true)
+
+
+## Battalion's grade, and what went into it, beside the toll it cost.
+func _verdict() -> void:
+	var v: Dictionary = Game.G.get("verdict", Game.standing.final_verdict())
+	_text("BATTALION'S VERDICT", true)
+	var title := _heading(String(v.title), 22)
+	title.add_theme_color_override("font_color", Color("#e8c77a") if v.passed else Color("#e09a7c"))
+	_text(String(v.text))
+	if not v.lines.is_empty():
+		var grid := GridContainer.new()
+		grid.columns = 2
+		grid.add_theme_constant_override("h_separation", 16)
+		_body.add_child(grid)
+		for row in v.lines:
+			var label := UiTheme.muted(row[0], 13)
+			label.custom_minimum_size = Vector2(320, 0)
+			grid.add_child(label)
+			var value := Label.new()
+			value.text = str(row[1])
+			grid.add_child(value)
+	var f := Game.campaign.closing_facts()
+	_text("Whatever the grade, %d of the company did not come home." % (f.dead.size() + f.missing.size()) if f.dead.size() + f.missing.size() > 0 \
+		else "Whatever the grade, every man of the company is accounted for.", true)
 
 
 func _build_memorial() -> void:

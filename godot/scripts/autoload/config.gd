@@ -66,7 +66,7 @@ const DIFFICULTY_ORDER: Array[String] = ["reserve", "line", "front", "verdun"]
 const GAME_MODES := {
 	"classic": {
 		"label": "Classic",
-		"detail": "Endless, replayable defence. Take all enemy trenches to win; events are drawn from the random pool.",
+		"detail": "A 30-day tour in a random sector, graded by Battalion at relief. Take all enemy trenches to win outright; events are drawn from the random pool.",
 	},
 	"scripted": {
 		"label": "Scripted Campaign",

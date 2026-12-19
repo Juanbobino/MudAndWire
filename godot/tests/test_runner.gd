@@ -43,6 +43,7 @@ func _ready() -> void:
 	_test_buildup()
 	_test_weekly_orders()
 	_test_battalion_orders()
+	_test_grade()
 	_test_post()
 	_test_scripted_tour()
 	_test_conversations()
@@ -1124,6 +1125,40 @@ func _test_battalion_orders() -> void:
 	G = _quiet_game()
 	Game.standing.change(-60.0, "Test.")
 	check(G.result != "" and not G.won and G.endTitle == "RELIEVED OF COMMAND", "standing at zero relieves the captain: the game is lost")
+
+
+func _test_grade() -> void:
+	var G := _quiet_game()
+	var S := Game.standing
+	check(G.calendarEvents.any(func(e): return e.type == "relief" and e.day == Campaign.TOUR_DAYS + 1), "every game has a relief on the calendar")
+	check(S.grade().title == "Satisfactory", "an even tour is satisfactory")
+	G.standing = 85.0
+	check(S.grade().title == "Mentioned in dispatches", "a high standing is mentioned in dispatches")
+	G.standing = 35.0
+	check(S.grade().title == "Censured" and S.grade().passed, "a poor tour is censured")
+	G.standing = 60.0
+	for i in 5:
+		G.fallen.append("Pte. Test %d — killed in a test" % i)
+	check(S.grade().title == "Censured", "heavy losses drag the grade down")
+	G.fallen = []
+	G.ordersHistory = [{"status": "failed"}, {"status": "failed"}, {"status": "failed"}]
+	G.standing = 30.0
+	check(not S.grade().passed and S.grade().title == "Removed from command", "failed orders and low standing fail the tour")
+	G.ordersHistory = [{"status": "met"}, {"status": "met"}]
+	check(S.grade().score > 30.0 + 9.0, "orders met raise the score")
+	# Relief after the tour, in a classic game: graded.
+	G.ordersHistory = []
+	G.standing = 75.0
+	Game.campaign.finish_tour()
+	check(G.result != "" and G.won and G.verdict.passed and ("Battalion's verdict: %s" % G.verdict.title) in G.result,
+		"relief ends a classic tour with Battalion's grade")
+	G = _quiet_game()
+	G.standing = 20.0
+	Game.campaign.finish_tour()
+	check(G.result != "" and not G.won and G.verdict.title == "Removed from command", "a failed tour is a defeat at relief")
+	G = _quiet_game()
+	S.change(-100.0, "")
+	check(G.verdict.title == "Relieved of command" and Game.campaign.closing_article().title == "Company commander removed", "the closing report records the removal")
 
 
 func _test_post() -> void:

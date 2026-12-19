@@ -135,8 +135,8 @@ func init_state() -> void:
 	}
 	_events_init()
 	start_week()
+	G.calendarEvents.append({"day": TOUR_DAYS + 1, "type": "relief", "status": "expected"})
 	if scripted():
-		G.calendarEvents.append({"day": TOUR_DAYS + 1, "type": "relief", "status": "expected"})
 		tour_begin()
 
 
@@ -166,7 +166,8 @@ func dawn_begin() -> bool:
 			if o.type == "hold" and G.F >= o.target:
 				w.holdDays += 1
 	tour_dawn()
-	if scripted() and G.dayCount > TOUR_DAYS:
+	# Every game is a tour: relief comes after TOUR_DAYS, and with it the grade.
+	if G.dayCount > TOUR_DAYS:
 		G.reliefPending = true
 		return true
 	if Command.weekday(G.dayCount) == 1:
@@ -1229,16 +1230,18 @@ func finish_tour() -> void:
 	var lost: int = G.campaignLosses
 	var ground := ("the line advanced by %d trench%s" % [adv, "es" if adv > 1 else ""]) if adv > 0 \
 		else ("the line exactly where you found it" if adv == 0 else "%d trench%s lost" % [-adv, "es" if adv < -1 else ""])
-	var verdict := "Battalion calls it a model tour." if adv > 0 and lost <= 8 \
-		else (("Battalion is satisfied: the sector held and the company is still a company." if lost <= 10 else "The sector held, but the cost has been noted.") if adv >= 0 \
-		else "Battalion will want an explanation.")
 	G.endTitle = "RELIEVED"
-	Game.finish("Relieved after %d days in the line. You hand over the sector with %s. %d men were killed and %d replacements joined; %d of %d weekly orders were met. %s It is the first of July. As the company marches out, the guns to the south stop at half past seven and the infantry go over on the Somme." % [
-		TOUR_DAYS, ground, lost, G.campaignArrivals, G.ordersDone, G.ordersTotal, verdict], adv >= 0)
+	var grade: Dictionary = Game.standing.grade()
+	var verdict := "Battalion's verdict: %s. %s" % [grade.title, grade.text]
+	var close := " It is the first of July. As the company marches out, the guns to the south stop at half past seven and the infantry go over on the Somme." if scripted() \
+		else " The relieving company files in after dark, and yours marches back toward billets, rest and the next tour."
+	Game.finish("Relieved after %d days in the line. You hand over the sector with %s. %d men were killed and %d replacements joined; %d of %d weekly orders were met. %s%s" % [
+		TOUR_DAYS, ground, lost, G.campaignArrivals, G.ordersDone, G.ordersTotal, verdict, close], grade.passed)
 
 
 ## Ports the tour part of finish(): the last review and the final return.
 func on_finish(text: String) -> void:
+	G.verdict = Game.standing.final_verdict()
 	if G.tour != null:
 		tour_review(G.tour.chapter, G.dayCount <= TOUR_DAYS)
 		tour_log("Final company return", text)
@@ -1290,7 +1293,9 @@ func closing_article() -> Dictionary:
 	var f := closing_facts()
 	var adv: int = f.advance
 	var title := ""
-	if f.relieved:
+	if G.endTitle == "RELIEVED OF COMMAND":
+		title = "Company commander removed"
+	elif f.relieved:
 		title = "The company comes out of the line" if adv > 0 else ("The line holds. The company is relieved." if adv == 0 else "A costly tour comes to an end")
 	elif G.won:
 		title = "German lines driven back" if G.F >= 5 else "Resistance breaks in the sector"
@@ -1299,7 +1304,8 @@ func closing_article() -> Dictionary:
 	var ground := ("The men of the front-line sector pushed the German line back by %d trench position%s from the company's original front." % [adv, "" if adv == 1 else "s"]) if adv > 0 \
 		else ("After the long watches, the mud and the fighting, the company's last recorded front stands where it began." if adv == 0 \
 		else "The company was forced back by %d trench position%s. Survivors describe a line worn down by the strain of holding it." % [-adv, "" if adv == -1 else "s"])
-	var ending := "Relief has reached the sector. The surviving men hand over their positions and leave the trenches behind." if f.relieved \
+	var ending := "Battalion has replaced the company's captain. The men stay in the line under a new officer; the old one was gone before stand-to." if G.endTitle == "RELIEVED OF COMMAND" \
+		else "Relief has reached the sector. The surviving men hand over their positions and leave the trenches behind." if f.relieved \
 		else ("Battalion has recorded the operation as a success. The work of carrying in the wounded and accounting for the company remains." if G.won \
 		else "The captain's final return records the end of the company's defence. Those still accounted for now wait for news of the men who did not come back.")
 	var toll := ("%d %s recorded dead" % [f.dead.size(), "man is" if f.dead.size() == 1 else "men are"]) if not f.dead.is_empty() else "No deaths are recorded"
@@ -1337,6 +1343,8 @@ func closing_stats() -> Array:
 			["Final company morale", "%d%%" % roundi(p.morale)]]],
 		["Operations", [
 			["Weekly orders met", "%d / %d" % [G.ordersDone, total_orders]],
+			["Battalion orders met · failed · withdrawn", "%d · %d · %d" % [Game.standing.grade().met, Game.standing.grade().failed, Game.standing.grade().withdrawn]],
+			["Final standing with Battalion", "%d / 100" % roundi(Game.standing.value())],
 			["Night raids sent · successful", "%d · %d" % [raids.size(), raids.filter(func(r): return r.status in ["Success", "Partial success"]).size()]],
 			["Enemy raids recorded", str(G.nightWatch.records.filter(func(r): return r.visible and r.finished).size())],
 			["Shells fired · HE, gas, smoke", "%d, %d, %d" % [record.shells.shell, record.shells.gas, record.shells.smoke]]]],

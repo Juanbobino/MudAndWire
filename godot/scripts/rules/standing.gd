@@ -295,3 +295,64 @@ func hud_text() -> String:
 	if o.status == "dispatched":
 		return text + " · NEW ORDER: %s · acknowledge at the officers' tent" % o.title
 	return text + " · ORDER: %s · %s left" % [o.title, left_text(o)]
+
+
+# ---------- the final grade ----------
+
+## The grades of a tour, from the best down. Below the last a tour that ran
+## its course is still a defeat: the captain is removed from command.
+const GRADES := [
+	[75.0, "Mentioned in dispatches", "Your name goes forward in the despatches. Battalion holds the company up as an example; the men know what it cost."],
+	[50.0, "Satisfactory", "Battalion records the tour as satisfactory. The sector was kept, the orders were mostly met, and nobody will remember it."],
+	[25.0, "Censured", "A letter of censure goes on your file. You keep your rank, but you will not be given a company of your own again soon."],
+	[-INF, "Removed from command", "Battalion judges the tour a failure. You are sent down the line, and the company goes to another captain."],
+]
+## How the score is made: standing, plus ground gained or lost, less the
+## dead as a share of the company, plus the record on Battalion's orders.
+const PER_TRENCH := 10.0
+const DEATH_WEIGHT := 40.0
+const ORDER_WEIGHT := 20.0
+
+
+## The verdict on the tour so far. With every part of the score, for the report.
+func grade() -> Dictionary:
+	var advance: int = G.F - 2
+	# The dead as a share of every man who served: the company and its replacements.
+	var start: int = maxi(1, int(G.serviceRecord.startingStrength) + int(G.get("campaignArrivals", 0)))
+	var dead: int = Game.campaign.closing_facts().dead.size()
+	var history: Array = G.get("ordersHistory", [])
+	var met: int = history.filter(func(o): return o.status == "met").size()
+	var failed: int = history.filter(func(o): return o.status == "failed").size()
+	var judged: int = met + failed
+	var ground := advance * PER_TRENCH
+	var losses := -DEATH_WEIGHT * dead / float(start)
+	var orders := ORDER_WEIGHT * ((met / float(judged)) - 0.5) if judged > 0 else 0.0
+	var score := value() + ground + losses + orders
+	var lines: Array = [
+		["Standing with Battalion", "%d" % roundi(value())],
+		["Ground (%s%d trench%s)" % ["+" if advance > 0 else "", advance, "" if absi(advance) == 1 else "es"], "%+d" % roundi(ground)],
+		["The dead (%d of %d who served)" % [dead, start], "%+d" % roundi(losses)],
+		["Battalion orders met (%d of %d)" % [met, judged], "%+d" % roundi(orders)],
+	]
+	var row: Array = GRADES[GRADES.size() - 1]
+	for g in GRADES:
+		if score >= float(g[0]):
+			row = g
+			break
+	return {"title": row[1], "text": row[2], "score": score, "lines": lines, "passed": float(row[0]) >= 25.0,
+		"met": met, "failed": failed, "withdrawn": history.filter(func(o): return o.status == "withdrawn").size()}
+
+
+## The verdict on a finished game, kept for the closing report. A company
+## overrun or broken gets no grade; a game won outright is at least satisfactory.
+func final_verdict() -> Dictionary:
+	if G.endTitle == "RELIEVED OF COMMAND":
+		return {"title": "Relieved of command", "text": "Battalion lost confidence in you before the tour was out.", "lines": [], "score": 0.0, "passed": false}
+	var g := grade()
+	if G.endTitle != "RELIEVED" and not G.won:
+		return {"title": "The company is lost", "text": "There is no tour to grade. The sector is gone, and the company with it.", "lines": g.lines, "score": g.score, "passed": false}
+	if G.won and G.endTitle != "RELIEVED" and g.score < 50.0:
+		g.title = GRADES[1][1]
+		g.text = "The enemy line is taken. Battalion will overlook a great deal for that."
+		g.passed = true
+	return g
