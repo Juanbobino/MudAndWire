@@ -336,6 +336,7 @@ func _process(delta: float) -> void:
 			soldiers[id].queue_free()
 			soldiers.erase(id)
 	_update_porters(delta, light)
+	_update_prisoners(delta, light)
 	_update_rats(light)
 	field_life.refresh(light, rig.view == "top", delta)
 	_update_sector_labels()
@@ -801,6 +802,28 @@ func _update_porters(delta: float, light: Color) -> void:
 		if not seen.has(key):
 			porters[key].queue_free()
 			porters.erase(key)
+
+
+## Prisoners with their hands up, waiting or marched back (Prisoners).
+var prisoner_views := {}
+func _update_prisoners(delta: float, light: Color) -> void:
+	var seen := {}
+	var figure := {"id": -2, "side": 1, "role": "prisoner", "wounded": false, "alive": true, "t": -1}
+	for p in Game.prisoners.figures():
+		seen[p.key] = true
+		var view: SoldierView = prisoner_views.get(p.key)
+		if view == null:
+			view = SoldierView.new(0)
+			prisoner_views[p.key] = view
+			_soldier_layer.add_child(view)
+		view.set_upright(rig.view != "top")
+		_place(view, Vector2(p.x, p.y))
+		view.ring.position.z = -Config.FEET_OFFSET * S if rig.view == "top" else 0.0
+		view.refresh(figure, {"x": p.x, "y": p.y, "walk": p.walk, "flip": p.flip, "frame": "surrender"}, delta * (Game.G.timeSpeed if Game.G.running else 0), light)
+	for key in prisoner_views.keys():
+		if not seen.has(key):
+			prisoner_views[key].queue_free()
+			prisoner_views.erase(key)
 
 
 ## A flat ring on the ground, scaled to a radius in map units.

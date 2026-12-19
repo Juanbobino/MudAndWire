@@ -768,6 +768,10 @@ func pos_of(s: Dictionary) -> Dictionary:
 		var relief := gun_crews.position(s)
 		if not relief.is_empty():
 			return relief
+	if s.role == "escort":
+		var escort: Dictionary = prisoners.escort_position(s)
+		if not escort.is_empty():
+			return escort
 	if s.role == "raid":
 		var raid: Dictionary = raids.raid_position(s)
 		if not raid.is_empty():

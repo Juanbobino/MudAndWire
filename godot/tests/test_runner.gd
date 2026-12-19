@@ -970,6 +970,19 @@ func _test_prisoners() -> void:
 	var standing: float = Game.standing.value()
 	run_for(Prisoners.DECIDE + 1.0, func(): return G.prisonerChoice == null)
 	check(G.prisonerChoice == null and G.prisonersTaken == taken.size() and Game.standing.value() > standing, "undecided prisoners are sent back, and Battalion is glad of them")
+	# They are marched back under guard, and questioned once they reach the rear.
+	var march = G.prisonerMarch
+	check(march != null and not march.guards.is_empty() and Game.by_id(march.guards[0]).role == "escort", "the prisoners are marched back under guard")
+	var guard: Dictionary = Game.by_id(march.guards[0])
+	run_for(6.0)
+	var walking: Array = P.figures()
+	check(walking.size() == taken.size() and walking.any(func(f): return f.walk), "the prisoners walk in file")
+	check(Game.pos_of(guard).walk, "their guard walks with them")
+	check(G.interrogation == null, "nobody questions them until they are back")
+	run_for(120.0, func(): return G.interrogation != null)
+	check(G.interrogation != null and P.figures().is_empty(), "the prisoners are handed over at the rear")
+	run_for(120.0, func(): return G.prisonerMarch == null)
+	check(G.prisonerMarch == null and guard.role == "line" and guard.t == G.F, "the guard walks back to his trench")
 	var notes: int = G.captainKnowledge.notes.size()
 	run_for(Prisoners.INTERROGATE + 1.0, func(): return G.interrogation == null)
 	check(G.captainKnowledge.notes.size() > notes and "Interrogation" in String(G.captainKnowledge.notes[-1].source), "their interrogation is reported")
@@ -989,7 +1002,9 @@ func _test_prisoners() -> void:
 	var morale: float = G.sides[0].morale
 	var shooter: Dictionary = att[0]
 	var mine: float = Game.soldier_morale(shooter)
+	var bodies: int = G.dead.size()
 	P.execute()
+	check(G.dead.size() == mini(40, bodies + taken.size()) or G.dead.size() > bodies, "the shot prisoners lie where they stood")
 	check(G.prisonersShot == taken.size() and G.sides[0].morale <= morale - 14.0, "shooting prisoners costs the company dearly")
 	check(Game.soldier_morale(shooter) <= mine - 11.0, "the men who shot them take it hardest")
 	check(P.no_quarter() and P.surrender(Game.in_t(4, 1), 4, att).is_empty(), "afterwards their men no longer surrender")

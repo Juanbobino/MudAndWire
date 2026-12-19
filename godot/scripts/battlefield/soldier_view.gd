@@ -302,6 +302,56 @@ static func work_frame(team: String, task: String, index: int) -> Dictionary:
 	return _frames[key]
 
 
+## A prisoner, rifle gone and hands up over his helmet: standing (phase -1)
+## or walking, the stride of the walk frames under the crew figure's torso.
+static func surrender_frame(team: String, phase_index: int) -> Dictionary:
+	var key := "surrender/%s/%d" % [team, phase_index]
+	if _frames.has(key):
+		return _frames[key]
+	var art: Dictionary = WALK_ART[team]
+	var cloth := "#555135" if team == "blue" else "#595858"
+	var skin := "#d1c094" if team == "blue" else "#d3c3a3"
+	var m: Array = Config.FRAME_METRICS[team + "-gunner"]
+	var base := "<image href=\"%s\" x=\"%.3f\" y=\"%.3f\" width=\"%.3f\" height=\"%.3f\" preserveAspectRatio=\"none\"/>" % [_work_base_uri(team), m[0], m[1], m[2], m[3]]
+	var body := "<defs><clipPath id=\"torso\"><rect x=\"-12\" y=\"-18\" width=\"26\" height=\"%.1f\"/></clipPath><clipPath id=\"head\"><rect x=\"-12\" y=\"-18\" width=\"26\" height=\"10.5\"/></clipPath></defs>" % (20.5 if phase_index < 0 else 21.0)
+	var bob := 0.0
+	if phase_index < 0:
+		body += base
+	else:
+		var legs := _walker_legs(art, float(phase_index) / WALK_PHASES, 1.0, 0.0)
+		bob = legs.bob
+		body += "<g transform=\"translate(0 1.7)\" fill=\"none\" stroke-linejoin=\"round\">"
+		for side in ["far", "near"]:
+			var leg: Dictionary = legs[side]
+			body += "<path d=\"%s\" stroke=\"%s\" stroke-width=\"3.55\"/>" % [leg.seam, art.outline]
+			body += "<path d=\"%s\" stroke=\"%s\" stroke-width=\"2\"/>" % [leg.seam, art.shade if side == "far" else art.cloth]
+			body += "<path d=\"%s\" stroke=\"%s\" stroke-width=\"2.2\"/>" % [leg.boot, art.boot]
+		body += "</g><g transform=\"translate(0 %.2f)\"><g clip-path=\"url(#torso)\">%s</g></g>" % [bob, base]
+	# The arms up, elbows out, hands open above the helmet.
+	var arms := "M-2.5 %.2fL-5.5 %.2f -3.5 %.2fM2.5 %.2fL5.5 %.2f 3.5 %.2f" % [-5.5 + bob, -11 + bob, -17 + bob, -5.5 + bob, -11 + bob, -17 + bob]
+	body += "<path d=\"%s\" fill=\"none\" stroke=\"#302e25\" stroke-width=\"3.3\" stroke-linejoin=\"round\" stroke-linecap=\"round\"/>" % arms
+	body += "<path d=\"%s\" fill=\"none\" stroke=\"%s\" stroke-width=\"2.1\" stroke-linejoin=\"round\" stroke-linecap=\"round\"/>" % [arms, cloth]
+	body += "<g transform=\"translate(0 %.2f)\"><g clip-path=\"url(#head)\">%s</g></g>" % [bob, base]
+	body += "<g fill=\"%s\"><rect x=\"-4.6\" y=\"%.2f\" width=\"2.2\" height=\"2.4\"/><rect x=\"2.4\" y=\"%.2f\" width=\"2.2\" height=\"2.4\"/></g>" % [skin, -19.2 + bob, -19.2 + bob]
+	var rect := Rect2(-12.0, -21.0, 26.0, 41.0)
+	var k: float = art.scale / Config.SHEET_SCALE / 34.0
+	var w := ceili(rect.size.x * k)
+	var h := ceili(rect.size.y * k)
+	var svg := "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" viewBox=\"%.3f %.3f %.3f %.3f\" width=\"%d\" height=\"%d\">%s</svg>" % [
+		rect.position.x, rect.position.y, rect.size.x, rect.size.y, w, h, body]
+	var image := Image.new()
+	image.load_svg_from_string(svg, 1.0)
+	image.convert(Image.FORMAT_RGBA8)
+	var map_per_pixel := 1.0 / k
+	var centre := Vector2(rect.position.x + rect.size.x * 0.5, -(rect.position.y + rect.size.y * 0.5 - Config.FEET_OFFSET))
+	_frames[key] = {
+		"texture": ImageTexture.create_from_image(image),
+		"pixel_size": S * map_per_pixel,
+		"offset": centre / map_per_pixel,
+	}
+	return _frames[key]
+
+
 ## A frame with the original's battle-outline (a dark ink edge about .8 map
 ## units wide) and, when `glow` is set, the selection glow round it
 ## (drop-shadow(0 0 1px var(--mw-select))). Padded so nothing is clipped.
@@ -703,6 +753,9 @@ func refresh(s: Dictionary, pose: Dictionary, delta: float, light: Color) -> voi
 		key = "work/%s/%s/%d" % [colour, task, int(phase * WORK_FRAMES)]
 	elif pose_frame in ["prone", "stretcher"]:
 		key = colour + "-" + pose_frame
+	elif pose_frame == "surrender":
+		var phase := int(_gait_distance / STRIDE * WALK_PHASES) % WALK_PHASES if pose.walk else -1
+		key = "surrender/%s/%d" % [colour, phase]
 	elif pose_frame == "cards" and not pose.walk:
 		# A hand held up, now and then a card played down, each man in his own time.
 		var phase := fmod(Game.G.seconds / 6.5 + s.id * 0.293, 1.0)
@@ -743,6 +796,8 @@ func refresh(s: Dictionary, pose: Dictionary, delta: float, light: Color) -> voi
 		var f: Dictionary
 		if key.begins_with("work/"):
 			f = work_frame(colour, key.get_slice("/", 2), int(key.get_slice("/", 3)))
+		elif key.begins_with("surrender/"):
+			f = surrender_frame(colour, int(key.get_slice("/", 2)))
 		elif key.begins_with("walker/"):
 			var part := key.split("/")
 			f = walker_frame(part[1], part[2], int(part[3]), int(part[4]))
