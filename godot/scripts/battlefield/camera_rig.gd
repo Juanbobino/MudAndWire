@@ -2,7 +2,8 @@ class_name CameraRig
 extends Node3D
 ## Orthographic battlefield camera with the original's two views:
 ## "top" looks straight down (2D); "angled" uses the 2.5D view's
-## 10° turn and 52° elevation. Wheel zooms; middle-drag or right-drag pans.
+## 10° turn and 52° elevation. Wheel or pinch zooms toward the pointer;
+## middle-drag or right-drag pans.
 
 const YAW := deg_to_rad(-10.0)
 const ELEVATION := deg_to_rad(52.0)
@@ -67,13 +68,14 @@ func _apply() -> void:
 func _unhandled_input(event: InputEvent) -> void:
 	if event is InputEventMouseButton:
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP and event.pressed:
-			zoom = clampf(zoom * 0.9, ZOOM_MIN, ZOOM_MAX)
-			_apply()
+			zoom_at(event.position, 0.9)
 		elif event.button_index == MOUSE_BUTTON_WHEEL_DOWN and event.pressed:
-			zoom = clampf(zoom / 0.9, ZOOM_MIN, ZOOM_MAX)
-			_apply()
+			zoom_at(event.position, 1.0 / 0.9)
 		elif event.button_index == MOUSE_BUTTON_MIDDLE:
 			_panning = event.pressed
+	elif event is InputEventMagnifyGesture:
+		# A trackpad pinch, toward the fingers.
+		zoom_at(event.position, 1.0 / maxf(event.factor, 0.01))
 	elif event is InputEventMouseMotion and _panning:
 		var vp := get_viewport().get_visible_rect().size
 		var per_pixel := camera.size / vp.y
@@ -85,6 +87,17 @@ func _unhandled_input(event: InputEvent) -> void:
 		focus -= right * event.relative.x * per_pixel
 		focus += forward * event.relative.y * per_pixel * stretch
 		_apply()
+
+
+## Zooms by `factor` (below 1 is in) about a screen point: the ground under
+## the pointer stays under it, so you zoom in on wherever you point.
+func zoom_at(screen: Vector2, factor: float) -> void:
+	var before := screen_to_map(screen)
+	zoom = clampf(zoom * factor, ZOOM_MIN, ZOOM_MAX)
+	_apply()
+	var after := screen_to_map(screen)
+	focus += TrenchTerrain.world(before.x - after.x, before.y - after.y)
+	_apply()
 
 
 ## Where a screen point meets the ground plane (y = 0), in map coordinates.

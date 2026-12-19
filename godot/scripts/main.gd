@@ -361,7 +361,7 @@ func _parse_capture_args() -> void:
 		var sky := battlefield.atmosphere
 		sky._next_gust = sky.clock
 		battlefield.field_life.flock_now(300.0)
-		sky.dogfights.append({"at": sky.clock - 6.0, "duration": 30.0, "x": 0.5, "y": 0.1, "spin": 1.0, "loser": true})
+		sky.dogfights.append({"at": sky.clock - 6.0, "duration": 30.0, "x": 0.5, "y": 0.15, "spin": 1.0, "loser": true})
 	if "--plane" in OS.get_cmdline_user_args():
 		# The spotter plane halfway across the sky.
 		var sky := battlefield.atmosphere

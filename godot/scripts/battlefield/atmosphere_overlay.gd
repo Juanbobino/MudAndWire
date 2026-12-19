@@ -161,7 +161,7 @@ func _process(delta: float) -> void:
 			if clock >= _next_dogfight:
 				if phase != "NIGHT" and not rain and G.fog < 0.2 and dogfights.is_empty():
 					dogfights.append({"at": clock, "duration": 26.0 + _random.randf() * 12.0,
-						"x": 0.25 + _random.randf() * 0.5, "y": 0.07 + _random.randf() * 0.1,
+						"x": 0.25 + _random.randf() * 0.5, "y": 0.12 + _random.randf() * 0.1,
 						"spin": -1.0 if _random.randf() < 0.5 else 1.0, "loser": _random.randf() < 0.6})
 				_next_dogfight = clock + 260.0 + _random.randf() * 320.0
 			for fight in dogfights:
@@ -369,22 +369,23 @@ func _draw_dogfights(size: Vector2, k: float, night: float) -> void:
 		var age: float = clock - fight.at
 		var p: float = age / fight.duration
 		var fade := minf(1.0, minf(age / 3.0, (fight.duration - age) / 3.0))
-		var centre := Vector2(size.x * fight.x + sin(age * 0.11) * 60.0 * k, size.y * fight.y)
+		var centre := Vector2(size.x * fight.x + sin(age * 0.11) * 110.0 * k, size.y * fight.y)
 		var tint := Color(1, 1, 1, 0.85 * fade).darkened(night * 0.4)
 		for i in 2:
 			var a: float = age * 0.55 * fight.spin + i * 2.4 + sin(age * 0.9 + i) * 0.4
-			var r := (36.0 + 14.0 * sin(age * 0.37 + i * 1.3)) * k
+			var r := (100.0 + 30.0 * sin(age * 0.37 + i * 1.3)) * k
 			var pos := centre + Vector2(cos(a) * r, sin(a) * r * 0.55)
 			var falling: bool = fight.loser and i == 1 and p > 0.72
 			if falling:
 				var drop := (p - 0.72) / 0.28
-				pos += Vector2(fight.spin * 90.0 * k * drop, 160.0 * k * drop * drop)
+				pos += Vector2(fight.spin * 160.0 * k * drop, 280.0 * k * drop * drop)
 				# A smudge of smoke behind it.
 				for j in 6:
-					var back := pos - Vector2(fight.spin * 9.0 * k * j * drop, 14.0 * k * j * drop * drop + j * 2.0 * k)
-					_ellipse(back, (2.0 + j) * k, (1.5 + j * 0.7) * k, Color(Color("#3a3632"), 0.35 * fade * (1.0 - j / 6.0)))
+					var back := pos - Vector2(fight.spin * 20.0 * k * j * drop, 30.0 * k * j * drop * drop + j * 5.0 * k)
+					_ellipse(back, (5.0 + j * 2.2) * k, (3.5 + j * 1.6) * k, Color(Color("#3a3632"), 0.35 * fade * (1.0 - j / 6.0)))
 			var heading: Vector2 = Vector2(-sin(a), cos(a) * 0.55) * float(fight.spin)
-			var scale := PLANE_PIXEL * k * 0.22
+			# A biplane about as long as a tent, read plainly against the sky.
+			var scale := PLANE_PIXEL * k * 0.8
 			var frame := int(clock * 18.0) % 2
 			draw_set_transform_matrix(Transform2D(heading.angle(), Vector2(scale, scale), 0.0, pos))
 			draw_texture_rect_region(_plane_sheet(), Rect2(-PLANE_SIZE / 2.0, PLANE_SIZE), Rect2(Vector2(PLANE_SIZE.x * frame, 0.0), PLANE_SIZE), tint)
@@ -393,8 +394,8 @@ func _draw_dogfights(size: Vector2, k: float, night: float) -> void:
 			if i == 0 and fmod(age, 3.1) < 0.35 and not falling:
 				var dir: Vector2 = heading.normalized()
 				for j in 3:
-					var from: Vector2 = pos + dir * (10.0 + j * 9.0) * k
-					draw_line(from, from + dir * 5.0 * k, Color(Color("#ffd98a"), 0.7 * fade), maxf(1.0, 0.6 * k))
+					var from: Vector2 = pos + dir * (26.0 + j * 20.0) * k
+					draw_line(from, from + dir * 11.0 * k, Color(Color("#ffd98a"), 0.75 * fade), maxf(1.5, 1.2 * k))
 
 
 func _draw_rain() -> void:

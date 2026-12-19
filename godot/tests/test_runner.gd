@@ -58,6 +58,7 @@ func _ready() -> void:
 	_test_glyphs()
 	_test_camp_crew()
 	_test_cannon_mark()
+	_test_zoom_at_pointer()
 	_test_soak()
 	print("%d checks, %d failed" % [_checks, _failures])
 	get_tree().quit(1 if _failures else 0)
@@ -1423,6 +1424,19 @@ func _test_cannon_mark() -> void:
 			landed = true
 			break
 	check(landed and G.lastArtilleryTarget == null, "the aim mark is gone once the shell has landed")
+
+
+## The wheel zooms toward the pointer: the ground under it stays under it.
+func _test_zoom_at_pointer() -> void:
+	var rig := CameraRig.new()
+	add_child(rig)
+	var size := get_viewport().get_visible_rect().size
+	var point := size * Vector2(0.8, 0.3)
+	var before := rig.screen_to_map(point)
+	rig.zoom_at(point, 0.5)
+	var after := rig.screen_to_map(point)
+	check(rig.zoom < 1.0 and before.distance_to(after) < 0.5, "zooming in keeps the ground under the pointer (moved %.2f)" % before.distance_to(after))
+	rig.queue_free()
 
 
 func _scripts(dir: String) -> Array:
