@@ -808,8 +808,10 @@ func _update_porters(delta: float, light: Color) -> void:
 var prisoner_views := {}
 func _update_prisoners(delta: float, light: Color) -> void:
 	var seen := {}
-	var figure := {"id": -2, "side": 1, "role": "prisoner", "wounded": false, "alive": true, "t": -1}
+	var theirs := {"id": -2, "side": 1, "role": "prisoner", "wounded": false, "alive": true, "t": -1}
+	var ours := {"id": -3, "side": 0, "role": "prisoner", "wounded": false, "alive": true, "t": -1}
 	for p in Game.prisoners.figures():
+		var figure: Dictionary = ours if p.side == 0 else theirs
 		seen[p.key] = true
 		var view: SoldierView = prisoner_views.get(p.key)
 		if view == null:
@@ -819,7 +821,7 @@ func _update_prisoners(delta: float, light: Color) -> void:
 		view.set_upright(rig.view != "top")
 		_place(view, Vector2(p.x, p.y))
 		view.ring.position.z = -Config.FEET_OFFSET * S if rig.view == "top" else 0.0
-		view.refresh(figure, {"x": p.x, "y": p.y, "walk": p.walk, "flip": p.flip, "frame": "surrender"}, delta * (Game.G.timeSpeed if Game.G.running else 0), light)
+		view.refresh(figure, {"x": p.x, "y": p.y, "walk": p.walk, "flip": p.flip, "frame": "surrender" if p.surrender else ""}, delta * (Game.G.timeSpeed if Game.G.running else 0), light)
 	for key in prisoner_views.keys():
 		if not seen.has(key):
 			prisoner_views[key].queue_free()

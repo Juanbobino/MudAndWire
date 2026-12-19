@@ -56,6 +56,7 @@ func init_state() -> void:
 	G.menCaptured = 0
 	G.noQuarterUntil = -1
 	G.prisonerMarch = null
+	G.enemyMarches = []
 
 
 ## For a week after we shoot prisoners, neither side takes any.
@@ -103,6 +104,7 @@ func step(dt := 0.0) -> void:
 	if c != null and G.seconds - float(c.at) >= DECIDE:
 		send_back()
 	march_step(dt)
+	_enemy_march_step(dt)
 	var q = G.interrogation
 	if q != null and G.seconds >= float(q.at):
 		G.interrogation = null
@@ -206,11 +208,33 @@ func figures() -> Array:
 	if c != null:
 		for i in c.get("spots", []).size():
 			var p: Dictionary = c.spots[i]
-			out.append({"key": "wait:%d" % i, "x": p.x, "y": p.y, "walk": false, "flip": false})
+			out.append({"key": "wait:%d" % i, "x": p.x, "y": p.y, "walk": false, "flip": false, "side": 1, "surrender": true})
 	var m = G.get("prisonerMarch")
 	if m != null and m.phase == "out":
 		for i in int(m.n):
-			out.append(_in_file(m, i, "march:%d" % i))
+			var f := _in_file(m, i, "march:%d" % i)
+			f.side = 1
+			f.surrender = true
+			out.append(f)
+	# Ours, marched off by theirs. On our side "flip" faces a man left.
+	var edge := _fog_edge()
+	var marches: Array = G.get("enemyMarches", [])
+	for j in marches.size():
+		var em: Dictionary = marches[j]
+		for i in int(em.n):
+			var f := _in_file(em, i, "pow:%d:%d" % [j, i])
+			f.flip = not f.flip
+			f.side = 0
+			f.surrender = true
+			if f.x < edge:
+				out.append(f)
+		for g in ceili(em.n / float(PER_GUARD)):
+			var d: float = em.dist + SPACING if g % 2 == 0 else em.dist - em.n * SPACING
+			d = clampf(d - (g / 2) * 5.0, 0.0, em.total)
+			var q := Combat.route_point(em.pts, d / em.total)
+			var ahead := Combat.route_point(em.pts, minf(1.0, (d + 2.0) / em.total))
+			if em.gather >= 3.0 and q.x < edge:
+				out.append({"key": "powguard:%d:%d" % [j, g], "x": q.x, "y": q.y, "walk": d < em.total, "flip": ahead.x > q.x, "side": 1, "surrender": false})
 	return out
 
 
@@ -295,6 +319,8 @@ func interrogate(n: int) -> void:
 ## The enemy has taken one of our trenches and this man could not get out.
 ## Taken prisoner, or shot while no quarter is given.
 func taken(s: Dictionary, t: int) -> void:
+	var at := Game.pos_of(s)
+	var spot := {"x": float(at.x), "y": clampf(float(at.y), 90.0, 430.0)}
 	s.alive = false
 	s.role = "line"
 	s.injury = null
@@ -305,9 +331,55 @@ func taken(s: Dictionary, t: int) -> void:
 	if no_quarter():
 		G.fallen.append("%s — shot after surrendering in the %s" % [Game.combat.label(s), Config.TN[t]])
 		G.sides[0].morale = clampf(G.sides[0].morale + SHOT_AFTER_SURRENDER, 0, 100)
+		G.dead.append({"x": spot.x, "y": spot.y, "side": 0, "witnessed": true, "id": s.id, "at": G.seconds})
 		Game.msg("%s puts his hands up in the %s and is shot where he stands." % [Game.combat.label(s), Game.tn(t)])
 		return
 	G.menCaptured += 1
 	G.fallen.append("%s — taken prisoner when the %s fell" % [Game.combat.label(s), Config.TN[t]])
 	G.sides[0].morale = clampf(G.sides[0].morale + TAKEN_MORALE, 0, 100)
-	Game.msg("%s is taken prisoner in the %s." % [Game.combat.label(s), Game.tn(t)])
+	Game.msg("%s is taken prisoner in the %s and marched away toward their lines." % [Game.combat.label(s), Game.tn(t)])
+	_march_away(spot, t)
+
+
+# ---------- our men marched away ----------
+
+## Our men taken in trench t fall in and are marched east through the
+## enemy's trenches into their rear, a guard for every four, until the fog
+## over their lines swallows them. Men taken together walk together.
+func _march_away(spot: Dictionary, t: int) -> void:
+	var marches: Array = G.get("enemyMarches", [])
+	for m in marches:
+		if m.t == t and m.at == G.seconds:
+			m.spots.append(spot)
+			m.n += 1
+			return
+	var y: float = spot.y
+	var head := Vector2(Game.trench_x_at(t, y), y)
+	var pts: Array = [head]
+	var here := head
+	for k in range(t, 5):
+		var kind := "top" if here.y < 275.0 else "bottom"
+		var c: Array = Game.connection_travel_points(k, k + 1, kind)
+		pts += Game.trench_route_points(k, here.y, c[0].y) + c
+		here = c[c.size() - 1]
+	pts += Game.trench_route_points(5, here.y, 258.0)
+	pts.append(Vector2(Config.XS[5] + 140.0, 258.0))
+	marches.append({"t": t, "at": G.seconds, "pts": pts, "total": Duties.path_length(pts), "dist": 0.0, "n": 1,
+		"spots": [spot], "gather": 0.0})
+	G.enemyMarches = marches
+
+
+func _enemy_march_step(dt: float) -> void:
+	var marches: Array = G.get("enemyMarches", [])
+	for m in marches.duplicate():
+		m.gather += dt
+		if m.gather >= 3.0:
+			m.dist += MARCH_SPEED * (0.7 if Game.is_rain() else 1.0) * dt
+		if m.dist - (m.n - 1) * SPACING >= m.total:
+			marches.erase(m)
+
+
+## Past this x our men are lost in the fog over the enemy rear.
+func _fog_edge() -> float:
+	var t: int = Game.raids.fogged_from()
+	return Config.XS[t] - 30.0 if t <= 5 and not Game.raids.rear_revealed() else INF

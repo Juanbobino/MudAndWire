@@ -448,6 +448,11 @@ func _parse_capture_args() -> void:
 		Game.prisoners.surrender(Game.in_t(Game.G.F + 1, 1).slice(0, 3).map(func(s): return s), Game.G.F + 1, [])
 		if Game.G.prisonerChoice == null:
 			Game.G.prisonerChoice = {"n": 1, "t": Game.G.F + 1, "at": Game.G.seconds, "capturers": [], "spots": [{"x": 690.0, "y": 250.0}]}
+	if "--pow" in OS.get_cmdline_user_args():
+		for s in Game.in_t(Game.G.F, 0).filter(func(x): return x.role == "line").slice(0, 3):
+			Game.prisoners.taken(s, Game.G.F)
+		Game.G.enemyMarches[0].gather = 3.0
+		Game.G.enemyMarches[0].dist = 150.0
 	if "--march" in OS.get_cmdline_user_args():
 		var spots: Array = []
 		for i in 5:

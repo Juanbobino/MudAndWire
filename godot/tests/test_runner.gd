@@ -1011,11 +1011,22 @@ func _test_prisoners() -> void:
 	var victim: Dictionary = Game.in_t(G.F, 0)[0]
 	P.taken(victim, G.F)
 	check(not victim.alive and "shot after surrendering" in String(G.fallen[-1]) and G.menCaptured == 0, "and ours who surrender are shot")
+	check(G.dead.any(func(d): return d.get("id") == victim.id), "and left lying where they stood")
 	# Without that, our men cut off are taken prisoner.
 	G.noQuarterUntil = -1
 	var pow: Dictionary = Game.in_t(G.F, 0)[0]
 	P.taken(pow, G.F)
 	check(not pow.alive and G.menCaptured == 1 and "taken prisoner" in String(G.fallen[-1]), "our men cut off are taken prisoner")
+	var pow2: Dictionary = Game.in_t(G.F, 0)[0]
+	P.taken(pow2, G.F)
+	check(G.enemyMarches.size() == 1 and G.enemyMarches[0].n == 2, "men taken together are marched away together")
+	run_for(5.0)
+	var ours: Array = P.figures().filter(func(f): return f.side == 0)
+	check(ours.size() == 2 and ours.all(func(f): return f.surrender) and P.figures().any(func(f): return f.side == 1 and not f.surrender),
+		"our men walk with their hands up, an enemy guard with them")
+	check(ours.all(func(f): return f.walk and f.x > Game.trench_x_at(G.F, f.y) - 20.0), "they are marched east, toward the enemy")
+	run_for(200.0, func(): return G.enemyMarches.is_empty())
+	check(G.enemyMarches.is_empty() and P.figures().filter(func(f): return f.side == 0).is_empty(), "they disappear into the enemy rear")
 	check(Game.campaign.memorial()[-1].fate == "missing", "a prisoner of war is not listed as dead")
 
 
