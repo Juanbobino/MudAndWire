@@ -815,6 +815,7 @@ func _test_night_work() -> void:
 	G.nextFlare = 100000.0
 	run_for(40.0, func(): return G.raid.phase == "work")
 	near(G.raid.pos, Raids.WORK_REACH.wiring, "the wiring party stops at our own wire", 0.001)
+	check(Game.pos_of(men[0]).get("frame", "") == "work/hammer", "the wiring party hammers in stakes")
 	check(Raids.raid_x(G.raid) < (Config.XS[G.F] + Config.XS[G.F + 1]) / 2.0, "it works on our side of no man's land")
 	run_for(60.0, func(): return G.raid.done)
 	check(G.trenches[G.F].wire >= 89.0, "the wiring party mends the entanglement")

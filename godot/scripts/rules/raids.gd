@@ -779,7 +779,7 @@ func raid_position(s: Dictionary) -> Dictionary:
 		var r: Dictionary = G.raid
 		return {"x": raid_x(r), "y": 190.0 + r.slot[s.id] * 42.0, "walk": not r.frozen and r.phase != "work",
 			"flip": r.phase == "back", "frame": "prone" if r.frozen or (r.obj == "listen" and r.phase == "work") \
-				else ("ready" if r.phase == "work" else "")}
+				else (("work/hammer" if r.obj == "wiring" else "ready") if r.phase == "work" else "")}
 	if s.side == 1 and G.eraid != null and s.id in G.eraid.slot:
 		var r: Dictionary = G.eraid
 		var lit: bool = G.flare != null and G.flare.get("lit", false)
