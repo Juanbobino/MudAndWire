@@ -294,6 +294,7 @@ func finish_raid(r: Dictionary, reason := "returned") -> void:
 			note_rear()
 			if r.scoutWarning != null:
 				intelligence(r.scoutWarning)
+			Game.buildup.learn("raid")
 			notes("Night-raid scout", record.reports)
 			if G.tour != null:
 				G.tour.reconReturns.append(G.dayCount)
@@ -727,7 +728,7 @@ func enemy_situation() -> Dictionary:
 	for x in G.get("companyEvents", {}).get("operations", []):
 		if x.kind == "enemy" and (x.status == "active" or (x.status == "expected" and x.day >= G.dayCount and x.day <= G.dayCount + 3)):
 			op = x
-	return {"assembly": assembly, "nearAttack": near, "signs": near or op != null, "op": op}
+	return {"assembly": assembly, "nearAttack": near, "signs": near or op != null or Game.buildup.active(), "op": op}
 
 
 ## Ports reportCaptainPreparations().
@@ -806,7 +807,7 @@ func intel_step() -> void:
 		if not Game.is_night() and not Game.is_rain() and G.fog < 0.3 and Game.rng.randf() < 0.42:
 			G.rearSeenUntil = G.seconds + AERIAL_LOOK
 			note_rear()
-			if enemy_situation().signs:
+			if not Game.buildup.learn("aerial") and enemy_situation().signs:
 				report_preparations("Friendly aerial observer", "Probable", "aircraft:%d" % G.dayCount)
 			Game.campaign.spot_enemy_operations("A friendly aerial observer")
 
@@ -1231,10 +1232,15 @@ func resolve_recon(roll := -1.0) -> void:
 	if not "supplies" in excluded:
 		reports.append("Enemy supplies appear %s from observed transport." % _stock_word(_enemy_stock()))
 	if not "attack" in excluded:
-		var intel = report_preparations("Night reconnaissance patrol", "Probable", "night-recon:%d:%d" % [G.dayCount, m.soldierId])
 		Game.campaign.spot_enemy_operations("The night reconnaissance patrol")
-		reports.append("Attack preparations: %s %s · %s." % [intel.text, intel.reliability, intel.timing] if intel != null \
-			else "No clear assembly observed. An attack remains possible.")
+		if Game.buildup.learn("patrol"):
+			var b: Dictionary = G.buildup
+			reports.append("Attack preparations: the enemy is gathering about %d men to come over between %s and %s%s." % [
+				b.men, Buildup.clock(b.from), Buildup.clock(b.to), ", with gas" if b.gas else ""])
+		else:
+			var intel = report_preparations("Night reconnaissance patrol", "Probable", "night-recon:%d:%d" % [G.dayCount, m.soldierId])
+			reports.append("Attack preparations: %s %s · %s." % [intel.text, intel.reliability, intel.timing] if intel != null \
+				else "No clear assembly observed. An attack remains possible.")
 	notes("Night reconnaissance · " + m.soldierName, reports)
 	if G.tour != null:
 		G.tour.reconReturns.append(G.dayCount)

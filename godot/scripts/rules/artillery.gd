@@ -225,7 +225,7 @@ func add_crater(x: float, y: float, shell := {}) -> void:
 
 
 func gas_protect(side: int) -> float:
-	return 0.8 * clampf(G.sides[side].get("gasMasks", 100.0), 0.0, 100.0) / 100.0
+	return minf(0.95, 0.8 * clampf(G.sides[side].get("gasMasks", 100.0), 0.0, 100.0) / 100.0 * Game.buildup.mask_factor(side))
 
 
 func _morale_hit(side: int, amount: float) -> void:
@@ -251,6 +251,8 @@ func impact(sh: Dictionary) -> void:
 		G.gas.append({"x": sh.tx, "y": sh.y, "wind": G.wind, "age": 0.0, "exp": 0.0, "seen": {}})
 		Game.msg("Gas shell bursts at the target. The cloud drifts %s." % ("toward the enemy" if G.wind == 1 else "back toward your own line"))
 		return
+	if sh.side == 0:
+		Game.buildup.shell_landed(sh.tx, sh.y)
 	match sh.kind:
 		"trench":
 			_trench_hit(sh, big)

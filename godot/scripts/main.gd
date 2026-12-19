@@ -8,7 +8,7 @@ extends Node
 ##     [--hour=H] [--rain] [--flare] [--guns] [--shell=he|smoke|gas]
 ##     [--when-shelling] [--at-burst] [--burst-delay=SECONDS]
 ##     [--duties] [--command=stores|works|company|intel|battalion]
-##     [--raid=scout|wire|mg] [--enemy-raid=wire|bomb|snatch] [--grounded]
+##     [--buildup] [--raid=scout|wire|mg] [--enemy-raid=wire|bomb|snatch] [--grounded]
 ##     [--scripted] [--day=N] [--journal=PAGE] [--guide=morale|rations] [--scene]
 ##     [--closing=article|memorial|record] [--settings] [--training]
 ##     [--smoke] [--remark] [--briefing] [--object=hq|hospital|cannon] [--tab=TAB] [--speed-menu] [--paused]
@@ -378,6 +378,15 @@ func _parse_capture_args() -> void:
 		Game.raids.note_rear()
 		for r in Game.G.rumours:
 			r.at = Game.G.seconds - 600.0
+	if "--buildup" in OS.get_cmdline_user_args():
+		# A patrol has seen the enemy getting ready to come over.
+		var rate: float = Config.DIFFICULTY_LEVELS[Game.G.difficulty].enemyRate
+		Game.G.ai.timer = 6.0 + 250.0 * rate
+		Game.buildup.begin()
+		Game.G.buildup.gas = true
+		Game.G.buildup.signs.append({"kind": "gas", "x": Game.trench_x_at(Game.G.F + 1, 330.0) + 4.0, "y": 330.0})
+		Game.G.buildup.ladders = true
+		Game.buildup.learn("patrol")
 	if "--scouted" in OS.get_cmdline_user_args():
 		# Fresh scouting: the fog over the enemy rear lifted.
 		Game.G.intel = Game.G.seconds + Raids.INTEL_TIME

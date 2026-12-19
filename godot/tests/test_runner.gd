@@ -40,6 +40,7 @@ func _ready() -> void:
 	_test_enemy_raid()
 	_test_recon()
 	_test_intelligence()
+	_test_buildup()
 	_test_weekly_orders()
 	_test_battalion_orders()
 	_test_post()
@@ -933,6 +934,71 @@ func _test_recon() -> void:
 	G.dayMinute = 1439.0
 	run_for(300.0, func(): return G.reconMission == null)
 	check(G.reconMission == null and G.dayMinute >= 360.0, "the patrol reports at first light")
+
+
+func _test_buildup() -> void:
+	var G := _quiet_game()
+	var rate: float = Config.DIFFICULTY_LEVELS[G.difficulty].enemyRate
+	# Far from the attack: nothing is being prepared.
+	run_for(0.5)
+	check(G.buildup == null, "no build-up while the next attack is far off")
+	# Within the lead: the enemy begins to prepare, unseen.
+	G.ai.timer = 6.0 + 400.0 * rate
+	run_for(0.5)
+	check(G.buildup != null and not G.buildup.known, "the enemy prepares within the lead, unseen")
+	check(Game.buildup.marks().is_empty() and Game.buildup.expected_text() == "", "unscouted preparations show nothing")
+	# A night patrol's look: known, with a window around the true hour.
+	check(Game.buildup.learn("patrol"), "a patrol learns of the preparations")
+	var due: float = G.dayCount * 1440.0 + G.dayMinute + Game.buildup.time_left() * Buildup.MINUTES
+	check(G.buildup.from <= due + 10.0 and G.buildup.to >= due - 10.0, "the reported window holds the true hour")
+	check(G.buildup.to - G.buildup.from <= Buildup.ERROR.patrol * 2.0 + 10.0, "a patrol's window is narrow")
+	check(not Game.buildup.learn("post"), "a vaguer report does not widen the estimate")
+	check(Game.buildup.expected_text().begins_with("ATTACK EXPECTED"), "the status line shows the expected hour")
+	check(Game.buildup.marks().any(func(m): return m.kind == "assembly") and not Game.buildup.marks().any(func(m): return m.kind == "ladders"),
+		"the assembly is marked; ladders are not up yet")
+	check(Game.raids.current_reports().any(func(q): return "preparing an assault" in q.text), "the report enters the captain's intelligence")
+	# Ladders go up over the last half.
+	G.ai.timer = 6.0 + 200.0 * rate
+	run_for(0.5)
+	check(G.buildup.ladders and Game.buildup.marks().any(func(m): return m.kind == "ladders"), "ladders go up late in the build-up")
+	# Shelling the assembly breaks it up and puts it back.
+	var before: float = G.ai.timer
+	var t1: int = G.F + 1
+	Game.buildup.shell_landed(Game.trench_x_at(t1, 250.0), 250.0)
+	check(is_equal_approx(G.ai.timer, before), "one shell is not enough to break up the assembly")
+	Game.buildup.shell_landed(Game.trench_x_at(t1, 250.0) + 10.0, 250.0)
+	check(G.ai.timer > before + 250.0 * rate and G.buildup.postponed == 1 and not G.buildup.ladders, "two shells in the assembly put the attack back")
+	Game.buildup.shell_landed(Game.trench_x_at(G.F, 250.0), 250.0)
+	Game.buildup.shell_landed(Game.trench_x_at(G.F, 250.0), 250.0)
+	check(G.buildup.postponed == 1, "shells on our own line do not disrupt them")
+	# Near the hour, a known attack brings stand-to at midday.
+	G.dayMinute = 720.0
+	G.ai.timer = 6.0 + 40.0 * rate
+	run_for(0.5)
+	check(G.standTo, "a scouted attack brings stand-to before it comes")
+	# The warning lasts longer, and gas comes over with masks ready.
+	G.buildup.gas = true
+	G.wind = -1
+	G.weather = "Clear"
+	G.ai.timer = 6.5
+	run_for(3.0, func(): return G.ai.phase == "warned")
+	check(G.ai.phase == "warned" and G.ai.timer > (55.0 if G.trenches[G.F].op else 35.0) + 20.0, "a scouted attack gives a longer warning")
+	check(G.shells.filter(func(sh): return sh.get("gas", false)).size() == 2, "the planned gas comes over before the assault")
+	check(G.buildup.masks and Game.artillery.gas_protect(0) > 0.8 * G.sides[0].gasMasks / 100.0, "masks are readied on the warning")
+	run_for(120.0, func(): return G.assault[1] != null)
+	check(G.assault[1] != null and G.buildup != null and G.buildup.launched, "the assault goes in")
+	check(G.standTo, "stand-to holds through a scouted assault")
+	run_for(300.0, func(): return G.assault[1] == null)
+	check(G.buildup == null, "the build-up ends with the assault")
+	# Unscouted: no stand-to before it, no longer warning.
+	G = _quiet_game()
+	G.dayMinute = 720.0
+	G.ai.timer = 6.0 + 30.0 * rate
+	run_for(0.5)
+	check(G.buildup != null and not G.buildup.known and not G.standTo, "an unscouted attack brings no early stand-to")
+	G.ai.timer = 6.5
+	run_for(3.0, func(): return G.ai.phase == "warned")
+	check(G.ai.timer <= 55.0, "an unscouted attack keeps the short warning")
 
 
 func _test_intelligence() -> void:

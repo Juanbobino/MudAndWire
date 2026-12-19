@@ -447,10 +447,13 @@ func sim_step(step: float) -> void:
 ## Ports the stand-to part of dawnAndDusk().
 func stand_to_step() -> void:
 	var m: float = G.dayMinute
-	var stand := (m >= 300 and m < 390) or (m >= 1080 and m < 1140)
+	var routine := (m >= 300 and m < 390) or (m >= 1080 and m < 1140)
+	# A scouted attack: the company stands to before it comes (Buildup).
+	var stand: bool = routine or Game.buildup.stand_to()
 	if stand and not G.standTo:
-		Game.msg("Stand-to at dawn: every man is on the fire-step with his rifle until full light." if m < 720 \
-			else "Stand-to at dusk: every man is on the fire-step until dark.")
+		Game.msg(("Stand-to at dawn: every man is on the fire-step with his rifle until full light." if m < 720 \
+			else "Stand-to at dusk: every man is on the fire-step until dark.") if routine \
+			else "Stand-to on the scouts' warning: every man is on the fire-step, waiting for them.")
 	if not stand and G.standTo:
 		Game.msg("Stand down. Sentries stay posted and the rest of the company returns to routine.")
 	G.standTo = stand

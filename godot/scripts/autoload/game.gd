@@ -38,6 +38,7 @@ var duties := Duties.new()
 var gun_crews := GunCrews.new()
 var command := Command.new()
 var raids := Raids.new()
+var buildup := Buildup.new()
 var campaign := Campaign.new()
 var life := TrenchLife.new()
 var mutiny := Mutiny.new()
@@ -203,6 +204,7 @@ func new_game(mode := "classic", difficulty := "line") -> void:
 	gun_crews.init_state()
 	command.init_state()
 	raids.init_state()
+	buildup.init_state()
 	campaign.init_state()
 	life.init_state()
 	landscape.init_state()
@@ -903,6 +905,7 @@ func tick(dt: float) -> void:
 	gun_crews.step(dt)
 	command.step(dt)
 	raids.step(dt)
+	buildup.step(dt)
 	campaign.step(dt)
 	if G.simAcc >= 0.2:
 		var step: float = G.simAcc

@@ -308,7 +308,7 @@ func _process(delta: float) -> void:
 	var on: bool = G.running
 	var weather := "THUNDERSTORM" if Game.is_storm() else "HEAVY RAIN" if Game.is_rain() else ("MIST" if G.get("fog", 0.0) > 0.2 else "CLEAR")
 	status.text = "● %s%s · %s%s" % ["LIVE BATTLE" if on else ("EVENING DISPATCH" if dispatch.visible else "PAUSED"),
-		" · ASSAULT IN PROGRESS" if G.assault[0] != null or G.assault[1] != null else "", weather, " · STAND-TO" if G.standTo else ""]
+		" · ASSAULT IN PROGRESS" if G.assault[0] != null or G.assault[1] != null else "", weather, (" · STAND-TO" if G.standTo else "") + (" · " + Game.buildup.expected_text() if Game.buildup.expected_text() != "" else "")]
 	pause_button.text = "Pause" if on else "Resume"
 	# The dispatch holds the battle until it is read: Carry On resumes it.
 	pause_button.visible = not dispatch.visible

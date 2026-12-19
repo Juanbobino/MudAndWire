@@ -36,6 +36,7 @@ var rear: RearArea
 var props: TrenchProps
 var machine_guns: MachineGuns
 var rear_fog: RearFog
+var buildup_marks: BuildupMarks
 var ground_mist: GroundMist
 var sight: SightOverlay
 var _hover: Label
@@ -117,6 +118,8 @@ func _ready() -> void:
 	add_child(props)
 	rear_fog = RearFog.new()
 	add_child(rear_fog)
+	buildup_marks = BuildupMarks.new()
+	add_child(buildup_marks)
 	ground_mist = GroundMist.new()
 	add_child(ground_mist)
 	machine_guns = MachineGuns.new()
@@ -341,6 +344,7 @@ func _process(delta: float) -> void:
 	rear.refresh(rig.view == "top")
 	machine_guns.refresh(light, rig.view == "top")
 	rear_fog.refresh(light, delta)
+	buildup_marks.refresh(light, delta)
 	ground_mist.refresh(light)
 	props.refresh()
 	_update_rings()

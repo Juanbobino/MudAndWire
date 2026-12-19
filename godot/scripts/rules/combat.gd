@@ -1011,6 +1011,7 @@ func end_assault(side: int, cool: float) -> void:
 	else:
 		G.ai.timer = Game.rnd(1200, 1800)
 		G.ai.phase = "wait"
+		Game.buildup.on_assault_end()
 
 
 ## Every man of ours who comes through an assault (going over, or holding
@@ -1684,9 +1685,11 @@ func ai(step: float) -> void:
 			A.timer = 180.0
 			return
 		A.phase = "warned"
-		A.timer = 55.0 if G.trenches[G.F].op else 35.0
-		# A ranging shell on the front line is the only warning.
+		A.timer = (55.0 if G.trenches[G.F].op else 35.0) + Game.buildup.warned_bonus()
+		# A ranging shell on the front line is the only warning, unless scouting
+		# saw the build-up coming (Buildup).
 		Game.artillery.fire_at_trench(G.F)
+		Game.buildup.on_warned()
 	elif A.phase == "warned" and A.timer <= 0:
 		if G.assault[0] != null or G.attackPending:
 			A.timer = 90.0
@@ -1699,6 +1702,7 @@ func ai(step: float) -> void:
 			return
 		var n := maxi(level.enemyMin, ceili(ready.size() * level.enemyShare))
 		launch(1, ready.slice(0, n).map(func(s): return s.id))
+		Game.buildup.on_launch()
 		Game.msg("The enemy is coming over! %d men leave their trench and cross toward the %s." % [n, Game.tn(G.F)])
 		Game.toast("Enemy assault")
 
