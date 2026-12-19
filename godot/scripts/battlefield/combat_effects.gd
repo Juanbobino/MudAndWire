@@ -472,7 +472,7 @@ func _build_wire(t: int, sections: Array) -> MultiMesh:
 	material.albedo_color = Color(0.3, 0.29, 0.26)
 	material.roughness = 0.6
 	material.metallic = 0.4
-	coil.material = material
+	coil.material = NightDim.register(material)
 	var mm := MultiMesh.new()
 	mm.transform_format = MultiMesh.TRANSFORM_3D
 	mm.mesh = coil

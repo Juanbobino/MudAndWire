@@ -315,7 +315,7 @@ func porters() -> Array:
 
 ## Ports rationRate(): rations per simulation second for the company.
 func ration_rate() -> float:
-	return _alive(0) / 3840.0 * difficulty().rationUse
+	return _alive(0) / 3840.0 * difficulty().rationUse * Game.comforts.use_factor()
 
 
 func ration_days() -> float:
@@ -413,6 +413,7 @@ func step(dt: float) -> void:
 	advance_supply_runs(dt)
 	mist_step(dt)
 	stand_to_step()
+	Game.comforts.step()
 
 
 ## Ports the mist part of dawnAndDusk(): before dawn a mist may rise, and it
@@ -465,6 +466,7 @@ func campaign_morning() -> void:
 	if Game.campaign.dawn_begin():
 		return
 	ledger_day()
+	Game.comforts.dawn()
 	var s: Dictionary = G.sides[0]
 	if weekday(G.dayCount) == 1:
 		Game.settle_friendly_billets()

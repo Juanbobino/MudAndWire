@@ -117,7 +117,7 @@ func _build() -> void:
 		var m := StandardMaterial3D.new()
 		m.vertex_color_use_as_albedo = true
 		m.roughness = 1.0
-		node.material_override = m
+		node.material_override = NightDim.register(m)
 		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(node)
 		_layers.append(node)

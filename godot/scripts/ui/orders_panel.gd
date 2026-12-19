@@ -426,7 +426,7 @@ func _refresh_object() -> void:
 			_detail.text = "%d expected deliver%s · %s" % [incoming.size(), "y" if incoming.size() == 1 else "ies",
 				"Battalion order awaiting acknowledgement" if G.hqOrder != null else "Company reports and support"]
 			var bo = Game.standing.order()
-			key = str(["hq", tab, G.hqOrder != null, incoming.size(), G.running, G.reconPlan != null, roundi(Game.standing.value()),
+			key = str(["hq", tab, G.hqOrder != null, incoming.size(), G.running, G.reconPlan != null, roundi(Game.standing.value()), Game.comforts.scale(), roundi(G.sides[0].rations),
 				[bo.status, bo.protested, bo.title, Game.standing.left_text(bo)] if bo != null else null])
 		"hospital":
 			var wounded: Array = G.men.filter(func(s): return s.alive and s.side == 0 and s.wounded)
@@ -583,6 +583,12 @@ func _hq() -> void:
 	_nav_button("Recon away" if G.reconPlan != null else "Recon", func(): command_requested.emit("intel"))
 	_nav_button("More", func(): _toggle("more"), false, tab == "more")
 	if tab == "reports":
+		var C := Game.comforts
+		_para("Rations · %s · %.0f in store, %.1f days at this scale. %s" % [Comforts.SCALES[C.scale()].label, G.sides[0].rations,
+			Game.command.ration_days(), Comforts.SCALES[C.scale()].note])
+		var scale_row := _row()
+		for key in Comforts.SCALE_ORDER:
+			_button(("✓ " if C.scale() == key else "") + Comforts.SCALES[key].label, func(): C.set_scale(key), false, scale_row)
 		var S := Game.standing
 		_para("Standing with Battalion: %d / 100. At 0 you are relieved of command." % roundi(S.value()))
 		var o = S.order()

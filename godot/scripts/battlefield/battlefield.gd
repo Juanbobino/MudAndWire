@@ -289,6 +289,7 @@ func _process(delta: float) -> void:
 		return
 	var light := _light_colour()
 	rear.crew.light = light
+	NightDim.apply(NightDim.tint_for(Game.daylight()).lerp(Color.WHITE, atmosphere.lightning * 0.8))
 	var alive := {}
 	for s in Game.G.men:
 		if not s.alive or s.role == "reserve":

@@ -50,7 +50,7 @@ static func _material(colour: Color) -> StandardMaterial3D:
 	var m := StandardMaterial3D.new()
 	m.albedo_color = colour
 	m.roughness = 1.0
-	return m
+	return NightDim.register(m)
 
 
 func _mesh(mesh: Mesh, colour: Color, at: Vector3, basis := Basis()) -> MeshInstance3D:

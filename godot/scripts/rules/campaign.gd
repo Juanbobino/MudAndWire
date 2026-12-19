@@ -201,14 +201,7 @@ func dawn_post() -> void:
 			Game.msg("The post has come up as far as the dump, but the route forward is cut. Nobody gets his letters today.")
 			G.mail.push_front({"day": G.dayCount, "text": "Post held at the dump: the route forward was cut."})
 		else:
-			var men: Array = Game.shuffled(G.men.filter(func(x): return x.alive and x.side == 0 and x.role != "recon")).slice(0, 2)
-			for x in men:
-				x.letter = Game.pick(LETTERS)
-				G.mail.push_front({"day": G.dayCount, "text": "%s has %s." % [Game.combat.label(x), x.letter]})
-			if not men.is_empty():
-				s.morale = clampf(s.morale + 1, 0, 100)
-				Game.msg("The post comes up with the rations. %s %s word from home." % [
-					" and ".join(men.map(func(x): return Game.combat.label(x))), "have" if men.size() > 1 else "has"])
+			Game.comforts.post()
 		if G.mail.size() > 30:
 			G.mail = G.mail.slice(0, 30)
 

@@ -46,6 +46,7 @@ func _ready() -> void:
 	_test_battalion_orders()
 	_test_grade()
 	_test_post()
+	_test_comforts()
 	_test_scripted_tour()
 	_test_conversations()
 	_test_company_events()
@@ -1233,6 +1234,59 @@ func _test_post() -> void:
 	G.dayCount = 2
 	_next_day()
 	check(G.news.any(func(n): return "Jutland" in n.text), "the scripted tour posts the news of the day")
+
+
+func _test_comforts() -> void:
+	var G := _quiet_game()
+	var C := Game.comforts
+	var men: Array = G.men.filter(func(s): return s.alive and s.side == 0)
+	var full: float = Game.command.ration_rate()
+	C.set_scale("half")
+	check(Game.command.ration_rate() < full * 0.6, "half rations use about half the food")
+	for s in men:
+		s.morale = 60.0
+	C.dawn()
+	check(men.all(func(s): return s.morale < 60.0), "half rations leave every man lower each morning")
+	C.set_scale("rum")
+	for s in men:
+		s.morale = 60.0
+		s.lastLetter = G.dayCount
+	var rations: float = G.sides[0].rations
+	C.dawn()
+	check(men.all(func(s): return s.morale > 60.0) and G.sides[0].rations <= rations - Comforts.RUM_COST + 0.01, "a rum issue lifts every man and costs rations")
+	# The hot meal at dusk.
+	C.set_scale("full")
+	for s in men:
+		s.morale = 60.0
+	G.lastMealDay = 0
+	G.dayMinute = Comforts.MEAL_MINUTE + 1.0
+	C.step()
+	check(men.filter(func(s): return s.t >= 0).all(func(s): return s.morale > 60.0), "the hot meal at dusk cheers the men it reaches")
+	var before: Array = men.map(func(s): return s.morale)
+	C.step()
+	check(men.map(func(s): return s.morale) == before, "one hot meal a day")
+	# Letters: good news lifts a man, bad news hits him.
+	Game.rng.seed = 7
+	for s in men:
+		s.morale = 60.0
+	C.post()
+	var lifted: Array = men.filter(func(s): return s.get("lastLetter", -1) == G.dayCount and s.morale > 60.0)
+	check(not lifted.is_empty(), "letters from home lift the men who get them")
+	var bad := false
+	for i in 30:
+		for s in men:
+			s.morale = 60.0
+		C.post()
+		if men.any(func(s): return s.morale < 60.0 and Comforts.BAD_LETTERS.has(s.get("letter", ""))):
+			bad = true
+			break
+	check(bad, "now and then the post brings bad news")
+	# No word from home for over a week.
+	for s in men:
+		s.morale = 60.0
+		s.lastLetter = G.dayCount - Comforts.NO_WORD_DAYS
+	C.no_word_dawn()
+	check(men.all(func(s): return s.morale < 60.0), "no word from home in over a week lowers a man")
 
 
 func _test_scripted_tour() -> void:
