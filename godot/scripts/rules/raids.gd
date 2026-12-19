@@ -7,10 +7,29 @@ extends RefCounted
 ## captain-intelligence.js, recon-reports.js and planned-recon.js.
 
 ## RAIDS: the three raid tasks.
-const RAIDS := {"scout": "Scout their line", "wire": "Cut their wire", "mg": "Bomb the machine gun"}
+const RAIDS := {"scout": "Scout their line", "wire": "Cut their wire", "mg": "Bomb the machine gun",
+	"wiring": "Wiring party", "listen": "Listening post"}
 const RAID_ORDER: Array[String] = ["scout", "wire", "mg"]
+## Night work in no man's land: not raids on the enemy, but jobs out in front
+## of our own line that can only be done in the dark, and cost men if seen.
+## A wiring party mends our entanglement; a listening post lies out and
+## listens for digging, assembly and raiders coming over.
+const WORK_ORDER: Array[String] = ["wiring", "listen"]
+const WORK_NOTES := {
+	"wiring": "2–4 men go out to our own wire and hammer in stakes and coils: +60% entanglement. The mallets carry; flares and their guns follow the noise.",
+	"listen": "1–2 men crawl out and lie still for 90 s, listening. They may hear the enemy preparing an assault or a raid coming over, or mistake the wind for digging.",
+}
+## How far out each job goes (share of no man's land), and its exposure
+## next to a raid at the enemy wire.
+const WORK_REACH := {"wiring": 0.14, "listen": 0.32}
+const WORK_EXPOSURE := {"wiring": 0.6, "listen": 0.3}
+## The listening post listens every LISTEN_EVERY seconds; now and then it
+## brings back digging that is not there.
+const LISTEN_EVERY := 15.0
+const LISTEN_FALSE := 0.15
+const WIRING_GAIN := 60.0
 ## RAID_TASK_TIMING: seconds of work at the objective, and the grenade's flight and fuse.
-const TASK_TIME := {"scout": 20.0, "wire": 42.0, "mg": 12.0}
+const TASK_TIME := {"scout": 20.0, "wire": 42.0, "mg": 12.0, "wiring": 45.0, "listen": 90.0}
 const GRENADE_FLIGHT := 0.9
 const GRENADE_FUSE := 0.7
 ## The raid crosses 86% of no man's land in 40 s.
@@ -60,14 +79,23 @@ func step(dt: float) -> void:
 	intel_step()
 
 
+static func is_work(obj: String) -> bool:
+	return obj in WORK_ORDER
+
+
+## How far out the party goes, as a share of no man's land.
+static func reach(r: Dictionary) -> float:
+	return float(WORK_REACH.get(r.obj, REACH))
+
+
 static func raid_x(r: Dictionary) -> float:
 	return Config.XS[r.from] + (Config.XS[r.to] - Config.XS[r.from]) * r.pos
 
 
 # ---------- our night raids (friendly-raids.js, patrol-integration.js) ----------
 
-## Why the given men cannot raid now, or "".
-func raid_blocker(men: Array) -> String:
+## Why the given men cannot raid (or do this night work) now, or "".
+func raid_blocker(men: Array, obj := "") -> String:
 	var fit: Array = men.filter(func(s): return s.role == "line" and not s.wounded)
 	if not G.running or G.result != "":
 		return "Resume the line first"
@@ -78,15 +106,19 @@ func raid_blocker(men: Array) -> String:
 	if G.F < 0 or G.F >= 5:
 		return "There is no enemy line to raid"
 	if not Game.is_night():
-		return "Raids go out after dark"
-	if fit.size() < 2 or fit.size() > 4 or fit.size() != men.size() or fit.any(func(s): return s.t != G.F):
-		return "A raid needs 2–4 fit men from the forward trench"
+		return "Night work goes out after dark" if is_work(obj) else "Raids go out after dark"
+	if obj == "wiring" and G.trenches[G.F].wire >= 100:
+		return "Our wire is whole"
+	var least := 1 if obj == "listen" else 2
+	var most := 2 if obj == "listen" else 4
+	if fit.size() < least or fit.size() > most or fit.size() != men.size() or fit.any(func(s): return s.t != G.F):
+		return "%s needs %d–%d fit men from the forward trench" % ["A listening post" if obj == "listen" else ("A wiring party" if obj == "wiring" else "A raid"), least, most]
 	return ""
 
 
 ## Ports startRaid(): the selected men slip over the parapet.
 func start_raid(obj: String, men: Array) -> bool:
-	var why := raid_blocker(men)
+	var why := raid_blocker(men, obj)
 	if why != "" or not RAIDS.has(obj):
 		Game.toast(why if why != "" else "Choose a raid task")
 		return false
@@ -105,9 +137,15 @@ func start_raid(obj: String, men: Array) -> bool:
 		"phase": "out", "pos": 0.0, "alert": 0.0, "frozen": false, "held": false, "fast": false,
 		"spotted": false, "done": false, "aborted": false, "work": 0.0, "n": ids.size(), "bomb": null,
 		"noiseClock": 0.0, "reason": "", "dawnExposed": false, "scoutWarning": null,
+		"listenClock": 0.0, "heard": [],
 	}
 	raid_record(G.raid)
 	G.nextFlare = Game.rnd(5, 10)
+	if is_work(obj):
+		Game.msg(("%d men go over the parapet with stakes, mallets and coils of wire for our own entanglement." % ids.size() if obj == "wiring" \
+			else "%s crawl%s out into no man's land to lie still and listen." % ["Two men" if ids.size() == 2 else "One man", "" if ids.size() == 2 else "s"]) \
+			+ " Hold Space (or Go to ground) to keep them flat under a flare; Abort brings them in.")
+		return true
 	Game.msg("%d men slip over the parapet. Objective: %s. Hold Space (or the Stay down button) to keep them flat; release to continue. Abort brings the party home." % [
 		ids.size(), RAIDS[obj].to_lower()])
 	return true
@@ -253,10 +291,44 @@ func complete_raid(r: Dictionary) -> void:
 				Game.combat.casualty(crew[0], Config.XS[r.to], 258, "in the raid")
 			record.effects.append("A grenade destroyed the observed machine-gun emplacement. That gun is silent until rebuilt; other enemy guns may remain.")
 			r.alert = 100.0
+		"wiring":
+			var ours: Dictionary = G.trenches[r.from]
+			var before: float = ours.wire
+			ours.wire = minf(100.0, before + WIRING_GAIN)
+			Game.combat.sync_wire(r.from)
+			record.effects.append("Our entanglement in front of the %s mended from %d%% to %d%%." % [Game.tn(r.from), roundi(before), roundi(ours.wire)])
+		"listen":
+			if r.heard.is_empty():
+				if Game.rng.randf() < LISTEN_FALSE:
+					intelligence({"source": "Listening post", "reliability": "Rumour",
+						"text": "Digging and voices were heard opposite. It may be a working party, or the wind in the wire.",
+						"timing": "Timing unknown", "minDays": 0, "maxDays": 1, "key": "listen:" + record.id})
+					record.reports.append("Digging heard opposite; uncertain.")
+				else:
+					record.reports.append("Nothing heard but rats, the wind and our own sentries.")
+			else:
+				record.reports.append_array(r.heard)
+			record.effects.append("The listening post has done its watch.")
+	if is_work(r.obj):
+		G.sides[0].morale = clampf(G.sides[0].morale + 1, 0, 100)
+		Game.msg("%s done: %s Now they must get back in." % [RAIDS[r.obj], " ".join(record.effects)])
+		return
 	G.sides[0].morale = clampf(G.sides[0].morale + 3, 0, 100)
 	record.companyReward = 3
 	Game.campaign.on_raid_task()
 	Game.msg("Raid task completed: %s. %s The party must still return." % [RAIDS[r.obj], " ".join(record.effects)])
+
+
+## The listening post listens: an assault being prepared, or raiders coming over.
+func listen(r: Dictionary) -> void:
+	if G.eraid != null and not G.eraid.spotted:
+		r.heard.append("Raiders heard crawling toward our wire; the alarm was raised.")
+		spot_enemy_raid(G.eraid)
+		Game.msg("The listening post hears men crawling toward our wire and raises the alarm.")
+	if Game.buildup.active() and not "assault" in str(r.heard) and Game.rng.randf() < 0.6:
+		r.heard.append("Picks, ladders and many voices opposite: an assault being prepared.")
+		if Game.buildup.learn("listening"):
+			Game.standing.on_observations()
 
 
 func _enemy_stock() -> float:
@@ -329,6 +401,12 @@ func finish_raid(r: Dictionary, reason := "returned") -> void:
 		else "No task effect or success reward. Casualty morale penalties still apply.")
 	G.raid = null
 	Game.campaign.patrol_report(r.done)
+	if is_work(r.obj):
+		record.effects = record.effects.filter(func(e): return not e.begins_with("Company morale +3"))
+		Game.msg("%s back in — %s. %d/%d fit return; %d wounded; %d killed or missing. %s %s" % [
+			RAIDS[r.obj], record.status, record.returned, record.strength, record.wounded, record.killed, " ".join(record.reports), " ".join(record.effects)])
+		Game.toast("%s: %s" % [RAIDS[r.obj], record.status])
+		return
 	Game.msg("Raid debrief — %s: %s. %d/%d fit return; %d wounded; %d killed or missing. %s" % [
 		record.status, RAIDS[r.obj], record.returned, record.strength, record.wounded, record.killed, " ".join(record.effects)])
 	Game.toast("Raid debrief: " + record.status)
@@ -363,6 +441,8 @@ func raid_step(dt: float) -> void:
 		return Game.flare_light_at(p.x, p.y))
 	var gain: float = (0.32 if lit else 0.025) if r.frozen \
 		else (0.15 * r.ids.size() + (8.0 if lit else 0.0)) * (1.2 if r.phase == "work" and r.obj == "mg" else 1.0)
+	# Night work is done nearer our own line, and a listening post lies still.
+	gain *= float(WORK_EXPOSURE.get(r.obj, 1.0)) if not (r.obj == "listen" and r.phase == "work" and not lit) else 0.05
 	r.alert = clampf(r.alert + gain * (0.6 if Game.is_rain() else 1.0) * (1.0 - 0.4 * G.fog) \
 		* (0.4 if Game.combat.in_smoke(raid_x(r), 250) else 1.0) * dt, 0.0, 100.0)
 	if not Game.is_night() and not r.spotted:
@@ -374,9 +454,13 @@ func raid_step(dt: float) -> void:
 		r.spotted = true
 		r.fast = true
 		r.frozen = false
-		Game.msg("The task is complete, but sentries discover the withdrawal. Its battlefield effect remains." if r.done \
-			else "Sentries discover the patrol before the task is finished. The men retreat under fire.")
-		Game.toast("Raiders spotted")
+		if is_work(r.obj):
+			Game.msg("The %s is seen. Their guns open on it, and the men run for the parapet." % RAIDS[r.obj].to_lower())
+			Game.toast(RAIDS[r.obj] + " spotted")
+		else:
+			Game.msg("The task is complete, but sentries discover the withdrawal. Its battlefield effect remains." if r.done \
+				else "Sentries discover the patrol before the task is finished. The men retreat under fire.")
+			Game.toast("Raiders spotted")
 		var chance: float = 0.45 if r.dawnExposed else (0.2 if r.done else 0.35)
 		for id in r.ids.duplicate():
 			if Game.rng.randf() < chance:
@@ -396,14 +480,21 @@ func raid_step(dt: float) -> void:
 	var speed: float = REACH / CROSSING * (0.8 if Game.is_rain() else 1.0)
 	match r.phase:
 		"out":
-			r.pos = minf(REACH, r.pos + speed * dt)
-			if r.pos >= REACH:
+			r.pos = minf(reach(r), r.pos + speed * dt)
+			if r.pos >= reach(r):
 				r.phase = "work"
 				r.noiseClock = 0.0
-				Game.msg("The raiders reach their objective. Work begins; keep them down while a flare burns.")
+				Game.msg("The wiring party reaches our wire and sets to work. Keep them down while a flare burns." if r.obj == "wiring" \
+					else ("The listening post settles into a shell hole and goes still." if r.obj == "listen" \
+					else "The raiders reach their objective. Work begins; keep them down while a flare burns."))
 		"work":
 			r.work += dt
-			if r.obj == "wire":
+			if r.obj == "listen" and not r.done:
+				r.listenClock += dt
+				if r.listenClock >= LISTEN_EVERY:
+					r.listenClock -= LISTEN_EVERY
+					listen(r)
+			if r.obj == "wire" or r.obj == "wiring":
 				r.noiseClock += dt
 				if r.noiseClock >= 3.5:
 					r.noiseClock -= 3.5
@@ -687,7 +778,8 @@ func raid_position(s: Dictionary) -> Dictionary:
 	if s.side == 0 and G.raid != null and s.id in G.raid.slot:
 		var r: Dictionary = G.raid
 		return {"x": raid_x(r), "y": 190.0 + r.slot[s.id] * 42.0, "walk": not r.frozen and r.phase != "work",
-			"flip": r.phase == "back", "frame": "prone" if r.frozen else ("ready" if r.phase == "work" else "")}
+			"flip": r.phase == "back", "frame": "prone" if r.frozen or (r.obj == "listen" and r.phase == "work") \
+				else ("ready" if r.phase == "work" else "")}
 	if s.side == 1 and G.eraid != null and s.id in G.eraid.slot:
 		var r: Dictionary = G.eraid
 		var lit: bool = G.flare != null and G.flare.get("lit", false)

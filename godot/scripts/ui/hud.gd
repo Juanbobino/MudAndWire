@@ -7,12 +7,18 @@ extends Control
 ## menu, short notices and the end-of-battle report.
 
 signal new_battle_requested
+## The recenter hint was clicked.
+signal recenter_requested
 ## The player chose a shell for the field gun ("he", "smoke" or "gas"), or "" to cancel.
 signal aim_requested(kind: String)
 
 var status: Label
 ## Standing with Battalion and the order in hand, under the status line.
 var order_line: Label
+## "Press H to recenter", shown when the view has wandered off the battle.
+var recenter_hint: PanelContainer
+var _recenter_label: Label
+var _lost_for := 0.0
 var _order_chip: PanelContainer
 var pause_button: Button
 var settings_button: Button
@@ -73,6 +79,18 @@ func _ready() -> void:
 	_order_chip.position = Vector2(14, 48)
 	order_line = UiTheme.text_label("", 11, Color("#f0c9a8"), null, false)
 	_order_chip.add_child(order_line)
+	recenter_hint = _chip(Color(23 / 255.0, 25 / 255.0, 20 / 255.0, 0.88), Color("#c5ac66"), 5, 14, 8)
+	recenter_hint.mouse_filter = Control.MOUSE_FILTER_STOP
+	recenter_hint.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
+	recenter_hint.visible = false
+	add_child(recenter_hint)
+	recenter_hint.grow_horizontal = Control.GROW_DIRECTION_BOTH
+	recenter_hint.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP, Control.PRESET_MODE_MINSIZE, 16)
+	_recenter_label = UiTheme.text_label("", 13, Color("#eee3c9"), null, false)
+	recenter_hint.add_child(_recenter_label)
+	recenter_hint.gui_input.connect(func(e):
+		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
+			recenter_requested.emit())
 	var header := HBoxContainer.new()
 	header.add_theme_constant_override("separation", 6)
 	add_child(header)
@@ -318,6 +336,7 @@ func _process(delta: float) -> void:
 	status.text = "● %s%s · %s%s" % ["LIVE BATTLE" if on else ("EVENING DISPATCH" if dispatch.visible else "PAUSED"),
 		" · ASSAULT IN PROGRESS" if G.assault[0] != null or G.assault[1] != null else "", weather, (" · STAND-TO" if G.standTo else "") + (" · " + Game.buildup.expected_text() if Game.buildup.expected_text() != "" else "")]
 	var order_text: String = Game.standing.hud_text()
+	_refresh_recenter(delta)
 	if order_line.text != order_text:
 		order_line.text = order_text
 		_order_chip.reset_size()
@@ -356,6 +375,21 @@ func _process(delta: float) -> void:
 	_toast_time = maxf(0.0, _toast_time - delta)
 	toast_panel.modulate.a = clampf(_toast_time / 0.3, 0.0, 1.0)
 	toast_panel.position = Vector2((size.x - toast_panel.size.x) / 2.0, 60)
+
+
+## Shown after the view has been off the battle for a moment: which key brings it back.
+var view_lost := false
+
+
+func _refresh_recenter(delta: float) -> void:
+	_lost_for = _lost_for + delta if view_lost else 0.0
+	var show := _lost_for > 1.2
+	if show:
+		_recenter_label.text = "You are far from the line · press %s to recenter" % UserSettings.key_label("recenter")
+	if show != recenter_hint.visible:
+		recenter_hint.visible = show
+		recenter_hint.reset_size()
+		recenter_hint.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP, Control.PRESET_MODE_MINSIZE, 16)
 
 
 func toggle_speed_menu() -> void:
@@ -489,12 +523,13 @@ func _refresh_raid() -> void:
 	if r == null:
 		return
 	var total: float = Raids.TASK_TIME[r.obj]
-	var phase := "spotted · running home" if r.spotted else ("approaching enemy wire" if r.phase == "out" \
+	var work := Raids.is_work(r.obj)
+	var phase := "spotted · running home" if r.spotted else (("going out" if work else "approaching enemy wire") if r.phase == "out" \
 		else ("working · %ds remaining" % ceili(maxf(0.0, total - r.work)) if r.phase == "work" else "returning to own trench"))
 	var flare := ""
 	if Game.G.flare != null:
 		flare = " [b]%s[/b]" % ("FLARE UP" if Game.G.flare.get("lit", false) else "FLARE RISING")
-	raid_label.text = "[b]NIGHT RAID[/b] · %s · %s%s%s · enemy alert %d%% %s%s" % [Raids.RAIDS[r.obj], phase,
+	raid_label.text = "[b]%s[/b] · %s · %s%s%s · enemy alert %d%% %s%s" % ["NIGHT WORK" if work else "NIGHT RAID", Raids.RAIDS[r.obj], phase,
 		" · TASK COMPLETE" if r.done else "", " · [b]gone to ground[/b]" if r.frozen else "", roundi(r.alert), _bar(r.alert / 100.0), flare]
 	raid_down.text = ("Move on" if r.frozen else "Go to ground") + " · " + UserSettings.key_label("raidGround")
 	raid_down.disabled = r.fast

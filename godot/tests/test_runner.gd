@@ -37,6 +37,7 @@ func _ready() -> void:
 	_test_stretcher()
 	_test_raid()
 	_test_raid_outcomes()
+	_test_night_work()
 	_test_enemy_raid()
 	_test_recon()
 	_test_intelligence()
@@ -534,7 +535,7 @@ func _test_works() -> void:
 	check(D.work_block("dugout", 0) == "Dugout already dug", "the reserve line has a dugout")
 	check(D.work_block("wire", 2) == "Wire already complete", "the front wire starts complete")
 	G.trenches[2].wire = 30.0
-	check(D.work_block("wire", 2) == "Front-line wiring only after dark", "front-line wiring waits for dark")
+	check(D.work_block("wire", 2) == "Front-line wire needs a wiring party out after dark", "front-line wire goes out with a night work party")
 	G.trenches[1].cond = 40.0
 	var ammo: int = G.sides[0].ammo
 	check(D.start_trench_work("repair", 1), "a repair party starts")
@@ -795,6 +796,64 @@ func _test_raid() -> void:
 	check(G.intel > G.seconds and not G.captainKnowledge.notes.is_empty(), "the scouting report reaches the company")
 	check(G.sides[0].morale > morale_before, "company morale rises")
 	check(R.scatter_factor() < 1.0, "fresh scouting tightens our artillery")
+
+
+func _test_night_work() -> void:
+	var G := _quiet_game()
+	var R := Game.raids
+	G.trenches[G.F].wire = 30.0
+	check(R.raid_blocker(_raiders(2), "wiring") == "Night work goes out after dark", "night work waits for dark")
+	G.dayMinute = 23.0 * 60.0
+	G.nextFlare = 100000.0
+	G.ai.raidCool = 100000.0
+	check(R.raid_blocker(_raiders(1), "wiring") != "" and R.raid_blocker(_raiders(1), "listen") == "", "one man can listen but not wire")
+	check(Game.duties.work_block("wire", G.F) != "", "front-line wire is no longer a safe trench job")
+	# A wiring party mends our wire, close to home, and comes back in.
+	var orders_raids: int = G.week.raids
+	var men := _raiders(3)
+	check(R.start_raid("wiring", men), "a wiring party goes out")
+	G.nextFlare = 100000.0
+	run_for(40.0, func(): return G.raid.phase == "work")
+	near(G.raid.pos, Raids.WORK_REACH.wiring, "the wiring party stops at our own wire", 0.001)
+	check(Raids.raid_x(G.raid) < (Config.XS[G.F] + Config.XS[G.F + 1]) / 2.0, "it works on our side of no man's land")
+	run_for(60.0, func(): return G.raid.done)
+	check(G.trenches[G.F].wire >= 89.0, "the wiring party mends the entanglement")
+	run_for(60.0, func(): return G.raid == null)
+	check(G.raid == null and men.all(func(s): return s.role == "line" and s.t == G.F), "the wiring party comes back in")
+	check(G.week.raids == orders_raids, "night work does not count as a raid")
+	# Under a flare, seen men are shot at.
+	G.trenches[G.F].wire = 30.0
+	men = _raiders(2)
+	R.start_raid("wiring", men)
+	G.nextFlare = 100000.0
+	G.raid.alert = 99.9
+	run_for(1.0)
+	check(G.raid == null or G.raid.spotted, "a wiring party can be spotted and run for it")
+	run_for(60.0, func(): return G.raid == null)
+	# A listening post hears an assault being prepared.
+	G = _quiet_game()
+	G.dayMinute = 23.0 * 60.0
+	G.nextFlare = 100000.0
+	G.ai.raidCool = 100000.0
+	G.ai.timer = 6.0 + 300.0 * float(Config.DIFFICULTY_LEVELS[G.difficulty].enemyRate)
+	run_for(0.5)
+	check(Game.buildup.active() and not Game.buildup.known(), "the enemy is preparing, unseen")
+	var man: Array = _raiders(1)
+	check(R.start_raid("listen", man), "a listening post goes out")
+	G.nextFlare = 100000.0
+	run_for(150.0, func(): return Game.buildup.known())
+	check(Game.buildup.known() and G.buildup.source == "listening", "the listening post hears the preparations")
+	run_for(150.0, func(): return G.raid == null)
+	check(G.raid == null and man[0].alive, "the listener comes back in")
+	# A listening post raises the alarm on a raid coming over.
+	G.dayMinute = 23.0 * 60.0
+	R.start_raid("listen", _raiders(1))
+	G.nextFlare = 100000.0
+	run_for(40.0, func(): return G.raid.phase == "work")
+	var pool: Array = Game.in_t(G.F + 1, 1).filter(func(s): return s.role == "line")
+	R.start_enemy_raid(pool.slice(0, 2), "wire")
+	run_for(20.0, func(): return G.eraid == null or G.eraid.spotted)
+	check(G.eraid == null or G.eraid.spotted, "the listening post gives warning of enemy raiders")
 
 
 func _test_raid_outcomes() -> void:
@@ -1582,6 +1641,20 @@ func _test_zoom_at_pointer() -> void:
 	rig.zoom_at(point, 0.5)
 	var after := rig.screen_to_map(point)
 	check(rig.zoom < 1.0 and before.distance_to(after) < 0.5, "zooming in keeps the ground under the pointer (moved %.2f)" % before.distance_to(after))
+	# Wandered off the field: lost, and the recenter key glides back.
+	check(not rig.lost(), "the view over the battle is not lost")
+	rig.focus = TrenchTerrain.world(2400.0, 1400.0)
+	rig.zoom = 0.4
+	rig._apply()
+	check(rig.lost(), "a view far off the field counts as lost")
+	rig.recenter()
+	check(not rig.lost(), "no lost hint while gliding back")
+	for i in 40:
+		rig._process(0.02)
+	var c := CameraRig.FIELD.get_center()
+	check(not rig.recentering() and is_equal_approx(rig.zoom, 1.0) and rig.focus.distance_to(TrenchTerrain.world(c.x, c.y)) < 0.01,
+		"recentering returns to the whole field at normal scale")
+	check(UserSettings.CONTROLS.has("recenter") and UserSettings.key_label("recenter") != "", "recenter has a key binding")
 	rig.queue_free()
 
 

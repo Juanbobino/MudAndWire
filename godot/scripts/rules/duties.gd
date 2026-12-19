@@ -14,7 +14,7 @@ const WORKS := {
 	"upgrade": {"name": "Upgrade trench", "men": 3, "ammo": 8, "rations": 5, "dur": 120.0,
 		"note": "Each level cuts shell damage by 12%, up to level 3."},
 	"wire": {"name": "Lay barbed wire", "men": 2, "ammo": 4, "rations": 0, "dur": 90.0,
-		"note": "Adds 50% to the entanglement. In the forward trench, only after dark."},
+		"note": "Adds 50% to the entanglement. The forward trench's wire is mended by a wiring party after dark."},
 	"dugout": {"name": "Dig a dugout", "men": 3, "ammo": 6, "rations": 3, "dur": 150.0,
 		"note": "Shelter from shellfire and a dry place to sleep."},
 	"op": {"name": "Observation post", "men": 2, "ammo": 4, "rations": 0, "dur": 120.0,
@@ -295,8 +295,8 @@ func work_block(type: String, idx: int) -> String:
 		"wire":
 			if T.wire >= 100:
 				return "Wire already complete"
-			if idx == G.F and not Game.is_night():
-				return "Front-line wiring only after dark"
+			if idx == G.F:
+				return "Front-line wire needs a wiring party out after dark"
 		"dugout":
 			if T.dugout:
 				return "Dugout already dug"

@@ -18,6 +18,13 @@ var view := "angled"
 var zoom := 1.0
 var focus := Vector3.ZERO
 var _panning := false
+## A glide back to the whole field (recenter): from, to, and how far along.
+var _glide := {}
+## How long the glide back takes, in seconds.
+const GLIDE_TIME := 0.45
+## The view counts as lost when the middle of the screen is off the field
+## by more than this margin (map units).
+const LOST_MARGIN := 50.0
 
 
 func _ready() -> void:
@@ -35,6 +42,38 @@ func reset_focus() -> void:
 	focus = TrenchTerrain.world(c.x, c.y)
 	zoom = 1.0
 	_apply()
+
+
+## Glides back to the whole field at the normal scale.
+func recenter() -> void:
+	var c := FIELD.get_center()
+	_glide = {"focus0": focus, "zoom0": zoom, "focus1": TrenchTerrain.world(c.x, c.y), "zoom1": 1.0, "t": 0.0}
+
+
+func recentering() -> bool:
+	return not _glide.is_empty()
+
+
+func _process(delta: float) -> void:
+	if _glide.is_empty():
+		return
+	_glide.t = minf(1.0, _glide.t + delta / GLIDE_TIME)
+	var k := smoothstep(0.0, 1.0, float(_glide.t))
+	focus = (_glide.focus0 as Vector3).lerp(_glide.focus1, k)
+	zoom = lerpf(_glide.zoom0, _glide.zoom1, k)
+	_apply()
+	if _glide.t >= 1.0:
+		_glide = {}
+
+
+## Whether the player has wandered off the battle: the middle of the screen
+## is well beyond the field (the recenter hint shows).
+func lost() -> bool:
+	if not _glide.is_empty() or camera == null:
+		return false
+	var vp := get_viewport().get_visible_rect().size
+	var centre := screen_to_map(vp / 2.0)
+	return not FIELD.grow(LOST_MARGIN).has_point(centre)
 
 
 func set_view(mode: String) -> void:
@@ -66,6 +105,8 @@ func _apply() -> void:
 
 
 func _unhandled_input(event: InputEvent) -> void:
+	if (event is InputEventMouseButton and event.pressed) or event is InputEventMagnifyGesture:
+		_glide = {}
 	if event is InputEventMouseButton:
 		if event.button_index == MOUSE_BUTTON_WHEEL_UP and event.pressed:
 			zoom_at(event.position, 0.9)

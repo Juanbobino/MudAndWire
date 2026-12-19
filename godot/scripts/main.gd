@@ -8,7 +8,7 @@ extends Node
 ##     [--hour=H] [--rain] [--flare] [--guns] [--shell=he|smoke|gas]
 ##     [--when-shelling] [--at-burst] [--burst-delay=SECONDS]
 ##     [--duties] [--command=stores|works|company|intel|battalion]
-##     [--buildup] [--order=capture|raid|recon|hold|wire|op] [--raid=scout|wire|mg] [--enemy-raid=wire|bomb|snatch] [--grounded]
+##     [--buildup] [--order=capture|raid|recon|hold|wire|op] [--raid=scout|wire|mg|wiring|listen] [--enemy-raid=wire|bomb|snatch] [--grounded]
 ##     [--scripted] [--day=N] [--journal=PAGE] [--guide=morale|rations] [--scene]
 ##     [--closing=article|memorial|record] [--settings] [--training]
 ##     [--smoke] [--remark] [--briefing] [--object=hq|hospital|cannon] [--tab=TAB] [--speed-menu] [--paused]
@@ -51,6 +51,7 @@ func _ready() -> void:
 		if Game.G.result == "":
 			_show_start())
 	hud.new_battle_requested.connect(_show_start)
+	hud.recenter_requested.connect(func(): battlefield.rig.recenter())
 	hud.aim_requested.connect(func(kind): battlefield.set_aim("" if battlefield.aiming == kind else kind))
 	hud.orders.sight_toggled.connect(func(on): battlefield.sight.enabled = on)
 	battlefield.aim_changed.connect(hud.set_aiming)
@@ -125,6 +126,11 @@ func _battle_live() -> bool:
 	return not Game.G.is_empty() and Game.G.started and hud.visible and Game.G.result == ""
 
 
+func _process(_delta: float) -> void:
+	if hud != null and battlefield != null:
+		hud.view_lost = _battle_live() and battlefield.rig.lost()
+
+
 func _unhandled_key_input(event: InputEvent) -> void:
 	if not event.pressed or event.echo:
 		return
@@ -156,6 +162,8 @@ func _unhandled_key_input(event: InputEvent) -> void:
 				hud.show_journal(true, "dispatches" if Game.G.tour != null else "orders")
 		"flare":
 			Game.artillery.order_very_light()
+		"recenter":
+			battlefield.rig.recenter()
 
 
 ## The calendar (C), works (R) and deployment (D) keys open their page of the
@@ -592,9 +600,13 @@ func _stage_raids() -> void:
 	G.nextShell = 100000.0
 	G.nextFlare = 4.0
 	if _capture.has("raid"):
-		var men: Array = Game.in_t(G.F, 0).filter(func(s): return s.role == "line").slice(0, 3)
+		var men: Array = Game.in_t(G.F, 0).filter(func(s): return s.role == "line").slice(0, 1 if _capture.raid == "listen" else 3)
+		if _capture.raid == "wiring":
+			G.trenches[G.F].wire = 35.0
 		Game.raids.start_raid(_capture.raid, men)
-		G.raid.pos = 0.55
+		G.raid.pos = minf(0.55, Raids.reach(G.raid))
+		if Raids.is_work(G.raid.obj):
+			G.raid.phase = "work"
 		G.raid.alert = 35.0
 		G.raid.held = "--grounded" in OS.get_cmdline_user_args()
 	if _capture.has("eraid"):

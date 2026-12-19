@@ -197,7 +197,7 @@ func _refresh_selection(men: Array) -> void:
 	_nav_button("Assault", func(): _toggle("assault"), false, tab == "assault")
 	var rotate := _nav_button("Rotate", func(): command_requested.emit("company"), not rotate_ready)
 	rotate.tooltip_text = "Review an exchange with an adjacent friendly line"
-	_nav_button("More", func(): _toggle("more"), false, tab == "more" or tab == "raid")
+	_nav_button("More", func(): _toggle("more"), false, tab == "more" or tab == "raid" or tab == "work")
 	match tab:
 		"move":
 			_move_section(men, t, move_ready)
@@ -205,6 +205,8 @@ func _refresh_selection(men: Array) -> void:
 			_assault_section(men, t)
 		"raid":
 			_raid_section(men)
+		"work":
+			_work_section(men)
 		"more":
 			_more_section(men, t)
 	_rest_note(men)
@@ -312,6 +314,17 @@ func _raid_section(men: Array) -> void:
 		b.tooltip_text = why if why != "" else "%d s of work at the objective. Hold Space to lie flat under flares." % roundi(Raids.TASK_TIME[obj])
 
 
+## Night work in front of our own line: a wiring party or a listening post.
+func _work_section(men: Array) -> void:
+	_para("Choose the night's work. It goes out in front of our own wire; seen under a flare, the men are shot at.")
+	var row := _row()
+	for obj in Raids.WORK_ORDER:
+		var why: String = Game.raids.raid_blocker(men, obj)
+		var b := _button(Raids.RAIDS[obj], func(): Game.raids.start_raid(obj, Game.selected_men()), why != "", row)
+		b.tooltip_text = why if why != "" else Raids.WORK_NOTES[obj]
+	_para(Raids.WORK_NOTES.wiring + " " + Raids.WORK_NOTES.listen, false, true)
+
+
 func _more_key(men: Array, t: int) -> String:
 	var G := Game.G
 	var parts: Array = [Game.combat.can_recall(), men.size()]
@@ -371,6 +384,7 @@ func _more_section(men: Array, t: int) -> void:
 		_button("Recall assault", Game.combat.order_recall, not G.running, row)
 	if front and Game.is_night() and G.F < 5:
 		_button("Night raid", func(): _toggle("raid"), not G.running or R.raid_blocker(men) != "", row)
+		_button("Night work", func(): _toggle("work"), not G.running or (R.raid_blocker(men, "wiring") != "" and R.raid_blocker(men, "listen") != ""), row)
 	if men.size() == 1:
 		var s: Dictionary = men[0]
 		if G.reconPlan != null and G.reconPlan.soldierId == s.id:

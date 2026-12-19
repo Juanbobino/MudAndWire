@@ -19,6 +19,7 @@ const CONTROLS := {
 	"raidGround": {"label": "Raid: go to ground / resume", "key": KEY_SPACE},
 	"pause": {"label": "Pause / resume", "key": KEY_P},
 	"flare": {"label": "Fire a Very light", "key": KEY_F},
+	"recenter": {"label": "Recenter the view", "key": KEY_H},
 	"settings": {"label": "Settings", "key": KEY_F10},
 }
 ## Keys the original lists but does not let the player change.

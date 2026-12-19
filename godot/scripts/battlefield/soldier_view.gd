@@ -480,37 +480,96 @@ func _build_smoke() -> void:
 	_smoke.add_child(_cue_sprite(Color("#d8c9a0"), 2.0))
 	_smoke.add_child(_cue_sprite(Color("#e78b45"), 1.6))
 	for p in PUFFS:
-		_smoke.add_child(_cue_sprite(Color("#e1ded5"), p[2] * 2.0))
+		_smoke.add_child(_cue_sprite(Color("#e1ded5"), p[2] * 0.9))
 
 
-## Places the cigarette and puffs; offsets are in each sprite's own pixels.
+## Places the cigarette at the man's mouth, wherever his pose puts it, and
+## the puffs rising from it; offsets are in each cue sprite's own pixels.
 func _update_smoke(on: bool, flip: bool, delta: float, light: Color) -> void:
-	if not on:
+	var mouth = mouth_world() if on else null
+	if mouth == null:
 		if _smoke != null:
 			_smoke.visible = false
 		return
 	if _smoke == null:
 		_build_smoke()
 	_smoke.visible = true
+	_smoke.global_position = mouth
 	_smoke_clock += delta
 	var dir := -1.0 if flip else 1.0
-	var lift: float = Config.FEET_OFFSET + sprite.position.y / S
 	var parts := _smoke.get_children()
-	var places := [[2.0, -10.5], [4.5, -11.2]]
+	# The cigarette's paper, then its lit tip a little further out.
+	var places := [[0.6, 0.2], [2.0, 0.0]]
 	for i in 2:
 		var s: Sprite3D = parts[i]
 		var scale := s.pixel_size / S
-		s.offset = Vector2(places[i][0] * dir, lift - places[i][1]) / scale
+		s.offset = Vector2(places[i][0] * dir, places[i][1]) / scale
 		s.modulate = s.get_meta("colour") * light
 	for i in PUFFS.size():
 		var s: Sprite3D = parts[i + 2]
 		var p: Array = PUFFS[i]
 		var phase := floorf(fmod(_smoke_clock + p[3], PUFF_CYCLE) / PUFF_CYCLE * 5.0) / 5.0
 		var scale := s.pixel_size / S
-		s.offset = Vector2((p[0] + phase * 2.0) * dir, lift - p[1] + phase * 6.0) / scale
+		# Measured from the tip: up and a little ahead as each puff rises.
+		s.offset = Vector2((2.5 + i * 1.2 + phase * 1.5) * dir, 1.5 + i * 2.5 + phase * 3.5) / scale
 		var colour: Color = s.get_meta("colour") * light
 		colour.a = 0.68 * (1.0 - phase)
 		s.modulate = colour
+
+
+## The mouth of each frame, in texture pixels: low on his face, at its front. Found from the picture, so a man sitting,
+## kneeling or standing all get the cigarette in the right place.
+static var _mouths: Dictionary = {}
+
+
+func mouth_world() -> Variant:
+	var texture := sprite.texture
+	if texture == null or not visible:
+		return null
+	if not _mouths.has(_frame_key):
+		_mouths[_frame_key] = _find_mouth(texture.get_image())
+	var px: Vector2 = _mouths[_frame_key]
+	if px.x < 0.0:
+		return null
+	var size := Vector2(texture.get_width(), texture.get_height())
+	var u := px.x + 0.5
+	if sprite.flip_h:
+		u = size.x - u
+	var local := Vector3((sprite.offset.x + u - size.x / 2.0) * sprite.pixel_size,
+		(sprite.offset.y + size.y / 2.0 - (px.y + 0.5)) * sprite.pixel_size, 0.0)
+	return sprite.global_transform * local
+
+
+static func _find_mouth(image: Image) -> Vector2:
+	# His face: the highest pale, warm pixels in the picture. Helmet, rifle
+	# and kit are all dark, so the first skin from the top is the face (the
+	# hands come lower, below a gap).
+	var w := image.get_width()
+	var h := image.get_height()
+	var band := maxi(3, int(h * 0.12))
+	var first := -1
+	var last := -1
+	var front := -1
+	for y in h:
+		if first >= 0 and y > first + band:
+			break
+		var row := false
+		for x in w:
+			var c := image.get_pixel(x, y)
+			if c.a > 0.5 and c.r > 0.7 and c.g > 0.58 and c.b > 0.42 and c.r - c.b > 0.06:
+				row = true
+				if first < 0:
+					first = y
+				front = maxi(front, x)
+		if row:
+			last = y
+		elif first >= 0 and y > last + 1:
+			break
+	if first < 0:
+		return Vector2(-1, -1)
+	# The mouth: low on the face, at its front.
+	var y := first + int((last - first) * 0.75)
+	return Vector2(front, y)
 
 
 ## The periscope: a dark box on a pole, its glass catching the light.
