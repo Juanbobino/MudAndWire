@@ -33,22 +33,36 @@ uniform vec3 tint = vec3(1.0);
 uniform vec4 holes[240];
 uniform int hole_count = 0;
 uniform float lift = 0.0812;
+// How strongly slopes catch the light or fall into shadow.
+uniform float shade_gain = 2.6;
 varying vec2 map;
+varying float shade;
 void vertex() {
 	map = UV * region.zw + region.xy;
+	// The ground's slope (rise per map unit), from the relief (COLOR.gb)...
+	vec2 slope = (COLOR.gb - 0.5) * 4.0;
 	if (COLOR.a > 0.0) {
 		float dip = 0.0;
+		vec2 grad = vec2(0.0);
 		for (int i = 0; i < hole_count; i++) {
 			vec4 v = holes[i];
 			vec2 q = (map - v.xy) / v.zw;
 			float r = length(q);
 			if (r < 1.45) {
 				float d = 0.3 * v.z;
-				dip += -d * (1.0 - smoothstep(0.0, 1.0, r)) + 0.22 * d * exp(-pow((r - 1.08) / 0.17, 2.0));
+				float rim = exp(-pow((r - 1.08) / 0.17, 2.0));
+				dip += -d * (1.0 - smoothstep(0.0, 1.0, r)) + 0.22 * d * rim;
+				// ...and the shell holes' bowls and lips.
+				float dr = (r < 1.0 ? d * 6.0 * r * (1.0 - r) : 0.0) + 0.22 * d * rim * (-2.0 * (r - 1.08) / 0.0289);
+				grad += dr * q / max(r, 0.001) / v.zw;
 			}
 		}
 		VERTEX.y += clamp(dip, -9.0, 3.0) * COLOR.a * lift;
+		slope += grad * COLOR.a;
 	}
+	// Light from the upper left of the field, as the original's relief.
+	vec2 g = slope * shade_gain;
+	shade = clamp(0.45 + 0.55 * (0.45 * g.x + 0.55 * g.y + 0.7) / (0.7 * length(vec3(g, 1.0))), 0.52, 1.16);
 }
 // The browser blends and shades in display colours; with the linear tone
 // mapper this renderer passes colours straight through, so do the same.
@@ -56,10 +70,9 @@ void fragment() {
 	vec4 g = texture(ground, UV);
 	vec3 e = texture(earth, map / 32.0).rgb;
 	vec3 c = mix(e, g.rgb, g.a);
-	// The banks' light in a few hard steps, as a pixel painter would shade
-	// them, rather than a smooth 3D gradient. Flat ground stays at 1.
-	float l = COLOR.r;
-	l = abs(l - 1.0) < 0.06 ? 1.0 : floor(l * 6.0 + 0.5) / 6.0;
+	// Light and shadow over every bank, bump and shell hole, in bands of a
+	// painter's few tones rather than a smooth 3D gradient.
+	float l = floor(shade * 12.0 + 0.5) / 12.0;
 	ALBEDO = c * l * tint;
 }
 "
@@ -146,8 +159,12 @@ const HOLE_DEPTH := 0.3
 const HOLE_RIM := 0.22
 ## The rise and fall of open ground (map height units), and stronger in no
 ## man's land, churned by years of shelling.
-const LUMPS := 0.5
-const LUMPS_FIELD := 0.9
+const LUMPS := 1.3
+const LUMPS_FIELD := 2.6
+## Old shell holes grassed over, pocking all the open ground (as at Verdun):
+## how many, and their radius range in map units. None in the camp.
+const POCKS := 560
+const POCK_RADIUS := Vector2(7.0, 21.0)
 
 
 ## Map point (x, y) to a world position at height h.
@@ -250,8 +267,45 @@ static func _add_lumps() -> void:
 			var x := REGION.position.x + i * STEP
 			var y := REGION.position.y + j * STEP
 			var field := 1.0 - smoothstep(0.0, 60.0, maxf(Config.XS[2] + 30.0 - x, x - (Config.XS[3] - 30.0)))
-			var amount := lerpf(LUMPS, LUMPS_FIELD, field)
+			var amount := lerpf(LUMPS, LUMPS_FIELD, field) * _camp_calm(x)
 			heights[k] = h + open * (noise.get_noise_2d(x, y) * amount + fine.get_noise_2d(x, y) * amount * 0.35)
+	_add_pocks()
+
+
+## 0 over the camp (its tents and guns stand level), 1 from the reserve
+## line's rear on.
+static func _camp_calm(x: float) -> float:
+	return smoothstep(-40.0, Config.XS[0] - 25.0, x)
+
+
+## Old shell holes everywhere: overlapping bowls with raised lips, thickest
+## in no man's land, thinning behind the lines, none in the camp.
+static func _add_pocks() -> void:
+	var random := RandomNumberGenerator.new()
+	random.seed = 1917
+	var placed := 0
+	var tries := 0
+	while placed < POCKS and tries < POCKS * 6:
+		tries += 1
+		var at := Vector2(random.randf_range(REGION.position.x, REGION.end.x), random.randf_range(REGION.position.y, REGION.end.y))
+		var field := 1.0 - smoothstep(0.0, 80.0, maxf(Config.XS[2] - at.x, at.x - Config.XS[3]))
+		if random.randf() > lerpf(0.4, 1.0, field) * _camp_calm(at.x):
+			continue
+		placed += 1
+		var radius := lerpf(POCK_RADIUS.x, POCK_RADIUS.y, pow(random.randf(), 1.6))
+		var depth := radius * random.randf_range(0.11, 0.17)
+		var reach := radius * 1.45
+		for j in range(maxi(0, floori((at.y - reach - REGION.position.y) / STEP)), mini(ny, ceili((at.y + reach - REGION.position.y) / STEP) + 1)):
+			for i in range(maxi(0, floori((at.x - reach - REGION.position.x) / STEP)), mini(nx, ceili((at.x + reach - REGION.position.x) / STEP) + 1)):
+				var k := j * nx + i
+				if surface[k] <= 0.0:
+					continue
+				var p := Vector2(REGION.position.x + i * STEP, REGION.position.y + j * STEP)
+				var r := p.distance_to(at) / radius
+				if r > 1.45:
+					continue
+				var dip := -depth * (1.0 - smoothstep(0.0, 1.0, r)) + 0.35 * depth * exp(-pow((r - 1.05) / 0.22, 2.0))
+				heights[k] += dip * surface[k]
 
 
 ## The shell holes to sink into the ground (the field's painted holes and
@@ -324,10 +378,9 @@ static func build() -> ArrayMesh:
 			uvs[k] = Vector2((x - REGION.position.x) / REGION.size.x, (y - REGION.position.y) / REGION.size.y)
 			var dx := (H[j * nx + mini(nx - 1, i + 1)] - H[j * nx + maxi(0, i - 1)]) / (STEP * 2)
 			var dy := (H[mini(ny - 1, j + 1) * nx + i] - H[maxi(0, j - 1) * nx + i]) / (STEP * 2)
-			# Flat earth keeps its exact colours; only bank faces are shaded.
-			var light := clampf(0.45 + 0.55 * (0.45 * dx + 0.55 * dy + 0.7) / (0.7 * Vector3(dx, dy, 1).length()), 0.5, 1.13)
-			# Alpha: open ground, which the shader sinks into shell holes.
-			colours[k] = Color(light, light, light, surface[k] if surface.size() == count else 0.0)
+			# The slope for the shader's light (G, B: rise per map unit, +-2), and
+			# in alpha how open the ground is, which the shader sinks into shell holes.
+			colours[k] = Color(1.0, clampf(dx * 0.25 + 0.5, 0.0, 1.0), clampf(dy * 0.25 + 0.5, 0.0, 1.0), surface[k] if surface.size() == count else 0.0)
 	var indices := PackedInt32Array()
 	indices.resize((nx - 1) * (ny - 1) * 6)
 	var n := 0
