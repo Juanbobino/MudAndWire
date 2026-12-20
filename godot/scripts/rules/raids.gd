@@ -40,7 +40,8 @@ const TASK_TIME := {"scout": 20.0, "wire": 42.0, "mg": 12.0, "wiring": 45.0, "li
 ## its trench a file of up to SAP_FILE_BASE + SAP_FILE_PER * length men goes up
 ## it and over from its head.
 const SAP_FROM := 2
-const SAP_Y := 262.0
+## Clear of the gun emplacement (Combat.GUN_POSITIONS) and the ladders.
+const SAP_Y := 188.0
 const SAP_PER_MAN := 0.03
 const SAP_MAX := 0.6
 const SAP_COVER := 0.2

@@ -245,12 +245,13 @@ static func _crest(t: int, y: float) -> float:
 
 ## A sandbag parapet along the enemy-side crest: two bags deep at the bottom,
 ## a staggered course over them, a capping course on top. Gaps are left for
-## the connections, the gun emplacements and the ladders.
+## the connections, the gun emplacements, the ladders and the sap's mouth.
 func _sandbags(t: int) -> void:
 	var y := 4.0
 	var row := 0
 	while y < 516.0:
-		if TrenchTerrain.is_open(y) or _near(y, Combat.GUN_POSITIONS, 24.0) or _near(y, Combat.LADDER_ROWS, 7.0):
+		if TrenchTerrain.is_open(y) or _near(y, Combat.GUN_POSITIONS, 24.0) or _near(y, Combat.LADDER_ROWS, 7.0) \
+				or (t == Raids.SAP_FROM and absf(y - Raids.SAP_Y) < 12.0):
 			y += BAG.x
 			row += 1
 			continue

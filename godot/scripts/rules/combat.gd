@@ -762,7 +762,7 @@ func ladder_plan(t: int, ids: Array, starts: Dictionary) -> Dictionary:
 		var pts: Array = Raids.sap_points(Game.raids.sap_length())
 		for k in file_n:
 			var id = nearest[k]
-			plan[id] = {"ladder": Raids.SAP_Y, "col": 0.0, "row": k, "behind": 1.0,
+			plan[id] = {"ladder": Raids.SAP_Y, "col": 0.0, "row": k, "behind": -1.0,
 				"delay": k * SAP_GAP, "wave": 1, "sap": true, "sapPts": pts,
 				"sapY": Raids.SAP_Y + (k - (file_n - 1) / 2.0) * 14.0}
 		ids = ids.filter(func(id): return not plan.has(id))
