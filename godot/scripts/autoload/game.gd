@@ -800,6 +800,9 @@ func pos_of(s: Dictionary) -> Dictionary:
 					shown.climb = position.climb
 					shown.climbTop = position.climbTop
 				return shown
+			if position.get("sap", false):
+				# Filing up the sap: walking, sunk to the shoulders in it.
+				return {"x": position.x, "y": position.y, "walk": true, "cover": true, "flip": a.returning}
 			return {"x": position.x, "y": position.y, "walk": position.get("walk", false) if a.engaged else not cover,
 				"cover": cover, "flip": a.returning}
 	if s.role == "move":

@@ -877,6 +877,52 @@ func _test_night_work() -> void:
 	check(G.eraid == null or G.eraid.spotted, "the listening post gives warning of enemy raiders")
 
 
+## An assault from the sapped line sends a file up the sap and over from
+## its head, under cover until they climb out; the rest use the ladders.
+func _test_sap_assault() -> void:
+	var G := Game.G
+	var saved_sap: float = G.sap
+	var saved_hour: float = G.dayMinute
+	G.sap = 0.4
+	G.dayMinute = 11.0 * 60.0
+	var ids: Array = Game.in_t(G.F, 0).filter(func(s): return s.role == "line" and not s.wounded).map(func(s): return s.id)
+	var starts := {}
+	for id in ids:
+		starts[id] = Game.pos_of(Game.by_id(id))
+	var plan: Dictionary = Game.combat.ladder_plan(G.F, ids, starts)
+	var up: Array = plan.keys().filter(func(id): return plan[id].get("sap", false))
+	check(up.size() == mini(Game.raids.sap_file(G.F), ids.size() - 1) and up.size() >= 2, "a file of men is told off for the sap")
+	check(plan.size() == ids.size(), "everyone else still has a ladder")
+	Game.combat.launch(0, ids, {"plan": plan, "starts": starts})
+	var a: Dictionary = G.assault[0]
+	var man: Dictionary = Game.by_id(up[0])
+	var head: Vector2 = a.lanes[man.id].sapPts[-1]
+	var in_sap := false
+	var climbed := false
+	var max_x := -INF
+	var t := 0.0
+	while t < a.crossTime * 0.9 and G.assault[0] != null and man.alive:
+		var p := Game.combat.assault_soldier_position(a, man)
+		if p.get("sap", false) and not p.get("ladder", false):
+			in_sap = Game.combat.cover_factor(man) == Raids.SAP_COVER
+			if not in_sap:
+				break
+		if p.get("climb", -1.0) >= 0.0 and absf(p.x - head.x) < 12.0:
+			climbed = true
+		max_x = maxf(max_x, p.x)
+		Game.combat.assault_step(0.1)
+		t += 0.1
+	check(in_sap, "he files up the sap under its cover")
+	check(climbed and max_x > head.x, "he climbs out at its head and goes on over the open")
+	G.assault[0] = null
+	for id in ids:
+		var s = Game.by_id(id)
+		if s != null:
+			s.role = "line"
+	G.sap = saved_sap
+	G.dayMinute = saved_hour
+
+
 func _test_sap_and_stretchers() -> void:
 	var G := _quiet_game()
 	var R := Game.raids
@@ -892,8 +938,9 @@ func _test_sap_and_stretchers() -> void:
 	near(G.sap, Raids.SAP_PER_MAN * G.raid.ids.size(), "each sapper digs 3% of the way across", 0.001)
 	run_for(60.0, func(): return G.raid == null)
 	check(G.raid == null and men.all(func(s): return s.role == "line"), "the sapping party comes back in")
-	check(Game.combat.cross_time(Raids.SAP_FROM, Raids.SAP_FROM + 1) < cross, "the sap shortens our crossing")
-	check(Game.combat.cross_time(Raids.SAP_FROM + 1, Raids.SAP_FROM) >= cross - 0.01, "the sap does not help their assault")
+	near(Game.combat.cross_time(Raids.SAP_FROM, Raids.SAP_FROM + 1), cross, "the sap does not hurry the assault", 0.01)
+	check(R.sap_file(Raids.SAP_FROM) >= 2 and R.sap_file(Raids.SAP_FROM + 1) == 0, "a file of men can go up the sap, from our front line only")
+	_test_sap_assault()
 	G.sap = 0.4
 	var sapper := _raiders(2)
 	R.start_raid("sap", sapper)

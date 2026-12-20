@@ -418,6 +418,9 @@ func _parse_capture_args() -> void:
 	if "--dugouts" in OS.get_cmdline_user_args():
 		for t in [0, 1, 2]:
 			Game.G.trenches[t].dugout = true
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--sap="):
+			Game.G.sap = float(arg.get_slice("=", 1))
 	if "--attack" in OS.get_cmdline_user_args():
 		Game.G.dayMinute = 720.0
 		Game.select_trench(Game.G.F)
@@ -461,9 +464,6 @@ func _parse_capture_args() -> void:
 		Game.prisoners.send_back()
 		Game.G.prisonerMarch.gather = 3.0
 		Game.G.prisonerMarch.dist = 95.0
-	for arg in OS.get_cmdline_user_args():
-		if arg.begins_with("--sap="):
-			Game.G.sap = float(arg.get_slice("=", 1))
 	if _capture.has("raid") or _capture.has("eraid"):
 		_stage_raids()
 	if _capture.has("command"):

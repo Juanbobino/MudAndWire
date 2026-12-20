@@ -662,7 +662,7 @@ func casualty(s: Variant, x: float, y: float, cause: String) -> void:
 
 func cross_time(a: int, b: int) -> float:
 	return maxf(28.0, absf(Config.XS[b] - Config.XS[a]) / 16.0) / (0.65 if Game.is_rain() else 1.0) \
-		* (1.0 + 0.5 * G.trenches[b].wire / 100.0) * (1.0 + 0.4 * G.mud / 100.0) * Game.raids.sap_crossing(a, b)
+		* (1.0 + 0.5 * G.trenches[b].wire / 100.0) * (1.0 + 0.4 * G.mud / 100.0)
 
 
 ## Ports forecast() from assaults.js: crossing readiness rating and tactical notes.
@@ -728,6 +728,9 @@ func assault_edge_x(t: int, start: Dictionary, direction: float) -> float:
 ## Seconds between pairs leaving a ladder, and for one man to climb it.
 const LADDER_GAP := 1.6
 const LADDER_CLIMB := 1.4
+## Seconds between men entering the sap, and to scramble out at its head.
+const SAP_GAP := 1.2
+const SAP_CLIMB := 1.0
 ## Seconds a man stands gripping the ladder before he climbs.
 const LADDER_GRIP := 0.5
 ## How long a second wave waits in the trench after the first goes over.
@@ -748,6 +751,19 @@ const VETERAN_LOSS := 5.0
 ## step, nearest first, climbing out one at a time.
 func ladder_plan(t: int, ids: Array, starts: Dictionary) -> Dictionary:
 	var start_y := func(id) -> float: return float(starts.get(id, {"y": 258.0}).y)
+	var plan := {}
+	# Up the sap first: the men nearest its mouth, in single file.
+	var file_n: int = mini(Game.raids.sap_file(t), ids.size() - 1) if t == G.F else 0
+	if file_n > 0:
+		var nearest: Array = ids.duplicate()
+		nearest.sort_custom(func(a, b): return absf(start_y.call(a) - Raids.SAP_Y) < absf(start_y.call(b) - Raids.SAP_Y))
+		var pts: Array = Raids.sap_points(Game.raids.sap_length())
+		for k in file_n:
+			var id = nearest[k]
+			plan[id] = {"ladder": Raids.SAP_Y, "col": 0.0, "row": k, "behind": 1.0,
+				"delay": k * SAP_GAP, "wave": 1, "sap": true, "sapPts": pts,
+				"sapY": Raids.SAP_Y + (k - (file_n - 1) / 2.0) * 14.0}
+		ids = ids.filter(func(id): return not plan.has(id))
 	var room := ceili(float(ids.size()) / LADDER_ROWS.size())
 	var choices := []
 	for id in ids:
@@ -763,7 +779,6 @@ func ladder_plan(t: int, ids: Array, starts: Dictionary) -> Dictionary:
 			queues[c[2]] = []
 		queues[c[2]].append(c[1])
 		placed[c[1]] = true
-	var plan := {}
 	var waves: int = G.get("attackWaves", 1)
 	for ladder in queues:
 		var queue: Array = queues[ladder]
@@ -773,12 +788,13 @@ func ladder_plan(t: int, ids: Array, starts: Dictionary) -> Dictionary:
 			var behind := 1.0 if start_y.call(queue[k]) >= ladder else -1.0
 			plan[queue[k]] = {"ladder": ladder, "col": 0.0, "row": k, "behind": behind,
 				"delay": k * LADDER_GAP, "wave": 1}
-	if waves == 2 and plan.size() >= 2:
-		# The back half of the party, taken from the ends of the queues, waits
-		# WAVE_GAP more under cover and follows the first wave over.
-		var order: Array = plan.keys()
+	var ladder_men: Array = plan.keys().filter(func(id): return not plan[id].get("sap", false))
+	if waves == 2 and ladder_men.size() >= 2:
+		# The back half of the ladder parties, taken from the ends of the queues,
+		# waits WAVE_GAP more under cover and follows the first wave over.
+		var order: Array = ladder_men
 		order.sort_custom(func(a, b): return plan[a].row > plan[b].row or (plan[a].row == plan[b].row and plan[a].ladder > plan[b].ladder))
-		for i in plan.size() / 2:
+		for i in order.size() / 2:
 			plan[order[i]].delay += WAVE_GAP
 			plan[order[i]].wave = 2
 	return plan
@@ -827,6 +843,8 @@ func arrived(a: Dictionary, s: Dictionary) -> bool:
 ## wave reaches the far trench when the attack does; the second wave keeps
 ## its WAVE_GAP behind all the way across.
 func _crossing(a: Dictionary, lane: Dictionary, travel: float, id := -1) -> Dictionary:
+	if lane.get("sap", false):
+		return _sap_crossing(a, lane, travel, id)
 	var climb_start: float = lane.delay
 	var climb_end: float = climb_start + LADDER_CLIMB
 	var top := Vector2(Game.trench_x_at(a.from, lane.ladder) + float(lane.facing) * 21.0, lane.ladder + lane.col * 2.0)
@@ -847,6 +865,35 @@ func _crossing(a: Dictionary, lane: Dictionary, travel: float, id := -1) -> Dict
 	# Out of the trench at climb_end, in at the far trench at cross + lag.
 	var q := clampf((travel - climb_end) / maxf(0.01, cross + lag - climb_end), 0.0, 1.0)
 	return _covered(lane, id, top, Vector2(lane.targetX, lane.y), q, maxf(1.0, cross + lag - climb_end))
+
+
+## Where a man going by the sap is, `travel` seconds into the attack: waiting
+## his turn at its mouth, filing up it under cover, scrambling out at its
+## head, then over the open that is left, arriving with the rest.
+func _sap_crossing(a: Dictionary, lane: Dictionary, travel: float, id: int) -> Dictionary:
+	var start: float = lane.delay
+	if travel < start:
+		var q := ladder_queue_point(a.from, lane, int(travel / SAP_GAP))
+		return {"x": q.x, "y": q.y, "walk": false, "ladder": true}
+	var pts: Array = lane.sapPts
+	var head: Vector2 = pts[pts.size() - 1]
+	var top := head + Vector2(8.0, lane.sapY - head.y).limit_length(8.0)
+	var target := Vector2(lane.targetX, lane.y)
+	var in_len := maxf(1.0, Duties.path_length(pts))
+	var open_len := maxf(1.0, top.distance_to(target))
+	var moving := maxf(2.0, maxf(1.0, a.get("crossTime", 40.0)) - start - SAP_CLIMB)
+	var t_in := moving * in_len / (in_len + open_len)
+	var t := travel - start
+	if t < t_in:
+		var p := Combat.route_point(pts, t / t_in)
+		return {"x": p.x, "y": p.y, "walk": true, "sap": true}
+	if t < t_in + SAP_CLIMB:
+		var f := (t - t_in) / SAP_CLIMB
+		var c := head.lerp(top, f)
+		return {"x": c.x, "y": c.y, "walk": false, "ladder": true, "climb": f, "sap": true,
+			"climbFoot": [head.x, head.y], "climbTop": [top.x, top.y]}
+	var q := clampf((t - t_in - SAP_CLIMB) / maxf(0.01, moving - t_in), 0.0, 1.0)
+	return _covered(lane, id, top, target, q, maxf(1.0, moving - t_in))
 
 
 ## Where a man crossing from `from` to `to` is at fraction q of his crossing
@@ -906,8 +953,14 @@ func in_cover(s: Dictionary) -> bool:
 	return assault_soldier_position(a, s).get("cover", false)
 
 
-## How much of the usual chance a shot at him has.
+## How much of the usual chance a shot at him has: less down in cover, far
+## less filing up the sap.
 func cover_factor(s: Dictionary) -> float:
+	if s.role == "assault" and s.alive and G.assault[s.side] != null and not G.assault[s.side].engaged:
+		var p := assault_soldier_position(G.assault[s.side], s)
+		if p.get("sap", false):
+			return Raids.SAP_COVER
+		return Landscape.COVER_HIT if p.get("cover", false) else 1.0
 	return Landscape.COVER_HIT if in_cover(s) else 1.0
 
 
@@ -984,6 +1037,9 @@ func launch(side: int, ids: Array, stage: Variant = null) -> void:
 		if plan.has(s.id):
 			lanes[s.id].merge(plan[s.id])
 			lanes[s.id].facing = TrenchTerrain.facing(from)
+			if plan[s.id].get("sap", false):
+				lanes[s.id].y = plan[s.id].sapY
+				lanes[s.id].targetX = Game.trench_x_at(to, plan[s.id].sapY) - direction * 12.0
 		Game.clear_billet_movement(s)
 		s.role = "assault"
 		s.job = null

@@ -20,7 +20,7 @@ const WORK_ORDER: Array[String] = ["wiring", "listen", "sap", "recover"]
 const WORK_NOTES := {
 	"wiring": "2–4 men go out to our own wire and hammer in stakes and coils: +60% entanglement. The mallets carry; flares and their guns follow the noise.",
 	"listen": "1–2 men crawl out and lie still for 90 s, listening. They may hear the enemy preparing an assault or a raid coming over, or mistake the wind for digging.",
-	"sap": "2–4 men dig the sap further out from the front line, about 3% of no man's land a man each night. Parties going out move under cover inside it, and our assaults cross the open faster. Picks ring on stones; flares find the noise.",
+	"sap": "2–4 men dig the sap further out from the front line, about 3% of no man's land a man each night. Parties going out move under cover inside it, and in an assault a file of men goes up it and over from its head, with less open ground to cross. Picks ring on stones; flares find the noise.",
 	"recover": "2–4 men go out with stretchers to our men lying in front of the line. Each brings one in: a wounded man to the aid post before he bleeds to death, or a dead man to be buried behind the lines.",
 }
 ## How far out each job goes (share of no man's land), and its exposure
@@ -36,14 +36,16 @@ const WIRING_GAIN := 60.0
 const TASK_TIME := {"scout": 20.0, "wire": 42.0, "mg": 12.0, "wiring": 45.0, "listen": 90.0, "sap": 60.0, "recover": 25.0}
 ## The sap: dug out from our front line (SAP_FROM) in a zigzag at SAP_Y,
 ## SAP_PER_MAN of no man's land a man each night, until SAP_MAX, short of
-## their wire. Men inside it are seen SAP_COVER as easily, and our assaults
-## from its trench cross SAP_ASSAULT faster for each share of the way dug.
+## their wire. Men inside it are seen SAP_COVER as easily. In an assault from
+## its trench a file of up to SAP_FILE_BASE + SAP_FILE_PER * length men goes up
+## it and over from its head.
 const SAP_FROM := 2
 const SAP_Y := 262.0
 const SAP_PER_MAN := 0.03
 const SAP_MAX := 0.6
 const SAP_COVER := 0.2
-const SAP_ASSAULT := 0.5
+const SAP_FILE_BASE := 2
+const SAP_FILE_PER := 10.0
 ## Our dead lying out: how many before the sight and the smell wear the men.
 const BODIES_WEAR := 2
 const GRENADE_FLIGHT := 0.9
@@ -165,9 +167,13 @@ func sap_drawn() -> float:
 	return snappedf(float(G.get("sap", 0.0)), 0.01) if G.F >= SAP_FROM else 0.0
 
 
-## Assault crossing time from our sapped front line is shorter.
-func sap_crossing(from: int, to: int) -> float:
-	return 1.0 - SAP_ASSAULT * sap_length() if from == SAP_FROM and to == SAP_FROM + 1 else 1.0
+## How many men of an assault from trench t can go up the sap: none
+## unless it is our sapped front line.
+func sap_file(t: int) -> int:
+	var length := sap_length()
+	if t != SAP_FROM or length < 0.02:
+		return 0
+	return SAP_FILE_BASE + int(length * SAP_FILE_PER)
 
 
 # ---------- men lying out in front ----------
