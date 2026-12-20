@@ -10,6 +10,11 @@ var _checks := 0
 
 
 func _ready() -> void:
+	if "--only-sandbox" in OS.get_cmdline_user_args():
+		_test_sandbox()
+		print("%d checks, %d failed" % [_checks, _failures])
+		get_tree().quit(1 if _failures else 0)
+		return
 	if "--long-soak" in OS.get_cmdline_user_args():
 		_test_long_soak()
 		print("%d checks, %d failed" % [_checks, _failures])
@@ -71,6 +76,7 @@ func _ready() -> void:
 	_test_cannon_mark()
 	_test_zoom_at_pointer()
 	_test_enemy_peek()
+	_test_sandbox()
 	_test_soak()
 	print("%d checks, %d failed" % [_checks, _failures])
 	get_tree().quit(1 if _failures else 0)
@@ -2058,3 +2064,57 @@ func _soak_problems(G: Dictionary) -> Array:
 		if G.sides[side].morale < 0 or G.sides[side].morale > 100:
 			out.append("company morale out of range")
 	return out
+
+
+## Every sandbox button does something and leaves nothing broken; the
+## toggles keep our men alive, hold the enemy and stop the game ending.
+func _test_sandbox() -> void:
+	Game.new_game("sandbox", "line")
+	Game.vision.real_throttle = false
+	var G := Game.G
+	check(Sandbox.active() and G.sandbox.frozen and G.sandbox.no_end and not G.sandbox.immortal, "a sandbox game starts with the enemy held and no ending")
+	run_for(5.0)
+	check(G.ai.timer >= 600.0 and G.nextShell >= 600.0, "the held enemy's clocks do not run down")
+	Game.finish("Morale collapses.", false)
+	check(G.result == "", "a lost game does not end in the sandbox")
+	# The assault buttons send the enemy over even while he is held.
+	check(Game.sandbox.run("assault") != "", "assault now answers")
+	run_for(10.0, func(): return G.assault[1] != null)
+	check(G.assault[1] != null, "the enemy comes over on command")
+	G.sandbox.immortal = true
+	var s: Dictionary = Game.in_t(G.F, 0)[0]
+	Game.combat.casualty(s, 300, 250, "test")
+	Game.combat.wound(s, 300, 250, "test")
+	check(s.alive and not s.wounded, "with the toggle on, our men are not hit")
+	G.assault[1] = null
+	for m in G.men:
+		if m.side == 1 and m.role == "assault":
+			m.role = "line"
+	var said := {}
+	var order := ["assault", "eraid_bomb", "eraid_snatch", "night", "rain", "storm", "fog", "clear", "wind", "flare", "enemy_flare", "buildup", "eraid_wire", "shell", "barrage", "gas",
+		"reinforce", "morale_up", "morale_down", "half", "rum", "full", "post", "supplies", "shells", "wound_front", "replacements",
+		"rats", "sap_more", "sap_full", "sap_none", "lying_out", "wire_down", "scouted", "surrender", "taken", "no_quarter",
+		"standing_up", "standing_down", "order", "warned", "dawn", "noon", "dusk", "meal", "next_day", "take_trench", "lose_trench",
+		"immortal", "frozen", "no_end", "week", "relief"]
+	for id in Sandbox.ACTIONS:
+		if not id in order:
+			check(false, "the sandbox test covers %s" % id)
+	for id in order:
+		if id == "assault" or (id in ["eraid_bomb", "eraid_snatch"]):
+			continue
+		var text: String = Game.sandbox.run(id)
+		said[id] = text
+		check(text != "", "sandbox button '%s' answers" % id)
+		if id == "eraid_wire":
+			check(G.eraid != null, "an enemy raid goes out on command (%s)" % text)
+		run_for(3.0)
+		if id == "eraid_wire":
+			G.eraid = null
+			for m in G.men:
+				if m.side == 1 and m.role == "raid":
+					m.role = "line"
+		if id == "surrender":
+			check(G.prisonerChoice != null, "surrendered men wait for your decision")
+	check(G.result != "", "the relief button ends the tour even in the sandbox (%s)" % said.get("relief", ""))
+	Game.new_game("classic", "line")
+	check(not Sandbox.active() and Game.sandbox.run("assault") == "", "the buttons do nothing outside the sandbox")

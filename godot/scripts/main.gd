@@ -11,6 +11,7 @@ extends Node
 ##     [--buildup] [--order=capture|raid|recon|hold|wire|op] [--raid=scout|wire|mg|wiring|listen|sap|recover] [--enemy-raid=wire|bomb|snatch] [--grounded]
 ##     [--scripted] [--day=N] [--journal=PAGE] [--guide=morale|rations] [--scene]
 ##     [--closing=article|memorial|record] [--settings] [--training]
+##     [--sandbox] [--press=ID,ID] (sandbox buttons, see Sandbox.ACTIONS)
 ##     [--smoke] [--remark] [--briefing] [--object=hq|hospital|cannon] [--tab=TAB] [--speed-menu] [--paused]
 ## starts a battle (or stays on the start screen with --menu), waits, saves a
 ## screenshot and quits.
@@ -137,6 +138,9 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if event.keycode == KEY_ESCAPE:
 		_escape()
 		return
+	if event.keycode == KEY_F9 and Sandbox.active() and hud.visible:
+		hud.sandbox_panel.toggle()
+		return
 	var action := UserSettings.action_for(event.keycode)
 	if action == "settings":
 		hud.show_settings(not hud.settings_panel.visible)
@@ -181,6 +185,8 @@ func _escape() -> void:
 		hud.show_settings(false)
 	elif not hud.visible or Game.G.is_empty():
 		return
+	elif hud.sandbox_panel.visible:
+		hud.sandbox_panel.visible = false
 	elif battlefield.aiming != "":
 		battlefield.set_aim("")
 	elif hud.orders_paper.visible:
@@ -235,6 +241,8 @@ func _parse_capture_args() -> void:
 			_capture.object = arg.get_slice("=", 1)
 		elif arg.begins_with("--tab="):
 			_capture.tab = arg.get_slice("=", 1)
+		elif arg == "--sandbox":
+			_capture.sandbox = true
 		elif arg.begins_with("--closing="):
 			_capture.closing = arg.get_slice("=", 1)
 	if not _capture.has("path"):
@@ -249,7 +257,15 @@ func _parse_capture_args() -> void:
 				hud.tutorial._asked = hud.tutorial.lesson().id
 				hud.tutorial._key = ""
 	elif not "--menu" in args:
-		_begin("scripted" if "--scripted" in args else "classic", "line")
+		_begin("scripted" if "--scripted" in args else ("sandbox" if "--sandbox" in args else "classic"), "line")
+		if "--sandbox" in args:
+			Game.G.ui.briefing = false
+			hud.sandbox_panel.toggle()
+			for arg in args:
+				if arg.begins_with("--press="):
+					# --press=night,assault: sandbox buttons pressed in turn.
+					for id in arg.trim_prefix("--press=").split(","):
+						hud.sandbox_panel._press(id)
 		Game.G.ui.briefing = "--briefing" in args
 	if _capture.has("day"):
 		_stage_campaign(_capture.day)

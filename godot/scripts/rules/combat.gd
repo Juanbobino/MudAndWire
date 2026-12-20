@@ -590,6 +590,8 @@ func leave_party(s: Dictionary) -> void:
 
 
 func wound(s: Dictionary, x: float, y: float, cause: String, gas := false) -> void:
+	if s.side == 0 and Game.sandbox.flag("immortal"):
+		return
 	var contact: bool = s.side == 0 and assault_in_trench(s)
 	var open: bool = s.side == 0 and s.role in OPEN_ROLES and not contact and s.get("rescuedBy") == null
 	if s.side == 0 and not s.wounded and s.alive:
@@ -624,7 +626,7 @@ func wound(s: Dictionary, x: float, y: float, cause: String, gas := false) -> vo
 
 ## Ports casualty(): a friendly soldier hit for the first time is wounded 42% of the time.
 func casualty(s: Variant, x: float, y: float, cause: String) -> void:
-	if s == null or not s.alive:
+	if s == null or not s.alive or (s.side == 0 and Game.sandbox.flag("immortal")):
 		return
 	var side: int = s.side
 	var witnessed := Game.vision.witnessed(s)

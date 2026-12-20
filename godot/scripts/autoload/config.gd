@@ -72,8 +72,12 @@ const GAME_MODES := {
 		"label": "Scripted Campaign",
 		"detail": "The authored 30-day tour: dated battalion orders, company conversations and changing operation periods.",
 	},
+	"sandbox": {
+		"label": "Sandbox",
+		"detail": "A test ground: press F9 for a panel that sets the hour and weather, sends the enemy over, raids, shells, prisoners, night work and the campaign on command. The enemy holds unless told and the game cannot be lost.",
+	},
 }
-const MODE_ORDER: Array[String] = ["classic", "scripted"]
+const MODE_ORDER: Array[String] = ["classic", "scripted", "sandbox"]
 
 const WORKS := {
 	"repair": {"name": "Repair parapet", "men": 2, "ammo": 3, "rations": 2, "dur": 60},

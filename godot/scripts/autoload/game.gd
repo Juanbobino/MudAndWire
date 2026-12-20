@@ -42,6 +42,7 @@ var buildup := Buildup.new()
 var standing := Standing.new()
 var comforts := Comforts.new()
 var prisoners := Prisoners.new()
+var sandbox := Sandbox.new()
 var campaign := Campaign.new()
 var life := TrenchLife.new()
 var mutiny := Mutiny.new()
@@ -211,6 +212,7 @@ func new_game(mode := "classic", difficulty := "line") -> void:
 	standing.init_state()
 	comforts.init_state()
 	prisoners.init_state()
+	sandbox.init_state()
 	campaign.init_state()
 	life.init_state()
 	landscape.init_state()
@@ -335,6 +337,8 @@ func later(delay: float, kind: String, data := {}) -> void:
 
 func _dispatch_pending(p: Dictionary) -> void:
 	match p.kind:
+		"sandboxShell":
+			artillery._enemy_bombardment()
 		"assault":
 			combat.dispatch_assault(p.data)
 		"gun":
@@ -350,7 +354,7 @@ func _dispatch_pending(p: Dictionary) -> void:
 
 ## Ports finish(): the game ends.
 func finish(text: String, won: bool) -> void:
-	if G.result != "":
+	if G.result != "" or sandbox.blocks_finish(won):
 		return
 	G.running = false
 	G.result = text

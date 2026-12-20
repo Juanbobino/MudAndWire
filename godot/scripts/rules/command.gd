@@ -415,6 +415,7 @@ func step(dt: float) -> void:
 	stand_to_step()
 	Game.comforts.step()
 	Game.prisoners.step(dt)
+	Game.sandbox.step(dt)
 
 
 ## Ports the mist part of dawnAndDusk(): before dawn a mist may rise, and it

@@ -43,6 +43,8 @@ var aim_label: Label
 var raid_panel: PanelContainer
 ## Prisoners taken: send them back or shoot them.
 var prisoner_panel: PanelContainer
+var sandbox_panel: SandboxPanel
+var sandbox_button: Button
 var prisoner_label: RichTextLabel
 var raid_label: RichTextLabel
 var raid_down: Button
@@ -100,6 +102,9 @@ func _ready() -> void:
 	header.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	header.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 14)
 	header.position.y = 12
+	sandbox_button = UiTheme.make_button("F9 · Sandbox", "small", func(): sandbox_panel.toggle())
+	sandbox_button.focus_mode = Control.FOCUS_NONE
+	header.add_child(sandbox_button)
 	settings_button = UiTheme.make_button("Settings", "small", func(): show_settings(true))
 	header.add_child(settings_button)
 	pause_button = UiTheme.make_button("Pause", "small", Game.toggle_pause)
@@ -232,6 +237,9 @@ func _ready() -> void:
 		closing_report.visible = false
 		new_battle_requested.emit())
 
+	sandbox_panel = SandboxPanel.new()
+	add_child(sandbox_panel)
+
 	settings_panel = SettingsPanel.new()
 	add_child(settings_panel)
 	settings_panel.grow_horizontal = Control.GROW_DIRECTION_BOTH
@@ -363,6 +371,9 @@ func _process(delta: float) -> void:
 		order_line.text = order_text
 		_order_chip.reset_size()
 	pause_button.text = "Pause" if on else "Resume"
+	sandbox_button.visible = Sandbox.active()
+	if not sandbox_button.visible:
+		sandbox_panel.visible = false
 	# The dispatch holds the battle until it is read: Carry On resumes it.
 	pause_button.visible = not dispatch.visible
 	settings_button.visible = not on and not dispatch.visible
