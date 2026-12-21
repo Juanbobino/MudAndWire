@@ -77,6 +77,7 @@ func _ready() -> void:
 	_test_zoom_at_pointer()
 	_test_enemy_peek()
 	_test_sandbox()
+	_test_review_fixes()
 	_test_soak()
 	print("%d checks, %d failed" % [_checks, _failures])
 	get_tree().quit(1 if _failures else 0)
@@ -940,8 +941,15 @@ func _test_sap_and_stretchers() -> void:
 	var men := _raiders(4)
 	check(R.start_raid("sap", men), "a sapping party goes out")
 	G.nextFlare = 100000.0
-	run_for(120.0, func(): return G.raid.done)
-	near(G.sap, Raids.SAP_PER_MAN * G.raid.ids.size(), "each sapper digs 3% of the way across", 0.001)
+	# Quiet ground: no flares and no alarm, so the work gets done.
+	run_for(120.0, func():
+		G.nextFlare = 100000.0
+		if G.raid != null:
+			G.raid.alert = 0.0
+		return G.raid == null or G.raid.done)
+	check(G.raid != null, "the sapping party is still out when the work is done")
+	if G.raid != null:
+		near(G.sap, Raids.SAP_PER_MAN * G.raid.ids.size(), "each sapper digs 3% of the way across", 0.001)
 	run_for(60.0, func(): return G.raid == null)
 	check(G.raid == null and men.all(func(s): return s.role == "line"), "the sapping party comes back in")
 	near(Game.combat.cross_time(Raids.SAP_FROM, Raids.SAP_FROM + 1), cross, "the sap does not hurry the assault", 0.01)
@@ -2118,3 +2126,31 @@ func _test_sandbox() -> void:
 	check(G.result != "", "the relief button ends the tour even in the sandbox (%s)" % said.get("relief", ""))
 	Game.new_game("classic", "line")
 	check(not Sandbox.active() and Game.sandbox.run("assault") == "", "the buttons do nothing outside the sandbox")
+
+
+## The fixes asked for together: a bombardment from our guns, a wait before
+## the wounded are moved, dusk as dark for the men as for the ground.
+func _test_review_fixes() -> void:
+	var G := _quiet_game()
+	G.sides[0].shells = 8
+	G.sides[0].gunReload = 0.0
+	check(Game.artillery.bombard_at(Config.XS[3], 250.0), "the guns can bombard a stretch of line")
+	check(G.sides[0].shells == 2 and G.pending.filter(func(p): return p.kind == "gun").size() == Artillery.BARRAGE_MAX, "a bombardment fires its shells one after another")
+	check(Game.artillery.barrage_blocker() != "", "the gun must be laid again before the next")
+	var before: int = G.craters.size()
+	run_for(4.0 + Artillery.BARRAGE_MAX * Artillery.BARRAGE_GAP + 4.0)
+	check(G.craters.size() > before, "the bombardment's shells land")
+	G.sides[0].gunReload = 0.0
+	G.sides[0].shells = 2
+	check(not Game.artillery.bombard_at(Config.XS[3], 250.0), "a bombardment needs %d shells in hand" % Artillery.BARRAGE_MIN)
+	# The wounded wait to be dressed before they go back.
+	var s: Dictionary = Game.in_t(1, 0).filter(func(x): return x.role == "line")[0]
+	Game.combat.wound(s, Config.XS[1], 250.0, "by shellfire")
+	check(s.wounded and s.role == "line" and not G.hospitalRuns.any(func(r): return r.patient == s.id), "a man hit by a shell is not moved at once")
+	run_for(80.0, func(): return s.role == "hospital")
+	check(s.role == "hospital", "he goes back to the aid post after his dressing")
+	# Dusk: the men are drawn as dark as the ground under the night sky.
+	G.dayMinute = 19.0 * 60.0
+	check(Game.scene_light() < 0.15 and Game.daylight() > 0.5, "at dusk the scene is drawn in night light")
+	G.dayMinute = 12.0 * 60.0
+	check(Game.scene_light() > 0.9, "and at noon in daylight")

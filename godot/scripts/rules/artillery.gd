@@ -175,6 +175,55 @@ func cannon_at(x: float, y: float, kind := "he") -> bool:
 	return true
 
 
+## A bombardment: BARRAGE_MAX high-explosive shells (at least BARRAGE_MIN,
+## as many as are in hand) walked along BARRAGE_SPREAD of the line either
+## side of the aim point, one every BARRAGE_GAP seconds. The gun then needs
+## BARRAGE_RELOAD to cool and be laid again.
+const BARRAGE_MIN := 3
+const BARRAGE_MAX := 6
+const BARRAGE_SPREAD := 70.0
+const BARRAGE_GAP := 2.4
+const BARRAGE_RELOAD := 90.0
+
+
+func barrage_blocker() -> String:
+	var b := gun_blocker()
+	if b != "":
+		return b
+	if int(G.sides[0].shells) < BARRAGE_MIN:
+		return "A bombardment needs at least %d shells" % BARRAGE_MIN
+	return ""
+
+
+func bombard_at(x: float, y: float) -> bool:
+	var blocker := barrage_blocker()
+	if blocker != "":
+		Game.toast(blocker)
+		return false
+	var s: Dictionary = G.sides[0]
+	var n := mini(BARRAGE_MAX, int(s.shells))
+	s.shells -= n
+	s.gunReload = BARRAGE_RELOAD
+	s.cool.artillery = BARRAGE_RELOAD
+	var rear_delay := 8.0 if Game.combat.isolated(G.F) else 0.0
+	var r := 0.0
+	for i in n:
+		# Up and back along the line: the far end, the near end, the middle...
+		var k := (float(i) / maxf(1.0, n - 1.0)) * 2.0 - 1.0
+		var ty := clampf(y + k * BARRAGE_SPREAD * (1.0 if i % 2 == 0 else -1.0), 70.0, 460.0)
+		var shell := prepare_shell({
+			"x": FRIENDLY_GUN.x, "y": FRIENDLY_GUN.y, "ox": FRIENDLY_GUN.x, "oy": FRIENDLY_GUN.y,
+			"tx": x + Game.rnd(-6, 6), "ty": ty, "flight": maxf(0.7, Vector2(x, ty).distance_to(FRIENDLY_GUN) / 540.0),
+			"elapsed": 0.0, "arc": 48.0, "side": 0, "kind": "ground", "gas": false, "smoke": false, "cannon": true,
+		})
+		r = maxf(r, shell.scatterRadius)
+		Game.later(4.0 + rear_delay + i * BARRAGE_GAP, "gun", {"shell": shell,
+			"message": "Bombardment: shell %d of %d is away." % [i + 1, n]})
+	G.lastArtilleryTarget = {"x": x, "y": y, "r": BARRAGE_SPREAD + r, "until": G.seconds + 4.0 + n * BARRAGE_GAP + 8.0, "kind": "he"}
+	Game.msg("The battery opens a bombardment: %d shells along the line either side of the mark. The gun will need %ds before it can fire again." % [n, roundi(BARRAGE_RELOAD)])
+	return true
+
+
 # ---------- impacts (artillery-and-gas.js) ----------
 
 ## Ports addCrater(): a lasting shell hole; neighbours merge past the retained limit.

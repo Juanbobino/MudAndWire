@@ -572,13 +572,15 @@ func _cannon() -> void:
 	_nav_button("Shell", func(): aim_requested.emit("he"), unavailable, aiming == "he")
 	_nav_button("Gas", func(): aim_requested.emit("gas"), unavailable, aiming == "gas")
 	_nav_button("Smoke", func(): aim_requested.emit("smoke"), unavailable, aiming == "smoke")
+	_nav_button("Bombard", func(): aim_requested.emit("barrage"), Game.artillery.barrage_blocker() != "", aiming == "barrage")
 	_nav_button("More", func(): _toggle("more"), false, tab == "more")
 	if tab == "more":
 		_para("Each shot uses one artillery shell. Shells arrive automatically, one every %ds, up to %d." % [roundi(Game.artillery.SHELL_INTERVAL), side.shellCapacity])
 		_para("Choose a shell type, then click a target on the battlefield. Gas follows the wind shown by the flags. Smoke screens sight lines. Enemy casualties inside concealed trenches remain uncertain.")
 		_button("Company Journal", func(): journal_requested.emit(""), false, _row())
 	else:
-		_para("Choose a shell type, then click its target. One shell per shot. Check the flags before firing gas.")
+		_para("Choose a shell type, then click its target. One shell per shot. Check the flags before firing gas. Bombard fires up to %d shells along the line either side of the mark (at least %d in hand); the gun then needs %ds." % [
+			Artillery.BARRAGE_MAX, Artillery.BARRAGE_MIN, roundi(Artillery.BARRAGE_RELOAD)])
 
 
 func _hq() -> void:

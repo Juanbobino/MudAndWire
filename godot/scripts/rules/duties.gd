@@ -1010,6 +1010,10 @@ func queue_hospital_evac(patient: Variant) -> void:
 			or patient.role in ["down", "retreat", "hospital", "work", "assault"] or rest_role(patient) \
 			or G.hospitalRuns.any(func(r): return r.patient == patient.id):
 		return
+	if G.seconds < float(patient.get("evacAt", 0.0)):
+		# Field dressing first, where he was hit, while bearers are found.
+		patient.evacWaiting = "Being dressed where he fell"
+		return
 	var from := clampi(patient.t, 0, G.F)
 	if not hospital_route_clear(from):
 		return

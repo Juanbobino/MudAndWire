@@ -392,7 +392,7 @@ func _process(delta: float) -> void:
 	aim_hint.visible = _aiming != ""
 	if aim_hint.visible:
 		aim_label.text = {"he": "Click the battlefield to place the shell", "gas": "Click the battlefield to place the gas shell",
-			"smoke": "Click the battlefield to place the smoke screen"}.get(_aiming, "Click a target")
+			"smoke": "Click the battlefield to place the smoke screen", "barrage": "Click the stretch of line to bombard"}.get(_aiming, "Click a target")
 		aim_hint.position = Vector2((size.x - aim_hint.size.x) / 2.0, 58)
 	_auto_open()
 	JournalPanel.record_snapshot()

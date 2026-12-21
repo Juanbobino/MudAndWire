@@ -1017,6 +1017,13 @@ func daylight() -> float:
 	return clampf(0.5 - 0.5 * cos((hour - 2.0) / 24.0 * TAU), 0.0, 1.0)
 
 
+## The light the battlefield is drawn in: the sun's daylight, but never
+## brighter than the night overlay allows, so men and ground darken together
+## at dusk instead of the men staying lit under a night sky.
+func scene_light() -> float:
+	return minf(daylight(), lerpf(1.0, 0.08, night_strength() / 0.68))
+
+
 func set_speed(index: int) -> void:
 	G.timeSpeed = SPEEDS[clampi(index, 0, SPEEDS.size() - 1)]
 

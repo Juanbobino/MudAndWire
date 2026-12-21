@@ -2,8 +2,9 @@ class_name GroundMist
 extends Node3D
 ## The morning mist: before first light it settles thin and low over the
 ## whole field, lies thickest about stand-to, and burns off by mid-morning.
-## It only lies on the ground for the eye; the rules' weather fog (G.fog)
-## is separate. Uses the drifting-mist shader of RearFog.
+## The rules' mist (G.fog: the dawn mist that hides an attack, or the
+## sandbox's) lies thicker still, up to FOG_WEIGHT. Uses the drifting-mist
+## shader of RearFog.
 
 const S := TrenchTerrain.S
 ## Heights (world units) and weight of its two layers.
@@ -13,6 +14,8 @@ const GATHER := 4.0
 const FULL := 5.5
 const THINS := 7.0
 const GONE := 9.0
+## How much thicker than the eye-only morning haze a full rules mist lies.
+const FOG_WEIGHT := 2.6
 
 var _layers: Array[MeshInstance3D] = []
 
@@ -54,7 +57,7 @@ static func weight(hour: float) -> float:
 func refresh(light: Color) -> void:
 	if Game.G.is_empty():
 		return
-	var w := weight(Game.G.dayMinute / 60.0) * (0.5 if Game.is_rain() else 1.0)
+	var w := maxf(weight(Game.G.dayMinute / 60.0) * (0.5 if Game.is_rain() else 1.0), float(Game.G.get("fog", 0.0)) * FOG_WEIGHT)
 	visible = w > 0.01
 	if not visible:
 		return

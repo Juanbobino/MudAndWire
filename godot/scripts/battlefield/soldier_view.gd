@@ -316,7 +316,9 @@ static func surrender_frame(team: String, phase_index: int) -> Dictionary:
 	var body := "<defs><clipPath id=\"torso\"><rect x=\"-12\" y=\"-18\" width=\"26\" height=\"%.1f\"/></clipPath><clipPath id=\"head\"><rect x=\"-12\" y=\"-18\" width=\"26\" height=\"10.5\"/></clipPath></defs>" % (20.5 if phase_index < 0 else 21.0)
 	var bob := 0.0
 	if phase_index < 0:
-		body += base
+		# Standing: the crew figure's legs, below the tunic.
+		body += "<defs><clipPath id=\"legs\"><rect x=\"-12\" y=\"2\" width=\"26\" height=\"20\"/></clipPath></defs>"
+		body += "<g clip-path=\"url(#legs)\">%s</g>" % base
 	else:
 		var legs := _walker_legs(art, float(phase_index) / WALK_PHASES, 1.0, 0.0)
 		bob = legs.bob
@@ -326,13 +328,18 @@ static func surrender_frame(team: String, phase_index: int) -> Dictionary:
 			body += "<path d=\"%s\" stroke=\"%s\" stroke-width=\"3.55\"/>" % [leg.seam, art.outline]
 			body += "<path d=\"%s\" stroke=\"%s\" stroke-width=\"2\"/>" % [leg.seam, art.shade if side == "far" else art.cloth]
 			body += "<path d=\"%s\" stroke=\"%s\" stroke-width=\"2.2\"/>" % [leg.boot, art.boot]
-		body += "</g><g transform=\"translate(0 %.2f)\"><g clip-path=\"url(#torso)\">%s</g></g>" % [bob, base]
-	# The arms up, elbows out, hands open above the helmet.
-	var arms := "M-2.5 %.2fL-5.5 %.2f -3.5 %.2fM2.5 %.2fL5.5 %.2f 3.5 %.2f" % [-5.5 + bob, -11 + bob, -17 + bob, -5.5 + bob, -11 + bob, -17 + bob]
-	body += "<path d=\"%s\" fill=\"none\" stroke=\"#302e25\" stroke-width=\"3.3\" stroke-linejoin=\"round\" stroke-linecap=\"round\"/>" % arms
+		body += "</g>"
+	# A plain tunic, no weapon and no arms of its own, belted at the waist.
+	body += "<g transform=\"translate(0 %.2f)\">" % bob
+	body += "<path d=\"M-3.3 -8.2 L3.3 -8.2 L3.9 2.6 L-3.9 2.6 Z\" fill=\"%s\" stroke=\"%s\" stroke-width=\"0.9\" stroke-linejoin=\"round\"/>" % [cloth, art.outline]
+	body += "<rect x=\"-3.8\" y=\"-0.4\" width=\"7.6\" height=\"1.2\" fill=\"%s\"/>" % art.outline
+	body += "</g>"
+	# Hands up to the height of the helmet, elbows out at the shoulders.
+	var arms := "M-2.8 %.2fL-6.0 %.2f -5.7 %.2fM2.8 %.2fL6.0 %.2f 5.7 %.2f" % [-7.2 + bob, -8.6 + bob, -13.4 + bob, -7.2 + bob, -8.6 + bob, -13.4 + bob]
+	body += "<path d=\"%s\" fill=\"none\" stroke=\"%s\" stroke-width=\"3.3\" stroke-linejoin=\"round\" stroke-linecap=\"round\"/>" % [arms, art.outline]
 	body += "<path d=\"%s\" fill=\"none\" stroke=\"%s\" stroke-width=\"2.1\" stroke-linejoin=\"round\" stroke-linecap=\"round\"/>" % [arms, cloth]
 	body += "<g transform=\"translate(0 %.2f)\"><g clip-path=\"url(#head)\">%s</g></g>" % [bob, base]
-	body += "<g fill=\"%s\"><rect x=\"-4.6\" y=\"%.2f\" width=\"2.2\" height=\"2.4\"/><rect x=\"2.4\" y=\"%.2f\" width=\"2.2\" height=\"2.4\"/></g>" % [skin, -19.2 + bob, -19.2 + bob]
+	body += "<g fill=\"%s\" stroke=\"%s\" stroke-width=\"0.5\"><rect x=\"-6.8\" y=\"%.2f\" width=\"2.2\" height=\"2.3\"/><rect x=\"4.6\" y=\"%.2f\" width=\"2.2\" height=\"2.3\"/></g>" % [skin, art.outline, -15.6 + bob, -15.6 + bob]
 	var rect := Rect2(-12.0, -21.0, 26.0, 41.0)
 	var k: float = art.scale / Config.SHEET_SCALE / 34.0
 	var w := ceili(rect.size.x * k)

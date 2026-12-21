@@ -290,7 +290,7 @@ func _process(delta: float) -> void:
 		return
 	var light := _light_colour()
 	rear.crew.light = light
-	NightDim.apply(NightDim.tint_for(Game.daylight()).lerp(Color.WHITE, atmosphere.lightning * 0.8))
+	NightDim.apply(NightDim.tint_for(Game.scene_light()).lerp(Color.WHITE, atmosphere.lightning * 0.8))
 	var alive := {}
 	for s in Game.G.men:
 		if not s.alive or s.role == "reserve":
@@ -309,7 +309,7 @@ func _process(delta: float) -> void:
 		if s.side == 1 and s.role == "raid" and Game.G.eraid != null:
 			view.visible = Game.raids.enemy_raider_visible(s)
 		else:
-			view.visible = (s.side == 0 or Game.vision.target_detected(0, s) or _at_the_lip(s) or _manning_fire(s)) \
+			view.visible = (s.side == 0 or Game.vision.target_detected(0, s) or _at_the_lip(s) or _manning_fire(s) or _lingering(s) > 0.0) \
 				and not duty.get("hidden", false) and not (s.side == 1 and s.t >= 0 and RearFog.hides(s.t))
 		if not view.visible:
 			continue
@@ -595,22 +595,35 @@ func _hand_to_hand(s: Dictionary, pose: Dictionary) -> Dictionary:
 			if me.distance_to(v) < me.distance_to(foe):
 				foe = v
 	var age: float = Game.G.seconds - float(s.get("meleeAt", -100.0))
+	# Every move is along the trench, so he stays down on its floor: his
+	# distance out from its centre-line is kept, only his place along it
+	# changes. Off the line, the trench walls would lift him up onto the top.
+	var t: int = _fight_trench(s)
+	var off: float = base.x - Game.trench_x_at(t, base.y)
+	var along := func(y: float) -> Vector2: return Vector2(Game.trench_x_at(t, y) + off, y)
 	if age < LUNGE:
 		foe = Vector2(s.meleeX, s.meleeY)
-		var gap := me.distance_to(foe)
-		var lunge := minf(maxf(0.0, gap - 4.0), 14.0) * sin(PI * age / LUNGE) - GUARD_BACK * (1.0 - sin(PI * age / LUNGE))
-		var at := me + (foe - me).normalized() * lunge
+		var dy := foe.y - me.y
+		var reach := minf(maxf(0.0, absf(dy) - 4.0), 10.0) * sin(PI * age / LUNGE) - GUARD_BACK * (1.0 - sin(PI * age / LUNGE))
+		var at: Vector2 = along.call(me.y + signf(dy if dy != 0.0 else 1.0) * reach)
 		shown.x = at.x
 		shown.y = at.y
 	if foe != Vector2.INF:
 		var faces_right := foe.x > me.x
 		shown.flip = faces_right == (s.side == 1)
 		if age >= LUNGE:
-			# On guard a pace back from his man, so the two stand apart.
-			var back := Vector2(shown.x, shown.y) - Vector2(signf(foe.x - me.x), 0.0) * GUARD_BACK
+			# On guard a pace back along the trench from his man.
+			var dy2 := foe.y - me.y
+			var back: Vector2 = along.call(shown.y - signf(dy2 if dy2 != 0.0 else 1.0) * GUARD_BACK)
 			shown.x = back.x
 			shown.y = back.y
 	return shown
+
+
+## The trench a man in the close fight is fighting in.
+func _fight_trench(s: Dictionary) -> int:
+	var a = Game.G.assault[s.side] if s.role == "assault" else null
+	return int(a.to) if a != null else clampi(int(s.t), 0, Config.XS.size() - 1)
 
 
 ## Seconds of a bayonet lunge, out and back.
@@ -683,13 +696,16 @@ func _presented(s: Dictionary, pose: Dictionary) -> Dictionary:
 	var defending: bool = threat != null and threat.to == s.t and not threat.engaged
 	var fired: bool = _at_the_lip(s)
 	if s.side == 1 and Game.vision.shelter(s, pose).protected:
-		if not fired and not defending:
+		var linger := _lingering(s)
+		if not fired and not defending and linger <= 0.0:
 			return pose
 		var lip: Vector2 = TrenchTerrain.across(s.t, pose.y, 19.0).p
 		var shown := pose.duplicate()
 		shown.x = lip.x
 		shown.y = lip.y
-		shown.peek = maxf(0.02, peek_amount(s, defending))
+		# Between shots he keeps his helmet and eyes over the parapet, watching,
+		# and only sinks out of sight once he has been quiet a while.
+		shown.peek = maxf(0.02, maxf(peek_amount(s, defending), LINGER_PEEK * linger))
 		shown.lift = 1.5 * TrenchTerrain.LIFT
 		return shown
 	# Only the front line stands to on the fire step; the support and reserve
@@ -769,6 +785,24 @@ static func peek_amount(s: Dictionary, defending: bool) -> float:
 	return smoothstep(0.0, 1.0, amount)
 
 
+## After firing, an enemy rifleman watches over his parapet, helmet and eyes
+## showing (LINGER_PEEK of the full rise), for LINGER seconds, sinking out
+## of sight over the last LINGER_FADE.
+const LINGER := 14.0
+const LINGER_FADE := 3.0
+const LINGER_PEEK := 0.3
+
+
+## How much he is still watching after his last shot: 1 fully, 0 gone.
+func _lingering(s: Dictionary) -> float:
+	if s.side != 1 or s.role != "line" or s.wounded:
+		return 0.0
+	var since: float = Game.G.seconds - float(s.get("visionFiredAt", -100.0))
+	if since < 0.0 or since >= LINGER:
+		return 0.0
+	return 1.0 - smoothstep(LINGER - LINGER_FADE, LINGER, since)
+
+
 func _at_the_lip(s: Dictionary) -> bool:
 	var now: float = Game.G.seconds
 	if now - float(s.get("visionFiredAt", -100.0)) < DUCK_AFTER and s.role == "line":
@@ -830,7 +864,7 @@ func _update_prisoners(delta: float, light: Color) -> void:
 
 ## A flat ring on the ground, scaled to a radius in map units.
 ## The field gun's aiming mark, by shell: high explosive, smoke, gas.
-const AIM_COLOURS := {"he": Color("#f2c66d"), "artillery": Color("#f2c66d"), "smoke": Color("#e2ded2"), "gas": Color("#cdd67e")}
+const AIM_COLOURS := {"he": Color("#f2c66d"), "artillery": Color("#f2c66d"), "barrage": Color("#f0955a"), "smoke": Color("#e2ded2"), "gas": Color("#cdd67e")}
 ## Room round the scatter circle for the outer ticks (the mark's quad is
 ## this much wider than the circle).
 const AIM_MARGIN := 1.25
@@ -918,11 +952,12 @@ func _place_ring(ring: MeshInstance3D, p: Vector2, radius: float, kind := "he", 
 ## The scatter circle under the cursor while aiming, and the last target for 15 s.
 func _update_rings() -> void:
 	var G := Game.G
-	if aiming != "" and Game.artillery.gun_blocker() != "":
+	if aiming != "" and (Game.artillery.barrage_blocker() if aiming == "barrage" else Game.artillery.gun_blocker()) != "":
 		set_aim("")
 	if aiming != "":
 		var p := rig.screen_to_map(get_viewport().get_mouse_position())
-		_place_ring(_aim_ring, p, Game.artillery.scatter(p.x, p.y), aiming)
+		var r := Game.artillery.scatter(p.x, p.y) + (Artillery.BARRAGE_SPREAD if aiming == "barrage" else 0.0)
+		_place_ring(_aim_ring, p, r, aiming)
 	else:
 		_aim_ring.visible = false
 	var last = G.get("lastArtilleryTarget")
@@ -1111,14 +1146,14 @@ func set_aim(kind: String) -> void:
 
 
 func _light_colour() -> Color:
-	var day := Game.daylight()
+	var day := Game.scene_light()
 	var light := Color(0.42, 0.44, 0.55).lerp(Color.WHITE, smoothstep(0.15, 0.6, day))
 	# Lightning shows the men up, a cold white, for an instant.
 	return light.lerp(Color(0.95, 0.97, 1.0), atmosphere.lightning * 0.8)
 
 
 func _update_daylight() -> void:
-	var day := Game.daylight()
+	var day := Game.scene_light()
 	# Rain overcast (rainLightLevels): a grey, flatter light.
 	var shade := atmosphere.rain_shade
 	# With the linear tone mapper a sunlit face should land near its own colour.
@@ -1147,7 +1182,10 @@ func _unhandled_input(event: InputEvent) -> void:
 		if aiming != "" and event.pressed and event.button_index in [MOUSE_BUTTON_LEFT, MOUSE_BUTTON_RIGHT]:
 			if event.button_index == MOUSE_BUTTON_LEFT:
 				var p := rig.screen_to_map(event.position)
-				Game.artillery.cannon_at(p.x, p.y, aiming)
+				if aiming == "barrage":
+					Game.artillery.bombard_at(p.x, p.y)
+				else:
+					Game.artillery.cannon_at(p.x, p.y, aiming)
 			set_aim("")
 			get_viewport().set_input_as_handled()
 			return

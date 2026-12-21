@@ -618,6 +618,9 @@ func wound(s: Dictionary, x: float, y: float, cause: String, gas := false) -> vo
 			s.bleed = 0.0
 		if s.side == 0:
 			Game.msg("%s is overcome by gas." % label(s) if gas else "%s is %s wounded %s." % [label(s), "badly" if s.severe else "lightly", cause])
+			# He is dressed where he fell before anyone moves him (EVAC_WAIT).
+			var wait: Array = EVAC_WAIT.severe if s.severe else EVAC_WAIT.light
+			s.evacAt = G.seconds + Game.rnd(wait[0], wait[1])
 			if not contact:
 				Game.duties.queue_hospital_evac(s)
 	if s.side == 0:
@@ -822,9 +825,11 @@ func assault_soldier_position(a: Dictionary, s: Dictionary) -> Dictionary:
 		var phase: float = a.engageTime * 1.2 + s.id * 0.7
 		var step_phase: float = fmod(a.engageTime + s.id * 0.83, 5.8)
 		var direction := 1.0 if a.side == 0 else -1.0
+		# Pressing along the trench floor: a short shuffle forward and back,
+		# never up its walls.
 		var step := sin(step_phase / 1.8 * PI) if step_phase < 1.8 else 0.0
-		var y: float = lane.y + sin(phase) * 2.0 + step * 4.0
-		return {"x": Game.trench_x_at(a.to, y) - direction * 7.0 + step * direction * 3.0, "y": y, "walk": step_phase < 1.8}
+		var y: float = lane.y + sin(phase) * 1.2 * step
+		return {"x": Game.trench_x_at(a.to, y) - direction * (7.0 - step * 2.0), "y": y, "walk": step_phase < 1.8}
 	if not lane.has("ladder"):
 		return _covered(lane, s.id, Vector2(lane.x, lane.y), Vector2(lane.targetX, lane.y), a.pos,
 			maxf(1.0, a.get("crossTime", 40.0)))
@@ -940,6 +945,10 @@ func _covered(lane: Dictionary, id: int, from: Vector2, to: Vector2, q: float, s
 		t -= holds[k]
 	return {"x": to.x, "y": to.y}
 
+
+## Seconds a wounded man waits, being dressed where he fell, before he is
+## walked or carried back to the aid post.
+const EVAC_WAIT := {"light": [25.0, 40.0], "severe": [45.0, 75.0]}
 
 ## Most of a crossing a man may spend in cover.
 const COVER_SHARE := 0.35
