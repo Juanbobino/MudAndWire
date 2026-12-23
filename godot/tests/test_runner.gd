@@ -79,7 +79,7 @@ func _ready() -> void:
 		_test_enemy_peek,
 		_test_sandbox,
 		_test_review_fixes,
-		_test_broken_works, _test_no_teleport,
+		_test_broken_works, _test_fill_holes, _test_no_teleport,
 		_test_soak,
 	]
 	# --shard=I/N runs every Nth test from the Ith, so N copies started
@@ -2070,6 +2070,53 @@ func _test_broken_works() -> void:
 	check(is_equal_approx(TrenchTerrain.relief_at(middle), whole), "repaired, it is clear again")
 	G.craters.clear()
 	TrenchTerrain.find_breaches()
+
+
+## Men sent to repair a trench walk to its shell holes and fill them one after
+## the other; a repaired connection loses its holes too.
+func _test_fill_holes() -> void:
+	var G := _quiet_game()
+	var D := Game.duties
+	G.craters.clear()
+	for y in [150.0, 300.0]:
+		Game.artillery.add_crater(Game.trench_x_at(1, y), y)
+	Game.artillery.add_crater(500.0, 260.0)
+	check(D.holes_in(1).size() == 2 and D.holes_in(2).is_empty(), "the holes belong to the trench they broke")
+	check(D.work_block("repair", 1) != "Already serviceable", "a holed trench can be repaired though its parapet stands")
+	var men: Array = Game.in_t(1, 0).filter(func(s): return s.role == "line").slice(0, 2)
+	Game.set_selection(men.map(func(s): return s.id))
+	check(D.order_selection_work("parapet") == 2, "two men are sent to fill them")
+	run_for(60.0, func(): return men.all(func(s): return D.work_ready(s)))
+	var at := Game.pos_of(men[0])
+	var hole: Dictionary = D._nearest_holes(1, Vector2(at.x, at.y))[0]
+	check(Vector2(at.x - hole.x, at.y - hole.y).length() < 40.0, "they stand at a hole")
+	var worst := 0.0
+	var last := Vector2(at.x, at.y)
+	for i in 4000:
+		Game.tick(0.1)
+		var p := Game.pos_of(men[0])
+		# (Out of sight asleep in the dugout, where he is kept is no matter.)
+		if not p.get("hidden", false):
+			worst = maxf(worst, last.distance_to(Vector2(p.x, p.y)))
+		last = Vector2(p.x, p.y)
+		if men.all(func(s): return s.role == "line"):
+			break
+	check(D.holes_in(1).is_empty() and G.craters.size() == 1, "both are filled; the hole in the open stays")
+	check(men.all(func(s): return s.role == "line"), "and the men go back to their places")
+	check(worst < 6.0, "on foot all the way (longest step %.1f)" % worst)
+	# With stores, a working party does it faster.
+	Game.artillery.add_crater(Game.trench_x_at(1, 200.0), 200.0)
+	G.sides[0].ammo = 40
+	check(D.start_trench_work("repair", 1), "a working party can fill it too")
+	run_for(200.0, func(): return G.trenches[1].project == null)
+	check(D.holes_in(1).is_empty(), "and does")
+	# A connection dug out again.
+	var mid := Combat.route_point(Game.connection_travel_points(0, 1, "top"), 0.4)
+	Game.artillery.add_crater(mid.x, mid.y)
+	G.links[0].routes.top.hp = 60.0
+	D.order_route_repair(0, "top")
+	run_for(300.0, func(): return G.links[0].routes.top.hp >= 100)
+	check(G.craters.size() == 1, "a repaired connection loses its shell holes")
 
 
 func _test_no_teleport() -> void:

@@ -573,8 +573,8 @@ func _build_works() -> void:
 		_choice(_line_name(t), t == work_trench, func(): work_trench = t, "", picker)
 	_live_label(func():
 		var T: Dictionary = Game.G.trenches[work_trench]
-		return "Parapet %d%% · level %d · wire %d%% · water %d%%\nDugout %s · drainage %s · observation post %s · machine guns %d" % [
-			roundi(T.cond), T.upgrade, roundi(T.wire), roundi(T.water), "yes" if T.dugout else "no",
+		return "Parapet %d%% · shell holes %d · level %d · wire %d%% · water %d%%\nDugout %s · drainage %s · observation post %s · machine guns %d" % [
+			roundi(T.cond), D.holes_in(work_trench).size(), T.upgrade, roundi(T.wire), roundi(T.water), "yes" if T.dugout else "no",
 			"yes" if T.drain else "no", "yes" if T.op else "no", D.gun_count(work_trench)], false)
 	_live_label(func():
 		var p = Game.G.trenches[work_trench].project

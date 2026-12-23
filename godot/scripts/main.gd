@@ -437,6 +437,14 @@ func _parse_capture_args() -> void:
 		Game.G.trenches[1].cond = 60.0
 		Game.set_selection(Game.in_t(1, 0).filter(func(s): return s.role == "line").slice(0, 2).map(func(s): return s.id))
 		Game.duties.order_selection_work("parapet")
+	if "--filling" in OS.get_cmdline_user_args():
+		# Two men sent to fill two shell holes in the second line.
+		for y in [190.0, 330.0]:
+			Game.artillery.add_crater(Game.trench_x_at(1, y), y)
+		Game.G.trenches[1].cond = 60.0
+		Game.set_selection(Game.in_t(1, 0).filter(func(s): return s.role == "line").slice(0, 2).map(func(s): return s.id))
+		if not "--select-only" in OS.get_cmdline_user_args():
+			Game.duties.order_selection_work("parapet")
 	if "--dugouts" in OS.get_cmdline_user_args():
 		for t in [0, 1, 2]:
 			Game.G.trenches[t].dugout = true

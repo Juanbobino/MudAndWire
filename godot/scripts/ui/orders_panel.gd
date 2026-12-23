@@ -335,6 +335,7 @@ func _more_key(men: Array, t: int) -> String:
 	var parts: Array = [Game.combat.can_recall(), men.size()]
 	if t >= 0 and t <= G.F:
 		parts.append(roundi(G.trenches[t].cond))
+		parts.append(Game.duties.holes_in(t).size())
 	for s in men:
 		parts.append(s.role)
 	if G.reconPlan != null:
@@ -372,8 +373,9 @@ func _more_section(men: Array, t: int) -> void:
 		_button("Return to firing line", D.order_back_to_line, not G.running, row)
 	if one_line:
 		var T: Dictionary = G.trenches[t]
-		if T.cond < 100:
-			_button("Rebuild parapet · %d%% condition" % roundi(T.cond), func(): D.order_selection_work("parapet"), not G.running, row)
+		var holes: int = D.holes_in(t).size()
+		if T.cond < 100 or holes > 0:
+			_button(("Repair trench · %d%% parapet" % roundi(T.cond)) + (" · %d shell hole%s" % [holes, "" if holes == 1 else "s"] if holes > 0 else ""), func(): D.order_selection_work("parapet"), not G.running, row)
 		if t > 0 and not _route_sound(t - 1):
 			_button("Repair rear connection · %d%% condition" % _route_hp(t - 1), func(): D.order_selection_work("linkRear"), not G.running, row)
 		if t < G.F and not _route_sound(t):

@@ -872,7 +872,7 @@ static func breach_art(b: Dictionary) -> String:
 
 ## A small hole (grenade, gas or smoke) in the floor or wall of a trench.
 static func pit_art(c: Dictionary) -> String:
-	return breach_art({"x": c.x, "y": c.y, "radius": minf(float(c.radius), 7.0) * 0.8, "seed": float(int(c.get("seed", 1)) % 628) / 100.0})
+	return breach_art({"x": c.x, "y": c.y, "radius": minf(float(c.radius), 7.0) * 0.8 * (1.0 - 0.6 * TrenchTerrain.mend_stage(c)), "seed": float(int(c.get("seed", 1)) % 628) / 100.0})
 
 
 static func damage_art() -> String:
@@ -1058,6 +1058,7 @@ static func wire_svg(bounds: Rect2) -> String:
 static func ground_key() -> String:
 	var G := Game.G
 	var parts := [central_sap_built(), G.F, G.craters.size(), G.craters.back().seed if not G.craters.is_empty() else 0, Game.raids.sap_drawn()]
+	parts.append(G.craters.reduce(func(sum, c): return sum + TrenchTerrain.mend_stage(c), 0.0))
 	for T in G.trenches:
 		parts.append("%d/%d/%d/%d/%d/%s" % [T.upgrade, int(T.dugout), floori(T.get("water", 0.0) / 5.0), floori(T.consol), int(T.get("captured", false)),
 			",".join(T.wireSections.map(func(v): return str(floori(v))))])

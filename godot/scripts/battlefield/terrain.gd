@@ -412,6 +412,11 @@ const MAX_BREACHES := 64
 const SITE_REACH := 38.0
 
 
+## How far a hole is filled, in steps coarse enough to repaint for.
+static func mend_stage(c: Dictionary) -> float:
+	return floorf(clampf(float(c.get("mend", 0.0)), 0.0, 1.0) * 6.0) / 6.0
+
+
 ## Whether a shell hole broke into the works rather than open ground.
 static func breaks_works(c: Dictionary) -> bool:
 	if c.get("old", false) or float(c.radius) < 9.0:
@@ -459,8 +464,10 @@ static func find_breaches() -> void:
 			break
 		var c: Dictionary = Game.G.craters[k]
 		if breaks_works(c) and not in_link_site(Vector2(c.x, c.y), sites):
-			list.append({"x": float(c.x), "y": float(c.y), "radius": float(c.radius) * 1.3, "bowl": float(c.radius) * 0.68,
-				"fill": 2.6, "seed": float(int(c.seed) % 628) / 100.0})
+			# As men fill it the hole closes in and its walls come up, by stages.
+			var open := 1.0 - mend_stage(c)
+			list.append({"x": float(c.x), "y": float(c.y), "radius": float(c.radius) * 1.3 * (0.45 + 0.55 * open),
+				"bowl": float(c.radius) * 0.68 * open, "fill": 2.6 * open, "seed": float(int(c.seed) % 628) / 100.0})
 	if list == breaches:
 		return
 	breaches = list

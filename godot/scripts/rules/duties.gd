@@ -10,7 +10,7 @@ extends RefCounted
 
 const WORKS := {
 	"repair": {"name": "Repair parapet", "men": 2, "ammo": 3, "rations": 2, "dur": 60.0,
-		"note": "Restores 40% of the parapet."},
+		"note": "Restores 40% of the parapet and fills two or three shell holes."},
 	"upgrade": {"name": "Upgrade trench", "men": 3, "ammo": 8, "rations": 5, "dur": 120.0,
 		"note": "Each level cuts shell damage by 12%, up to level 3."},
 	"wire": {"name": "Lay barbed wire", "men": 2, "ammo": 4, "rations": 0, "dur": 90.0,
@@ -28,6 +28,12 @@ const WORKS := {
 }
 const WORK_ORDER: Array[String] = ["repair", "upgrade", "wire", "dugout", "op", "drain", "mgBuild", "mgRebuild"]
 const GUN_LIMIT := 3
+## Share of a shell hole one man fills in a second: a selected party digging
+## without stores, and a working party with timber and sandbags.
+const FILL_BY_HAND := 1.0 / 90.0
+const FILL_WITH_STORES := 1.0 / 40.0
+## The enemy's own men fill theirs, slowly, while they are left alone.
+const FILL_ENEMY := 1.0 / 500.0
 ## MW_REST: how long men sleep, and how long they take to wake.
 const REST := {"frontMin": 20.0, "frontMax": 42.0, "rearMin": 100.0, "rearMax": 180.0, "wakeFront": 4.0, "wakeDugout": 6.0}
 const REST_ROLES: Array[String] = ["sleep", "waking", "restTravel"]
@@ -169,6 +175,15 @@ func assign_work_party(crew: Array, job: Dictionary) -> float:
 					break
 			choices.sort_custom(func(a, b): return a.total < b.total)
 			route = choices[0] if not choices.is_empty() else work_route([start])
+		elif job.get("fills", false) and not holes_in(s.t).is_empty():
+			# To the nearest hole, three men at most to each.
+			var holes := _nearest_holes(s.t, start)
+			_walk_to_hole(s, holes[mini(floori(j / 3.0), holes.size() - 1)], j % 3, home)
+			s.role = "work"
+			s.job = job.duplicate()
+			Game.clear_billet_movement(s)
+			latest = maxf(latest, G.adminSeconds + s.workTravel.duration)
+			continue
 		else:
 			var occupied := Game.reserved_waiting_spots(s.t, ids)
 			var preferred_y := 258.0 + (j - (crew.size() - 1) / 2.0) * 35.0
@@ -192,6 +207,81 @@ func assign_work_party(crew: Array, job: Dictionary) -> float:
 	return latest
 
 
+# ---------- filling shell holes in the trenches ----------
+
+## The trench a shell hole has broken into, or -1.
+static func trench_of_hole(c: Dictionary) -> int:
+	if c.get("old", false):
+		return -1
+	for t in Config.XS.size():
+		if absf(c.x - Game.trench_x_at(t, clampf(c.y, 0.0, 520.0))) < 26.0 + float(c.radius) * 0.75:
+			return t
+	return -1
+
+
+## The shell holes still open in trench t.
+func holes_in(t: int) -> Array:
+	return G.craters.filter(func(c): return trench_of_hole(c) == t)
+
+
+func _nearest_holes(t: int, from: Vector2) -> Array:
+	var holes := holes_in(t)
+	holes.sort_custom(func(a, b): return from.distance_squared_to(Vector2(a.x, a.y)) < from.distance_squared_to(Vector2(b.x, b.y)))
+	return holes
+
+
+## Sends a man along the trench floor to the edge of a hole.
+func _walk_to_hole(s: Dictionary, hole: Dictionary, slot: int, home: Dictionary) -> void:
+	var p := Game.pos_of(s)
+	var start := Vector2(p.x, p.y)
+	var side: float = [-0.75, 0.75, -1.6][slot % 3]
+	var y := clampf(hole.y + side * maxf(float(hole.radius), 12.0), 8.0, 512.0)
+	var route := work_route([start] + Game.trench_route_points(s.t, start.y, y))
+	s.workTravel = {
+		"phase": "out", "home": home.duplicate(), "pts": route.pts, "hole": [hole.x, hole.y], "slot": slot,
+		"startedAt": G.adminSeconds, "duration": work_travel_duration(s, route),
+	}
+
+
+## One man's digging: he fills the hole he stands at, and goes on to the next
+## when it is done.
+func _fill_hole(s: Dictionary, amount: float) -> void:
+	var trip: Dictionary = s.workTravel
+	for c in G.craters:
+		if trip.has("hole") and is_equal_approx(c.x, trip.hole[0]) and is_equal_approx(c.y, trip.hole[1]):
+			fill(c, amount)
+			return
+	var next := _nearest_holes(s.t, Vector2(trip.pts[-1].x, trip.pts[-1].y))
+	if not next.is_empty():
+		_walk_to_hole(s, next[0], int(trip.get("slot", s.id % 2)), trip.home)
+
+
+## Fills a share of a hole (big ones take longer); filled, it is gone.
+func fill(c: Dictionary, amount: float) -> void:
+	c.mend = float(c.get("mend", 0.0)) + amount * 18.0 / maxf(float(c.radius), 6.0)
+	if c.mend >= 1.0:
+		remove_holes(func(q): return is_same(q, c))
+
+
+func remove_holes(gone: Callable) -> void:
+	var before: int = G.craters.size()
+	G.craters = G.craters.filter(func(c): return not gone.call(c))
+	if G.craters.size() != before:
+		Game.craters_changed.emit()
+
+
+## With a connection dug out again, the holes along it are gone.
+func _clear_route_holes(i: int, kind: String) -> void:
+	var pts: Array = Game.connection_travel_points(i, i + 1, kind)
+	remove_holes(func(c):
+		if c.get("old", false) or trench_of_hole(c) >= 0:
+			return false
+		for k in pts.size() - 1:
+			if MapArt.seg_dist(Vector2(c.x, c.y), pts[k], pts[k + 1]) < 26.0 + float(c.radius) * 0.75:
+				return true
+		return false)
+
+
 ## Ports returnFromWork(): retrace the walked route back to the billet.
 func return_from_work(s: Variant) -> void:
 	if s == null or not s.alive or s.role != "work":
@@ -205,7 +295,8 @@ func return_from_work(s: Variant) -> void:
 	var p := Game.pos_of(s)
 	var now := Vector2(p.x, p.y)
 	var path: Array = []
-	if trip != null and not trip.pts.is_empty():
+	# (From a shell hole he goes straight along the trench.)
+	if trip != null and not trip.pts.is_empty() and not trip.has("hole"):
 		var progress: float = clampf((G.adminSeconds - trip.startedAt) / trip.duration, 0.0, 1.0) if trip.duration > 0 else 1.0
 		path = route_prefix(trip.pts, path_length(trip.pts) * progress)
 		path.reverse()
@@ -287,7 +378,7 @@ func work_block(type: String, idx: int) -> String:
 		return "Not consolidated yet"
 	match type:
 		"repair":
-			if T.cond >= 100:
+			if T.cond >= 100 and holes_in(idx).is_empty():
 				return "Already serviceable"
 		"upgrade":
 			if T.upgrade >= 3:
@@ -338,7 +429,7 @@ func start_trench_work(type: String, idx: int) -> bool:
 			end_rest(x)
 			crew.append(x)
 	crew = crew.slice(0, W.men)
-	var arrives := assign_work_party(crew, {"type": "trenchWork", "idx": idx})
+	var arrives := assign_work_party(crew, {"type": "trenchWork", "idx": idx, "fills": type == "repair"})
 	G.sides[0].ammo -= W.ammo
 	Game.command.ration_change(-W.rations, "Trench work: " + W.name)
 	for x in crew:
@@ -390,6 +481,9 @@ func process_trench_projects() -> void:
 			"repair":
 				T.cond = minf(100.0, T.cond + 40)
 				note = "repaired to %d%%" % roundi(T.cond)
+				var left := holes_in(idx).size()
+				if left > 0:
+					note += ", with %d shell hole%s still to fill" % [left, "" if left == 1 else "s"]
 			"wire":
 				T.wire = minf(100.0, T.wire + 50)
 				Game.combat.sync_wire(idx)
@@ -433,7 +527,7 @@ func order_selection_work(kind: String) -> int:
 		Game.toast("Select fit riflemen in one line.")
 		return 0
 	var t: int = men[0].t
-	var job := {"type": "parapet", "idx": t}
+	var job := {"type": "parapet", "idx": t, "fills": true}
 	if kind != "parapet":
 		job = {"type": "link", "idx": t - 1 if kind == "linkRear" else t}
 		if job.idx < 0 or job.idx >= G.F:
@@ -484,6 +578,19 @@ func order_back_to_line() -> void:
 
 ## Ports the engineering block of simStep(): parapet and route repair parties dig.
 func engineering_step(step: float) -> void:
+	for t in G.trenches.size():
+		if t > G.F:
+			if G.trenches[t].supp <= 0 and not Game.in_t(t, 1).is_empty():
+				var open := holes_in(t)
+				if not open.is_empty():
+					fill(open[0], FILL_ENEMY * step)
+			continue
+		var p = G.trenches[t].project
+		if p != null and p.type == "repair" and p.has("workerIds"):
+			for id in p.workerIds:
+				var s = Game.by_id(id)
+				if s != null and work_ready(s):
+					_fill_hole(s, FILL_WITH_STORES * step)
 	var jobs := {}
 	for s in G.men:
 		if work_ready(s) and s.job != null and s.job.type in ["parapet", "link"]:
@@ -496,21 +603,26 @@ func engineering_step(step: float) -> void:
 		var job: Dictionary = j.job
 		var eff := 0.0
 		for s in j.men:
-			eff += 1.0 if s.fat < 70 else 0.6
+			var vigour := 1.0 if s.fat < 70 else 0.6
+			eff += vigour
+			if job.type == "parapet":
+				_fill_hole(s, FILL_BY_HAND * vigour * step)
 		var done := false
 		if job.type == "parapet":
 			var T: Dictionary = G.trenches[job.idx]
 			T.cond = minf(100.0, T.cond + 0.15 * eff * step)
-			done = T.cond >= 100
+			done = T.cond >= 100 and holes_in(job.idx).is_empty()
 		else:
 			var kind: String = job.get("route", Game.best_route(job.idx))
 			Game.combat.repair_route(job.idx, kind, 0.25 * eff * step)
 			done = G.links[job.idx].routes[kind].hp >= 100
+			if done:
+				_clear_route_holes(job.idx, kind)
 		if done:
 			for s in G.men.filter(func(s): return s.alive and s.role == "work" and s.job != null and s.job.type == job.type \
 					and s.job.idx == job.idx and s.job.get("route", "") == job.get("route", "")):
 				return_from_work(s)
-			Game.msg("The parapet of the %s is rebuilt." % Game.tn(job.idx) if job.type == "parapet" else "The communication trench is open again. Supply and movement resume.")
+			Game.msg("The %s is made good: its shell holes are filled and the parapet rebuilt." % Game.tn(job.idx) if job.type == "parapet" else "The communication trench is open again. Supply and movement resume.")
 
 
 # ---------- rest and dugouts (rest-and-dugouts.js) ----------
