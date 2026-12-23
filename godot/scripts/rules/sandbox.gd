@@ -24,6 +24,9 @@ const ACTIONS := {
 	"flare": ["Weather", "Fire a Very light"],
 	"enemy_flare": ["Weather", "Enemy flare"],
 	"assault": ["Enemy", "Assault now"],
+	"assault_rush": ["Enemy", "Assault: rush"],
+	"assault_steady": ["Enemy", "Assault: steady"],
+	"assault_cautious": ["Enemy", "Assault: cautious"],
 	"warned": ["Enemy", "Assault with warning"],
 	"buildup": ["Enemy", "Start a build-up"],
 	"eraid_wire": ["Enemy", "Raid: cut our wire"],
@@ -190,6 +193,8 @@ func _run(id: String) -> String:
 			return "the enemy sends up a flare."
 		"assault":
 			return _enemy_assault(0.5)
+		"assault_rush", "assault_steady", "assault_cautious":
+			return _enemy_assault(0.5, id.trim_prefix("assault_"))
 		"warned":
 			return _enemy_assault(-1.0)
 		"buildup":
@@ -345,7 +350,7 @@ func _run(id: String) -> String:
 
 ## An enemy assault: straight over (warning seconds >= 0), or with the usual
 ## ranging shell first (warning < 0).
-func _enemy_assault(warning: float) -> String:
+func _enemy_assault(warning: float, pace := "") -> String:
 	if G.assault[1] != null:
 		return "an enemy assault is already under way."
 	if G.F >= 5:
@@ -358,4 +363,5 @@ func _enemy_assault(warning: float) -> String:
 		G.ai.phase = "wait"
 		G.ai.timer = 6.0
 	G.ai.sandboxGo = true
+	G.ai.pace = pace
 	return "the enemy comes over." if warning >= 0.0 else "a ranging shell lands: the enemy will come over in about a minute."

@@ -925,6 +925,9 @@ func end_enemy_raid(r: Dictionary, why: String) -> void:
 		s.t = home
 		s.job = null
 		s.fixedSpot = null
+	if r.done and r.ids.any(func(id): return Game.by_id(id) != null and Game.by_id(id).alive):
+		# They have seen how our trench is held (Combat.enemy_pace).
+		G.ai.sawOurs = G.dayCount
 	record.finished = true
 	record.spotted = r.spotted
 	record.losses = maxi(0, record.strength - r.ids.filter(func(id): return Game.by_id(id) != null and Game.by_id(id).alive).size())

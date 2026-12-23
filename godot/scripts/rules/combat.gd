@@ -785,6 +785,22 @@ func pace_factor(a: Dictionary) -> float:
 	return lerpf(pace.thin, pace.massed, firepower(a.to))
 
 
+## The pace that suits a trench of this firepower.
+static func pace_for(fire: float) -> String:
+	return "rush" if fire < THIN_FIRE else ("cautious" if fire > HEAVY_FIRE else "steady")
+
+
+## The pace the enemy chooses against our front line. They judge it as we do
+## theirs: from across the wire they may be ENEMY_MISJUDGES men out either
+## way, unless a raiding party of theirs has got home from it since yesterday.
+func enemy_pace() -> String:
+	var t: int = G.F
+	var men: int = Game.in_t(t, 0).filter(func(s): return s.role in ["line", "mg"] and not s.wounded).size()
+	if G.dayCount - int(G.ai.get("sawOurs", -10)) > 1:
+		men = maxi(0, men + Game.rng.randi_range(-ENEMY_MISJUDGES, ENEMY_MISJUDGES))
+	return pace_for(firepower_of(men, guns(t).filter(func(g): return not g.mgDestroyed).size()))
+
+
 ## What scouting says of the trench the next assault goes for, or null when
 ## nobody has looked lately (Raids.note_garrison).
 func scouted_garrison() -> Variant:
@@ -800,7 +816,7 @@ func pace_advice() -> Dictionary:
 	if e == null:
 		return {"pace": "", "text": "Nobody has scouted their trench lately: you would be guessing. A night raid to scout it, a patrol or an aerial observer can tell you how strongly it is held."}
 	var fire := firepower_of((e.lo + e.hi) / 2.0, e.guns)
-	var pace := "rush" if fire < THIN_FIRE else ("cautious" if fire > HEAVY_FIRE else "steady")
+	var pace := pace_for(fire)
 	return {"pace": pace, "text": "%s: %d–%d men, %s seen (%s). %s" % [e.source, e.lo, e.hi,
 		"no machine gun" if e.guns == 0 else ("1 machine gun" if e.guns == 1 else "%d machine guns" % e.guns),
 		"today" if e.day == G.dayCount else "yesterday",
@@ -890,6 +906,13 @@ const PACES := {
 		"note": "Bent low from hole to hole. The best hope against strong fire, but a long time in the open for a few good shots."},
 }
 const PACE_ORDER := ["rush", "steady", "cautious"]
+const ENEMY_MISJUDGES := 2
+## How an enemy assault is reported as it leaves their trench.
+const ENEMY_COMING := {
+	"rush": "%d men leave their trench and run at the %s.",
+	"steady": "%d men leave their trench and advance on the %s.",
+	"cautious": "%d men leave their trench and work from hole to hole toward the %s.",
+}
 ## Fatigue a rush costs each man by the time he drops into their trench.
 const RUSH_WINDED := 15.0
 ## Below and above these firepowers a rush, or caution, is the better choice.
@@ -1175,7 +1198,7 @@ func advance_retreat_walks(dt: float) -> void:
 		Game.mutiny.arrived(pair[0], pair[1])
 
 
-func launch(side: int, ids: Array, stage: Variant = null) -> void:
+func launch(side: int, ids: Array, stage: Variant = null, pace := "") -> void:
 	G.timeSpeed = 1
 	var from: int = G.F if side == 0 else G.F + 1
 	var to: int = G.F + 1 if side == 0 else G.F
@@ -1190,9 +1213,10 @@ func launch(side: int, ids: Array, stage: Variant = null) -> void:
 		else:
 			starts[id] = stage.starts.get(id, Game.pos_of(s0)) if stage != null else Game.pos_of(s0)
 	var plan: Dictionary = stage.plan if stage != null and stage.has("plan") else ladder_plan(from, ids, starts)
-	var pace: String = G.get("attackPace", "steady") if side == 0 else "steady"
 	if stage != null and stage.has("pace"):
 		pace = stage.pace
+	if pace == "":
+		pace = G.get("attackPace", "steady") if side == 0 else "steady"
 	for i in ids.size():
 		var s: Dictionary = Game.by_id(ids[i])
 		var start: Dictionary = starts[s.id]
@@ -1935,10 +1959,15 @@ func ai(step: float) -> void:
 				Game.msg("The reported enemy preparations have not resulted in an assault this watch.")
 			return
 		var n := maxi(level.enemyMin, ceili(ready.size() * level.enemyShare))
-		launch(1, ready.slice(0, n).map(func(s): return s.id))
+		# (The sandbox can name the pace.)
+		var pace: String = A.get("pace", "")
+		A.erase("pace")
+		if pace == "":
+			pace = enemy_pace()
+		launch(1, ready.slice(0, n).map(func(s): return s.id), null, pace)
 		Game.buildup.on_launch()
-		Game.msg("The enemy is coming over! %d men leave their trench and cross toward the %s." % [n, Game.tn(G.F)])
-		Game.toast("Enemy assault")
+		Game.msg("The enemy is coming over! " + ENEMY_COMING[pace] % [n, Game.tn(G.F)])
+		Game.toast({"rush": "Enemy assault — they are rushing us", "steady": "Enemy assault", "cautious": "Enemy assault — creeping forward"}[pace])
 
 
 ## Whether the enemy really is about to come over within `within` seconds:

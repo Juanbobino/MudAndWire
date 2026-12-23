@@ -79,7 +79,7 @@ func _ready() -> void:
 		_test_enemy_peek,
 		_test_sandbox,
 		_test_review_fixes,
-		_test_broken_works, _test_fill_holes, _test_attack_pace, _test_no_teleport,
+		_test_broken_works, _test_fill_holes, _test_attack_pace, _test_enemy_pace, _test_no_teleport,
 		_test_soak,
 	]
 	# --shard=I/N runs every Nth test from the Ith, so N copies started
@@ -2182,6 +2182,46 @@ func _test_attack_pace() -> void:
 	check(stops.rush == 0 and stops.steady < stops.cautious, "the slower they go, the more they hide")
 
 
+## The enemy picks the pace that suits our front line, as they judge it.
+func _test_enemy_pace() -> void:
+	var G := _quiet_game()
+	var C := Game.combat
+	var hold := func(n: int) -> void:
+		for s in Game.in_t(G.F, 0):
+			if s.role != "mg":
+				s.alive = false
+		Game.purge_dead()
+		for k in n:
+			Game.place_in_friendly_trench(Game.mk(0, G.F), G.F)
+	G.ai.sawOurs = G.dayCount
+	hold.call(8)
+	check(C.enemy_pace() == "cautious", "they creep up on a strong front line")
+	hold.call(2)
+	check(C.enemy_pace() == "rush", "and rush a thin one")
+	hold.call(5)
+	check(C.enemy_pace() == "steady", "a usual garrison gets a steady attack")
+	G.ai.sawOurs = G.dayCount - 2
+	var seen := {}
+	for k in 60:
+		seen[C.enemy_pace()] = true
+	check(seen.size() > 1, "without a fresh raid they can misjudge us")
+	# The attack itself goes over at that pace.
+	G.ai.sawOurs = G.dayCount
+	hold.call(2)
+	Game.vision.real_throttle = false
+	G.ai.phase = "warned"
+	G.ai.timer = 0.3
+	run_for(3.0, func(): return G.assault[1] != null)
+	check(G.assault[1] != null and G.assault[1].pace == "rush", "the assault goes over at the pace they chose")
+	var runs := false
+	for k in 100:
+		Game.tick(0.1)
+		if G.assault[1] == null:
+			break
+		runs = runs or G.assault[1].ids.any(func(id): return Game.pos_of(Game.by_id(id)).get("frame", "") == "run")
+	check(runs, "and the men are seen running")
+
+
 func _test_no_teleport() -> void:
 	var G := _quiet_game()
 	Game.vision.real_throttle = false
@@ -2376,8 +2416,16 @@ func _test_sandbox() -> void:
 	for m in G.men:
 		if m.side == 1 and m.role == "assault":
 			m.role = "line"
+	for pace in Combat.PACE_ORDER:
+		Game.sandbox.run("assault_" + pace)
+		run_for(3.0, func(): return G.assault[1] != null)
+		check(G.assault[1] != null and G.assault[1].pace == pace, "the enemy comes over at the pace asked for (%s)" % pace)
+		G.assault[1] = null
+		for m in G.men:
+			if m.side == 1 and m.role == "assault":
+				m.role = "line"
 	var said := {}
-	var order := ["assault", "eraid_bomb", "eraid_snatch", "night", "rain", "storm", "fog", "clear", "wind", "flare", "enemy_flare", "buildup", "eraid_wire", "shell", "barrage", "gas",
+	var order := ["assault", "assault_rush", "assault_steady", "assault_cautious", "eraid_bomb", "eraid_snatch", "night", "rain", "storm", "fog", "clear", "wind", "flare", "enemy_flare", "buildup", "eraid_wire", "shell", "barrage", "gas",
 		"reinforce", "morale_up", "morale_down", "half", "rum", "full", "post", "supplies", "shells", "wound_front", "replacements",
 		"rats", "sap_more", "sap_full", "sap_none", "lying_out", "wire_down", "scouted", "surrender", "taken", "no_quarter",
 		"standing_up", "standing_down", "order", "warned", "dawn", "noon", "dusk", "meal", "next_day", "take_trench", "lose_trench",
@@ -2386,7 +2434,7 @@ func _test_sandbox() -> void:
 		if not id in order:
 			check(false, "the sandbox test covers %s" % id)
 	for id in order:
-		if id == "assault" or (id in ["eraid_bomb", "eraid_snatch"]):
+		if id.begins_with("assault") or (id in ["eraid_bomb", "eraid_snatch"]):
 			continue
 		var text: String = Game.sandbox.run(id)
 		said[id] = text
