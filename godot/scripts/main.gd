@@ -313,6 +313,8 @@ func _parse_capture_args() -> void:
 			_save_walk_strip(arg.get_slice("=", 1))
 		if arg == "--casualties":
 			_stage_casualties()
+		if arg == "--wreckage":
+			_stage_wreckage()
 		if arg.begins_with("--fall-strip="):
 			_save_fall_strip(arg.get_slice("=", 1))
 		if arg.begins_with("--climb-strip="):
@@ -731,6 +733,21 @@ func _save_work_strip(path: String) -> void:
 
 ## For captures: men hit in the open and in the line, a second apart: killed,
 ## lightly and badly wounded on our side, and an enemy killed in his trench.
+## For captures: shell holes in the trenches and at their lips, and the
+## connection trenches at each stage of damage.
+func _stage_wreckage() -> void:
+	var G := Game.G
+	G.ai.timer = 100000.0
+	G.nextShell = 100000.0
+	for hit in [[2, 180.0, 0.0], [2, 330.0, 14.0], [2, 385.0, -26.0], [1, 200.0, 4.0], [1, 340.0, -10.0], [1, 360.0, 6.0], [0, 260.0, 0.0]]:
+		Game.artillery.add_crater(Game.trench_x_at(hit[0], hit[1]) + hit[2], hit[1])
+	for hit in [[1, "top", 100.0], [1, "bottom", 60.0], [0, "top", 45.0], [0, "bottom", 100.0]]:
+		Game.artillery.damage_route(hit[0], hit[1], hit[2])
+		var at := Combat.route_point(Game.connection_travel_points(hit[0], hit[0] + 1, hit[1]), 0.53)
+		Game.artillery.add_crater(at.x, at.y)
+		print("route %s %s at %s" % [hit[0], hit[1], at])
+
+
 func _stage_casualties() -> void:
 	var G := Game.G
 	G.ai.timer = 100000.0

@@ -262,6 +262,9 @@ func add_crater(x: float, y: float, shell := {}) -> void:
 		var p: Dictionary = G.craters[a]
 		var q: Dictionary = G.craters[b]
 		var merged := p.duplicate()
+		merged.erase("art")
+		if not q.get("old", false):
+			merged.erase("old")
 		merged.x = (p.x + q.x) / 2.0
 		merged.y = (p.y + q.y) / 2.0
 		merged.radius = minf(36.0, maxf(p.radius, q.radius) + absf(p.x - q.x) / 2.0)

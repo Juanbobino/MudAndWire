@@ -17,6 +17,7 @@ const LIFT := TrenchTerrain.LIFT
 ## How far a ladder's rails stand off the wall and parapet, in world units.
 const LADDER_CLEAR := 0.9 * LIFT
 ## How close a ladder's rails lie along the wall, in world units.
+const RUNG_GAP := 2.7
 const HUG := 0.35 * LIFT
 ## A sandbag, in map units: long, high, deep. Heights are stretched as the
 ## figures are (1 / cos 52°) so the bags stand true beside the men.
@@ -27,7 +28,12 @@ const COLOURS := {
 	"wood": Color("#7a5a3a"), "wood_light": Color("#a07a4e"), "ladder": Color("#9c7b50"), "rung": Color("#b8935f"), "wood_dark": Color("#4a3622"),
 }
 
-var _key := ""
+## Boards and sacking after a shell: caked in the earth they lie in.
+const MUDDY: Array[Color] = [Color("#5a4732"), Color("#493a2a"), Color("#66513a"), Color("#5f5039")]
+
+## What each trench was last built from, and the breaches the wreckage was.
+var _keys := {}
+var _wreck_version := -1
 ## Where each ladder stands, by "trench:row": foot and head on the map and
 ## their heights, for the men climbing them.
 static var ladders: Dictionary = {}
@@ -55,7 +61,8 @@ static func ladder_at_foot(p: Vector2, reach := 6.0) -> Dictionary:
 	return {}
 
 
-var _layers: Array = []
+## The built nodes by trench (-1 for the wreckage).
+var _layers := {}
 ## Collected pieces by mesh ("box" or "bag"): [transform, colour] pairs.
 var _parts: Dictionary = {}
 var _random := RandomNumberGenerator.new()
@@ -98,10 +105,10 @@ func _add(colour: String, size: Vector3, p: Vector2, height: float, angle: float
 	_put("box", COLOURS[colour], TrenchTerrain.world(p.x, p.y, height), basis.x, basis.y, basis.z)
 
 
-func _build() -> void:
-	for layer in _layers:
+func _build(group: int) -> void:
+	for layer in _layers.get(group, []):
 		layer.queue_free()
-	_layers.clear()
+	_layers[group] = []
 	for kind in _parts:
 		var list: Array = _parts[kind]
 		var mm := MultiMesh.new()
@@ -120,7 +127,7 @@ func _build() -> void:
 		node.material_override = NightDim.register(m)
 		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(node)
-		_layers.append(node)
+		_layers[group].append(node)
 	_parts.clear()
 
 
@@ -135,16 +142,16 @@ func refresh() -> void:
 	var G := Game.G
 	if G.is_empty() or TrenchTerrain.heights.is_empty():
 		return
-	var guns := []
+	# Each trench is rebuilt only when it has changed itself: a barrage would
+	# otherwise rebuild them all at every hit.
 	for t in Config.XS.size():
-		for gun in Game.combat.guns(t):
-			guns.append([t, gun.index, Game.owner(t)])
-	var key := str([G.trenches.map(func(T): return [T.upgrade, T.dugout]), TrenchTerrain.with_sap, TrenchTerrain.built_front, guns, G.F])
-	if key == _key:
-		return
-	_key = key
-	_random.seed = 0x5a4d
-	for t in Config.XS.size():
+		var guns: Array = Game.combat.guns(t).map(func(gun): return gun.index)
+		var hits: Array = TrenchTerrain.breaches.filter(func(b): return absf(b.x - Config.XS[t]) < 75.0).map(func(b): return [b.x, b.y, b.radius, b.fill])
+		var key := str([G.trenches[t].upgrade, G.trenches[t].dugout, TrenchTerrain.with_sap, TrenchTerrain.built_front, guns, Game.owner(t), G.F, hits])
+		if key == _keys.get(t, ""):
+			continue
+		_keys[t] = key
+		_random.seed = 0x5a4d + t
 		_ladders(t)
 		var level: int = G.trenches[t].upgrade
 		if level >= 1:
@@ -153,9 +160,42 @@ func refresh() -> void:
 			_revetments(t)
 		if level >= 3:
 			_landings(t)
-	for g in guns:
-		_emplacement(g[0], g[1])
-	_build()
+		for index in guns:
+			_emplacement(t, index)
+		_build(t)
+	if TrenchTerrain.breach_version != _wreck_version:
+		_wreck_version = TrenchTerrain.breach_version
+		_wreckage()
+		_build(-1)
+
+
+## What is left of the works where shells broke in: splintered boards, posts
+## snapped off or leaning, and burst sandbags half sunk in the loose earth.
+func _wreckage() -> void:
+	for b in TrenchTerrain.breaches:
+		_random.seed = roundi(b.seed * 1000.0) + roundi(b.x) * 31 + roundi(b.y)
+		var middle := Vector2(b.x, b.y)
+		for k in roundi(b.radius * 0.36):
+			var p: Vector2 = middle + Vector2.from_angle(_random.randf() * TAU) * float(b.radius) * _random.randf_range(0.15, 0.85)
+			if TrenchTerrain.whole_relief_at(p) > -1.0:
+				continue
+			var dir := Vector2.from_angle(_random.randf() * TAU)
+			if k % 3 == 2:
+				# Burst and trodden flat.
+				var long := BAG.x * _random.randf_range(0.7, 0.95) * S
+				var lie := Vector3(p.x * S, TrenchTerrain.relief_at(p) * LIFT + 0.3 * S, p.y * S)
+				_put("bag", MUDDY[3].darkened(_random.randf() * 0.2), lie, Vector3(dir.x, 0.0, dir.y) * long,
+					Vector3.UP * BAG.y * 0.55 * S, Vector3(-dir.y, 0.0, dir.x) * BAG.z * 0.8 * S)
+				continue
+			# Lying along the slope, one end dug in.
+			var length := _random.randf_range(6.0, 13.0)
+			var a := p - dir * length * 0.5
+			var c := p + dir * length * 0.5
+			var from := Vector3(a.x * S, TrenchTerrain.relief_at(a) * LIFT - 0.6 * S, a.y * S)
+			var to := Vector3(c.x * S, TrenchTerrain.relief_at(c) * LIFT + _random.randf_range(0.6, 3.5) * S, c.y * S)
+			var X := to - from
+			var Z := Vector3(-dir.y, 0.0, dir.x) * _random.randf_range(1.3, 2.4) * S
+			_put("box", MUDDY[_random.randi() % 3].darkened(_random.randf() * 0.2), (from + to) * 0.5, X, Z.cross(X).normalized() * 0.8 * S, Z)
 
 
 ## A ladder up the enemy-side wall onto the parapet: two rails and seven
@@ -193,8 +233,10 @@ func _ladders(t: int) -> void:
 		for side in [-4.0, 4.0]:
 			var mid: Vector2 = (foot.p + head.p) / 2.0 + along * side
 			_add("ladder", Vector3(1.5, length, 1.5), mid, (low + high) / 2.0, foot.angle, -facing * (PI / 2.0 - tilt))
-		for k in 7:
-			var f := (k + 0.6) / 7.6
+		# A broken wall takes a shorter climb, and fewer rungs.
+		var rungs := clampi(roundi(length / RUNG_GAP), 3, 7)
+		for k in rungs:
+			var f := (k + 0.6) / (rungs + 0.6)
 			var p: Vector2 = foot.p.lerp(head.p, f)
 			_add("rung", Vector3(9.0, 1.1, 1.1), p, lerpf(low, high, f), foot.angle)
 
@@ -252,6 +294,10 @@ func _sandbags(t: int) -> void:
 	while y < 516.0:
 		if TrenchTerrain.is_open(y) or _near(y, Combat.GUN_POSITIONS, 24.0) or _near(y, Combat.LADDER_ROWS, 7.0) \
 				or (t == Raids.SAP_FROM and absf(y - Raids.SAP_Y) < 12.0):
+			y += BAG.x
+			row += 1
+			continue
+		if TrenchTerrain.in_breach(TrenchTerrain.across(t, y, 20.0).p):
 			y += BAG.x
 			row += 1
 			continue
@@ -335,6 +381,8 @@ func _revetments(t: int) -> void:
 ## Boards on one wall at row y, from its foot to its top, with a post at the
 ## start of each length.
 func _planks(t: int, y: float, length: float, sign: float, count: int) -> void:
+	if TrenchTerrain.in_breach(TrenchTerrain.across(t, y + length * 0.5, sign * 12.0).p, 1.0):
+		return
 	var wall := _wall(t, y, sign)
 	var along_p: Dictionary = TrenchTerrain.across(t, y, 0.0)
 	var along := Vector2(sin(along_p.angle), cos(along_p.angle))
@@ -372,6 +420,9 @@ func _landings(t: int) -> void:
 			y += 2.6
 			continue
 		var c: Dictionary = TrenchTerrain.across(t, y, 0.0)
+		if TrenchTerrain.in_breach(c.p):
+			y += 2.6
+			continue
 		var along := Vector2(sin(c.angle), cos(c.angle))
 		var floor_h := TrenchTerrain.relief_at(c.p) * LIFT
 		var across3 := Vector3(-along.y, 0.0, along.x) * TrenchTerrain.facing(t)

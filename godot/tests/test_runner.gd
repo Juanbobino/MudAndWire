@@ -79,7 +79,7 @@ func _ready() -> void:
 		_test_enemy_peek,
 		_test_sandbox,
 		_test_review_fixes,
-		_test_no_teleport,
+		_test_broken_works, _test_no_teleport,
 		_test_soak,
 	]
 	# --shard=I/N runs every Nth test from the Ith, so N copies started
@@ -2038,6 +2038,40 @@ func _scripts(dir: String) -> Array:
 
 ## A man who is hit stays where he is, and from there walks, crawls or is
 ## carried: no wounded man or bearer ever jumps from one place to another.
+## Shells that land in the works break them open: the walls fall to a bowl,
+## earth lies on the floor, and a cut connection is choked until repaired.
+func _test_broken_works() -> void:
+	var G := _quiet_game()
+	TrenchTerrain.build_relief(Game.central_sap_built())
+	TrenchTerrain.find_breaches()
+	check(TrenchTerrain.breaches.is_empty(), "the works start whole")
+	var x := Game.trench_x_at(1, 230.0)
+	var wall: Vector2 = TrenchTerrain.across(1, 230.0, 15.0).p
+	var floor_before := TrenchTerrain.relief_at(Vector2(x, 230.0))
+	var wall_before := TrenchTerrain.relief_at(wall)
+	Game.artillery.add_crater(x, 230.0)
+	TrenchTerrain.find_breaches()
+	check(TrenchTerrain.breaches.size() == 1, "a shell in a trench breaks it open")
+	check(TrenchTerrain.relief_at(Vector2(x, 230.0)) > floor_before + 1.0, "its earth lies on the floor")
+	check(TrenchTerrain.relief_at(wall) < wall_before - 1.0, "the wall is blown down (%.1f to %.1f)" % [wall_before, TrenchTerrain.relief_at(wall)])
+	Game.artillery.add_crater(500.0, 260.0)
+	TrenchTerrain.find_breaches()
+	check(TrenchTerrain.breaches.size() == 1, "a shell in the open leaves an ordinary hole")
+	var site: Dictionary = MapArt.damage_sites(1)[0]
+	var middle := Vector2(site.x, site.y)
+	var whole := TrenchTerrain.relief_at(middle)
+	Game.artillery.damage_route(1, site.kind, 100.0)
+	Game.artillery.add_crater(middle.x, middle.y)
+	TrenchTerrain.find_breaches()
+	check(TrenchTerrain.relief_at(middle) > whole + 5.0, "a cut connection is choked with earth")
+	check(MapArt.ground_document().length() > 1000, "the broken ground is painted")
+	G.links[1].routes[site.kind].hp = 100.0
+	TrenchTerrain.find_breaches()
+	check(is_equal_approx(TrenchTerrain.relief_at(middle), whole), "repaired, it is clear again")
+	G.craters.clear()
+	TrenchTerrain.find_breaches()
+
+
 func _test_no_teleport() -> void:
 	var G := _quiet_game()
 	Game.vision.real_throttle = false

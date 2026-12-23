@@ -218,7 +218,24 @@ func _build_relief() -> void:
 func _sink_holes() -> void:
 	if Game.G.is_empty():
 		return
-	TrenchTerrain.set_holes(Game.landscape.holes())
+	TrenchTerrain.find_breaches()
+	# Holes broken into the works are shaped as breaches, the rest as holes.
+	var open: Array = MapArt.field_holes().duplicate()
+	for c in Game.G.craters:
+		if float(c.radius) >= 9.0 and not TrenchTerrain.breaks_works(c):
+			open.append([float(c.x), float(c.y), float(c.radius), float(c.depth)])
+	TrenchTerrain.set_holes(open)
+	var at := PackedVector4Array()
+	var how := PackedVector4Array()
+	at.resize(TrenchTerrain.MAX_BREACHES)
+	how.resize(TrenchTerrain.MAX_BREACHES)
+	for i in TrenchTerrain.breaches.size():
+		var b: Dictionary = TrenchTerrain.breaches[i]
+		at[i] = Vector4(b.x, b.y, b.radius, 0.0)
+		how[i] = Vector4(b.bowl, b.fill, b.seed, 0.0)
+	_ground_material.set_shader_parameter("breach_at", at)
+	_ground_material.set_shader_parameter("breach_how", how)
+	_ground_material.set_shader_parameter("breach_count", TrenchTerrain.breaches.size())
 	var list := Array(TrenchTerrain.holes)
 	list.resize(TrenchTerrain.MAX_HOLES)
 	for i in list.size():
@@ -249,6 +266,8 @@ func _update_ground(delta: float) -> void:
 	if key == _ground_key:
 		return
 	_ground_key = key
+	# Damaged or repaired connections change the shape of the ground too.
+	_sink_holes()
 	var svg := MapArt.ground_document(GROUND_SCALE_WEB if OS.has_feature("web") else GROUND_SCALE)
 	_ground_image = Image.new()
 	var image := _ground_image

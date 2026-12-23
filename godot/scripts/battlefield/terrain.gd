@@ -33,6 +33,11 @@ uniform vec3 tint = vec3(1.0);
 uniform vec4 holes[240];
 uniform int hole_count = 0;
 uniform float lift = 0.0812;
+// Where shells have broken the works (TrenchTerrain.breaches): x, y, radius;
+// then the bowl's depth, how high the floor is filled, and a seed.
+uniform vec4 breach_at[64];
+uniform vec4 breach_how[64];
+uniform int breach_count = 0;
 // How strongly slopes catch the light or fall into shadow.
 uniform float shade_gain = 1.9;
 varying vec2 map;
@@ -60,6 +65,50 @@ void vertex() {
 		VERTEX.y += clamp(dip, -9.0, 3.0) * COLOR.a * lift;
 		slope += grad * COLOR.a;
 	}
+	// Walls and banks blown out to a bowl, their earth thrown down on the floor
+	// (the same sums as TrenchTerrain.broken).
+	float h = VERTEX.y / lift;
+	float low = 1000.0;
+	float high = -1000.0;
+	vec2 low_grad = vec2(0.0);
+	vec2 high_grad = vec2(0.0);
+	for (int i = 0; i < breach_count; i++) {
+		vec2 q = map - breach_at[i].xy;
+		float len = length(q);
+		if (len > breach_at[i].z * 1.2) {
+			continue;
+		}
+		vec3 how = breach_how[i].xyz;
+		float a = len < 0.01 ? 0.0 : atan(q.y, q.x);
+		float size = breach_at[i].z * (1.0 + 0.1 * sin(3.0 * a + how.z) + 0.06 * sin(5.0 * a + 2.0 * how.z));
+		float r = len / size;
+		if (r >= 1.02) {
+			continue;
+		}
+		vec2 out_dir = q / max(len, 0.01) / size;
+		float t = clamp((r - 0.1) / 0.9, 0.0, 1.0);
+		float u = clamp((r - 0.62) / 0.4, 0.0, 1.0);
+		float bowl = -how.x * (1.0 - t * t * (3.0 - 2.0 * t)) + 4.0 * u * u * (3.0 - 2.0 * u);
+		if (bowl < low) {
+			low = bowl;
+			low_grad = out_dir * (how.x * 6.0 * t * (1.0 - t) / 0.9 + 4.0 * 6.0 * u * (1.0 - u) / 0.4);
+		}
+		float f = clamp((r - 0.3) / 0.7, 0.0, 1.0);
+		float fill = -15.0 + how.y * (1.0 - f * f * (3.0 - 2.0 * f));
+		if (fill > high) {
+			high = fill;
+			high_grad = out_dir * (-how.y * 6.0 * f * (1.0 - f) / 0.7);
+		}
+	}
+	if (low < h) {
+		h = low;
+		slope = low_grad;
+	}
+	if (high > h) {
+		h = high;
+		slope = high_grad;
+	}
+	VERTEX.y = h * lift;
 	// Light from the upper left of the field, as the original's relief.
 	vec2 g = slope * shade_gain;
 	shade = clamp(0.45 + 0.55 * (0.45 * g.x + 0.55 * g.y + 0.7) / (0.7 * length(vec3(g, 1.0))), 0.66, 1.12);
@@ -351,6 +400,111 @@ static func hole_dip(p: Vector2) -> float:
 	return clampf(dip, -9.0, 3.0)
 
 
+## Where shells have broken trenches, banks and connections: each
+## {x, y, radius, bowl, fill, seed}. The walls there are blown out to a bowl
+## and their earth lies on the floor, `fill` units deep in the middle.
+static var breaches: Array = []
+static var _breach_buckets := {}
+## Counts up whenever `breaches` changes.
+static var breach_version := 0
+const MAX_BREACHES := 64
+## Shell holes this near the middle of a connection's break are part of it.
+const SITE_REACH := 38.0
+
+
+## Whether a shell hole broke into the works rather than open ground.
+static func breaks_works(c: Dictionary) -> bool:
+	if c.get("old", false) or float(c.radius) < 9.0:
+		return false
+	for k in 9:
+		var p := Vector2(c.x, c.y)
+		if k > 0:
+			p += Vector2(float(c.radius) * 0.75, 0.0).rotated(k * PI / 4.0)
+		if surface_at(p) < 0.35:
+			return true
+	return false
+
+
+## Whether a shell hole lies in the break of a connection, which is drawn (and
+## cleared, once repaired) with the connection itself.
+static func in_link_site(p: Vector2, sites: Array) -> bool:
+	for s in sites:
+		if p.distance_to(s) < SITE_REACH:
+			return true
+	return false
+
+
+static func link_sites() -> Array:
+	var out: Array = []
+	for i in Game.G.links.size():
+		if i != Game.G.F:
+			for site in MapArt.damage_sites(i):
+				out.append(Vector2(site.x, site.y))
+	return out
+
+
+## Works out the breaches from the shell holes and the connections' damage.
+static func find_breaches() -> void:
+	var list: Array = []
+	for i in Game.G.links.size():
+		if i == Game.G.F:
+			continue
+		for site in MapArt.damage_sites(i):
+			var hp := MapArt.route_hp(i, site.kind)
+			if MapArt.damage_shown(i, hp):
+				list.append_array(MapArt.link_breaches(site, hp, i))
+	var sites := link_sites()
+	for k in range(Game.G.craters.size() - 1, -1, -1):
+		if list.size() >= MAX_BREACHES:
+			break
+		var c: Dictionary = Game.G.craters[k]
+		if breaks_works(c) and not in_link_site(Vector2(c.x, c.y), sites):
+			list.append({"x": float(c.x), "y": float(c.y), "radius": float(c.radius) * 1.3, "bowl": float(c.radius) * 0.68,
+				"fill": 2.6, "seed": float(int(c.seed) % 628) / 100.0})
+	if list == breaches:
+		return
+	breaches = list
+	breach_version += 1
+	_breach_buckets = {}
+	for b in breaches:
+		var reach: float = b.radius * 1.2
+		for bx in range(floori((b.x - reach) / BUCKET), floori((b.x + reach) / BUCKET) + 1):
+			for by in range(floori((b.y - reach) / BUCKET), floori((b.y + reach) / BUCKET) + 1):
+				var key := Vector2i(bx, by)
+				if not _breach_buckets.has(key):
+					_breach_buckets[key] = []
+				_breach_buckets[key].append(b)
+
+
+## How far out from a breach's middle p is, 1 at its ragged edge.
+static func breach_radius(b: Dictionary, p: Vector2) -> float:
+	var q := Vector2(p.x - b.x, p.y - b.y)
+	var a := 0.0 if q.length() < 0.01 else q.angle()
+	return q.length() / (float(b.radius) * (1.0 + 0.1 * sin(3.0 * a + b.seed) + 0.06 * sin(5.0 * a + 2.0 * b.seed)))
+
+
+## Whether p lies in a breach, within `edge` of its radius.
+static func in_breach(p: Vector2, edge := 0.85) -> bool:
+	for b in _breach_buckets.get(Vector2i(floori(p.x / BUCKET), floori(p.y / BUCKET)), []):
+		if breach_radius(b, p) < edge:
+			return true
+	return false
+
+
+## The ground at p, `h` high when whole, as the breaches leave it (the same
+## sums as the shader).
+static func broken(p: Vector2, h: float) -> float:
+	var low := INF
+	var high := -INF
+	for b in _breach_buckets.get(Vector2i(floori(p.x / BUCKET), floori(p.y / BUCKET)), []):
+		var r := breach_radius(b, p)
+		if r >= 1.02:
+			continue
+		low = minf(low, -b.bowl * (1.0 - smoothstep(0.1, 1.0, r)) + 4.0 * smoothstep(0.62, 1.02, r))
+		high = maxf(high, -15.0 + b.fill * (1.0 - smoothstep(0.3, 1.0, r)))
+	return maxf(minf(h, low), high)
+
+
 ## How open the ground is at p (0 in trenches).
 static func surface_at(p: Vector2) -> float:
 	if surface.is_empty():
@@ -429,8 +583,13 @@ static func make_material() -> ShaderMaterial:
 	return material
 
 
-## Ground height at a map point, in map units (battlefieldGroundHeight).
+## Ground height at a map point, in map units (battlefieldGroundHeight), with
+## the works as the shells have left them.
 static func relief_at(p: Vector2) -> float:
+	return broken(p, whole_relief_at(p)) if not breaches.is_empty() else whole_relief_at(p)
+
+
+static func whole_relief_at(p: Vector2) -> float:
 	if heights.is_empty():
 		return 0.0
 	var fx := (p.x - REGION.position.x) / STEP
@@ -447,7 +606,9 @@ static func relief_at(p: Vector2) -> float:
 
 ## World height of the ground at a map point (for placing soldiers and props).
 static func height_at(p: Vector2, _fire: Array = [], _links: Array = []) -> float:
-	var h := relief_at(p)
+	var h := whole_relief_at(p)
 	if not holes.is_empty():
 		h += hole_dip(p) * surface_at(p)
+	if not breaches.is_empty():
+		h = broken(p, h)
 	return h * LIFT

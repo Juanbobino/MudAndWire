@@ -815,65 +815,70 @@ static func damage_sites(i: int) -> Array:
 		return {"kind": route.kind, "pts": route.pts, "x": centre.x, "y": centre.y, "angle": deg(atan2(tangent.y - centre.y, tangent.x - centre.x))})
 
 
-static func _damage_shown(i: int, hp: float) -> bool:
+static func damage_shown(i: int, hp: float) -> bool:
 	if hp >= 70:
 		return false
 	return not (captured_link_progress(i) != null and hp >= Game.G.trenches[i + 1].consol - 0.5)
 
 
-static func damage_mask() -> String:
-	var out := PackedStringArray()
-	for i in Game.G.links.size():
-		if i == Game.G.F:
-			continue
-		for site in damage_sites(i):
-			var hp := route_hp(i, site.kind)
-			if not _damage_shown(i, hp):
-				continue
-			var shape := "<ellipse rx=\"40\" ry=\"30\"/>" if hp < 30 else ("<ellipse cx=\"7\" cy=\"-9\" rx=\"26\" ry=\"24\"/>" if hp < 45 else "<ellipse cx=\"5\" cy=\"-16\" rx=\"20\" ry=\"11\"/>")
-			out.append("<g transform=\"translate(%s %s) rotate(%s)\" fill=\"black\">%s</g>" % [n(site.x), n(site.y), n(site.angle), shape])
-	return "".join(out)
-
-
-static func _rubble(site: Dictionary, hp: float, index: int) -> String:
-	var cut := hp < 30
-	var bad := hp < 45
-	var seed := 7001 + index * 139 + (29 if site.kind == "top" else 71)
-	var random := FieldRandom.new(seed)
-	var parts := PackedStringArray()
-	var soil := "#5a4a3b"
-	var edge := "#665440"
-	if cut:
-		parts.append(shell_hole_art(-17, -3, 23, 19, "mud", seed))
-		parts.append(shell_hole_art(16, 4, 25, 20, "water", seed + 11))
-		parts.append(shell_hole_art(0, -14, 17, 15, "dry", seed + 39))
-		parts.append("<path d=\"M-31 1l10 -7 12 4 8 -6 13 7 19 -3-5 10-13 5-13-3-14 4-13-5Z\" fill=\"%s\" stroke=\"%s\" stroke-width=\"1.5\"/>" % [soil, edge])
-	elif bad:
-		parts.append(shell_hole_art(7, -10, 24, 20, "water", seed))
-		parts.append("<path d=\"M-21 -18L-5 -22 10 -13 22 -15 17 -3 4 2-10 -3-21 -7Z\" fill=\"%s\" stroke=\"%s\" stroke-width=\"1.5\"/><path d=\"M-20 9L-10 6-3 9 6 6 20 10\" stroke=\"#241b14\" stroke-width=\"4\" fill=\"none\"/>" % [soil, edge])
+## The broken ground of a damaged connection (TrenchTerrain.breaches): one wall
+## slid in when damaged, more when badly so, and when cut the whole trench
+## choked with earth for a good stretch.
+static func link_breaches(site: Dictionary, hp: float, index: int) -> Array:
+	var seed := 1.7 * index + (0.6 if site.kind == "top" else 2.9)
+	var along := Vector2.RIGHT.rotated(deg_to_rad(site.angle))
+	var side := along.orthogonal()
+	var at := Vector2(site.x, site.y)
+	var spots: Array = []
+	if hp < 30:
+		spots = [[at - along * 15.0 + side * 3.0, 28.0, 6.5, 10.5], [at + along * 14.0 - side * 3.0, 30.0, 7.5, 9.0]]
+	elif hp < 45:
+		spots = [[at + side * 7.0, 28.0, 8.0, 6.5]]
 	else:
-		parts.append("<path d=\"M-23 -22L-13 -26-1 -20 9 -23 22 -15 13 -7 2 -9-9 -5-21 -12Z\" fill=\"%s\" stroke=\"%s\" stroke-width=\"2\"/><path d=\"M-12 -20L-5 -14 6 -17 14 -12\" stroke=\"#3d3127\" stroke-width=\"2\" fill=\"none\"/>" % [soil, edge])
-	var amount := 11 if cut else (7 if bad else 4)
-	for k in amount:
-		var x := (random.next() - 0.5) * (67 if cut else 43)
-		var y := (random.next() - 0.5) * (37 if cut else 24) - (0 if cut else 10)
-		var rotation := random.next() * 140 - 70
-		if k % 2 == 0:
-			parts.append("<g transform=\"translate(%s %s) rotate(%s)\"><path d=\"M-8 -1L3 -1 7 0 2 1-7 1Z\" fill=\"#7a6447\" stroke=\"#33271c\" stroke-width=\".8\"/><path d=\"M-3 -1L0 0-3 1\" stroke=\"#b29b72\" stroke-width=\".6\"/></g>" % [f1(x), f1(y), f0(rotation)])
-		else:
-			parts.append("<g transform=\"translate(%s %s) rotate(%s)\"><path d=\"M-4 -2L0 -3 5 -1 3 2-2 2-5 0Z\" fill=\"#9d8762\" stroke=\"#3d3024\" stroke-width=\".8\"/><path d=\"M2 -1l3 -2m-3 2l3 1\" stroke=\"#e0cca0\" stroke-width=\".6\"/></g>" % [f1(x), f1(y), f0(rotation)])
-	return "<g transform=\"translate(%s %s) rotate(%s)\">%s</g>" % [f1(site.x), f1(site.y), f1(site.angle), "".join(parts)]
+		spots = [[at + side * 10.0, 22.0, 8.5, 4.5]]
+	return spots.map(func(v): return {"x": v[0].x, "y": v[0].y, "radius": v[1], "bowl": v[2], "fill": v[3],
+		"seed": seed + v[1]})
+
+
+## Loose earth where the works are broken, in the banks' and walls' own browns:
+## the relief's light gives the bowl its shape, so the paint only has to hide
+## the boards and walls under it and break up toward the edge.
+static func breach_art(b: Dictionary) -> String:
+	var random := FieldRandom.new(roundi(b.seed * 1000.0) ^ imul(jr(b.x), 277) ^ jr(b.y))
+	var ring := func(scale: float, rough: float) -> String:
+		var out := PackedStringArray()
+		for i in 26:
+			var a := (i + random.next() * 0.5) * TAU / 26.0
+			var size: float = b.radius * (1.0 + 0.1 * sin(3.0 * a + b.seed) + 0.06 * sin(5.0 * a + 2.0 * b.seed))
+			var d: float = size * scale * (1.0 - rough + random.next() * rough * 2.0)
+			out.append("%s %s" % [f1(cos(a) * d), f1(sin(a) * d)])
+		return "M%sZ" % "L".join(out)
+	var art := PackedStringArray()
+	# A shell hole darkens toward the bottom; a choked trench stays even.
+	var deep := clampf(1.0 - (float(b.get("fill", 3.0)) - 3.0) / 5.0, 0.0, 1.0)
+	for layer in [[1.1, 0.07, "#5a4a3b", 0.4], [0.99, 0.06, "#594939", 0.8], [0.9, 0.06, "#564637", 1.0], 
+			[0.68, 0.09, "#4b3c30", 0.4 + deep * 0.4], [0.46, 0.12, "#3f3228", 0.25 + deep * 0.6], [0.27, 0.16, "#35291f", deep * 0.7]]:
+		art.append("<path d=\"%s\" fill=\"%s\" opacity=\"%s\"/>" % [ring.call(layer[0], layer[1]), layer[2], f2(layer[3])])
+	# Clods, smaller and thicker toward the lip.
+	for i in jr(b.radius * 1.7):
+		var a := random.next() * TAU
+		var d: float = b.radius * (0.2 + 0.95 * sqrt(random.next()))
+		var w := 1.0 + random.next() * 2.6
+		art.append("<path d=\"M%s %sl%s %sl%s %sl%s %sZ\" fill=\"%s\" opacity=\".75\"/>" % [f1(cos(a) * d), f1(sin(a) * d),
+			f1(w), f1(-w * 0.45), f1(w * 0.7), f1(w * 0.5), f1(-w * 0.8), f1(w * 0.5),
+			["#66543f", "#614f3d", "#43362b", "#3d3127"][floori(random.next() * 4.0)]])
+	return "<g transform=\"translate(%s %s)\">%s</g>" % [f1(b.x), f1(b.y), "".join(art)]
+
+
+## A small hole (grenade, gas or smoke) in the floor or wall of a trench.
+static func pit_art(c: Dictionary) -> String:
+	return breach_art({"x": c.x, "y": c.y, "radius": minf(float(c.radius), 7.0) * 0.8, "seed": float(int(c.get("seed", 1)) % 628) / 100.0})
 
 
 static func damage_art() -> String:
 	var out := PackedStringArray()
-	for i in Game.G.links.size():
-		if i == Game.G.F:
-			continue
-		for site in damage_sites(i):
-			var hp := route_hp(i, site.kind)
-			if _damage_shown(i, hp):
-				out.append(_rubble(site, hp, i))
+	for b in TrenchTerrain.breaches:
+		out.append(breach_art(b))
 	return "".join(out)
 
 
@@ -882,13 +887,11 @@ static func condition_defs() -> String:
 	var b := BOUNDS.grow(100)
 	var box := "x=\"%s\" y=\"%s\" width=\"%s\" height=\"%s\"" % [n(b.position.x), n(b.position.y), n(b.size.x), n(b.size.y)]
 	var white := "<rect %s fill=\"white\"/>" % box
-	var damage := damage_mask()
-	return "<mask id=\"trench-condition-mask\" maskUnits=\"userSpaceOnUse\" %s>%s%s%s</mask><mask id=\"communication-damage-only-mask\" maskUnits=\"userSpaceOnUse\" %s>%s%s</mask>" % [
-		box, white, captured_link_mask(), damage, box, white, damage]
+	return "<mask id=\"trench-condition-mask\" maskUnits=\"userSpaceOnUse\" %s>%s%s</mask>" % [box, white, captured_link_mask()]
 
 
 static func link_svg() -> String:
-	return "<g mask=\"url(#communication-damage-only-mask)\">%s</g>%s%s%s" % [captured_link_art(), damage_art(), consolidation_art(), night_sap_art()]
+	return "%s%s%s%s" % [captured_link_art(), damage_art(), consolidation_art(), night_sap_art()]
 
 
 ## Our night sap: a narrow zigzag cut out from the front line, its spoil
@@ -931,8 +934,18 @@ static func crater_art(c: Dictionary) -> String:
 
 static func craters(field: bool) -> String:
 	var out := PackedStringArray()
+	var sites := TrenchTerrain.link_sites()
 	for c in Game.G.craters:
-		if (c.x >= 364 and c.x <= 636) == field:
+		if (c.x >= 364 and c.x <= 636) != field:
+			continue
+		if c.get("old", false):
+			out.append(crater_art(c))
+		elif TrenchTerrain.in_link_site(Vector2(c.x, c.y), sites) or TrenchTerrain.breaks_works(c):
+			# Drawn as broken works (damage_art), or gone with the repair.
+			continue
+		elif TrenchTerrain.surface_at(Vector2(c.x, c.y)) < 0.5:
+			out.append(pit_art(c))
+		else:
 			out.append(crater_art(c))
 	return "".join(out)
 
@@ -1044,7 +1057,7 @@ static func wire_svg(bounds: Rect2) -> String:
 ## What the ground picture depends on: rebuild it when this changes.
 static func ground_key() -> String:
 	var G := Game.G
-	var parts := [central_sap_built(), G.F, G.craters.size(), Game.raids.sap_drawn()]
+	var parts := [central_sap_built(), G.F, G.craters.size(), G.craters.back().seed if not G.craters.is_empty() else 0, Game.raids.sap_drawn()]
 	for T in G.trenches:
 		parts.append("%d/%d/%d/%d/%d/%s" % [T.upgrade, int(T.dugout), floori(T.get("water", 0.0) / 5.0), floori(T.consol), int(T.get("captured", false)),
 			",".join(T.wireSections.map(func(v): return str(floori(v))))])
