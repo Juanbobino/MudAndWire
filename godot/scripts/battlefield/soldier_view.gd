@@ -45,6 +45,11 @@ var soldier_id := 0
 var sprite: Sprite3D
 var shadow: MeshInstance3D
 var ring: MeshInstance3D
+## How far he has come into view (0 unseen, 1 plain): Battlefield eases it.
+var presence := 1.0
+## How far an enemy has stepped up onto his fire step (0 floor, 1 up).
+var step_up := 0.0
+var _own_shadow: StandardMaterial3D
 var _frame_key := ""
 var _flip := false
 ## Distance walked into the current stride, and the smoothed travel direction (soldierGait).
@@ -85,35 +90,6 @@ static func frame(key: String) -> Dictionary:
 		"texture": atlas,
 		"pixel_size": S * map_per_pixel,
 		"offset": centre / map_per_pixel,
-	}
-	return _frames[key]
-
-
-## An enemy rifleman firing from his fire step, as the player sees him over
-## the parapet: only his helmet, shoulders and rifle. The frame's anchor is
-## the bottom of the cut, which stands on the parapet's top.
-const PEEK_HEIGHT := 13.0
-## Steps in which he rises into view: each shows a little more of him.
-const PEEK_STEPS := 10
-
-
-## The top `step` tenths of the peeking figure: helmet first, then face,
-## shoulders and rifle as he comes up over the parapet.
-static func peek_frame(team: String, step := PEEK_STEPS) -> Dictionary:
-	var key := "%s-peek%d" % [team, step]
-	if _frames.has(key):
-		return _frames[key]
-	var vb: Array = Config.FRAME_VIEWBOX[team + "-ready"]
-	var m: Array = Config.FRAME_METRICS[team + "-ready"]
-	var sheet := _sheet_image(Config.SOLDIER_SHEETS[team])
-	var region := Rect2i(roundi(vb[0] / Config.SHEET_SCALE), roundi(vb[1] / Config.SHEET_SCALE), roundi(vb[2] / Config.SHEET_SCALE), roundi(vb[3] / Config.SHEET_SCALE))
-	var map_per_pixel: float = m[3] / region.size.y
-	region.size.y = maxi(1, roundi(PEEK_HEIGHT * step / PEEK_STEPS / map_per_pixel))
-	var image := sheet.get_region(region)
-	_frames[key] = {
-		"texture": ImageTexture.create_from_image(image),
-		"pixel_size": S * map_per_pixel,
-		"offset": Vector2((m[0] + m[2] * 0.5) / map_per_pixel, region.size.y * 0.5),
 	}
 	return _frames[key]
 
@@ -740,10 +716,7 @@ func refresh(s: Dictionary, pose: Dictionary, delta: float, light: Color) -> voi
 	var key := colour + "-stand"
 	# Duties pick a pose: prone sleepers, a man on a stretcher, a digger bent to work.
 	var pose_frame: String = pose.get("frame", "")
-	var peek: float = float(pose.get("peek", 0.0))
-	if peek > 0.0:
-		key = "%s-peek%d" % [colour, clampi(ceili(peek * PEEK_STEPS), 1, PEEK_STEPS)]
-	elif pose.has("climbPhase") and float(pose.climbPhase) < 0.0:
+	if pose.has("climbPhase") and float(pose.climbPhase) < 0.0:
 		key = colour + "-climbgrip"
 	elif pose.has("climb"):
 		# Limbs in step with how far up the ladder he is (Battlefield._climb_spot),
@@ -808,8 +781,6 @@ func refresh(s: Dictionary, pose: Dictionary, delta: float, light: Color) -> voi
 		elif key.begins_with("walker/"):
 			var part := key.split("/")
 			f = walker_frame(part[1], part[2], int(part[3]), int(part[4]))
-		elif key.contains("-peek"):
-			f = peek_frame(colour, int(key.get_slice("-peek", 1)))
 		else:
 			f = frame(key)
 		var glow: Color = SELECT_COLOURS.get(UserSettings.colour_mode, SELECT_COLOURS.off) if _selected else Color(0, 0, 0, 0)
@@ -817,7 +788,8 @@ func refresh(s: Dictionary, pose: Dictionary, delta: float, light: Color) -> voi
 		sprite.pixel_size = f.pixel_size
 		sprite.flip_h = flip
 		sprite.offset = Vector2(-f.offset.x if flip else f.offset.x, f.offset.y)
-	sprite.modulate = light
+	sprite.modulate = Color(light, light.a * presence)
+	_fade_shadow()
 	# An attacker dropping flat in the open for cover sinks low into the grass.
 	sprite.position.y = -0.45 if pose.get("cover", false) else 0.0
 	_update_status(s)
@@ -825,6 +797,17 @@ func refresh(s: Dictionary, pose: Dictionary, delta: float, light: Color) -> voi
 	var idle = Game.life.visible_idle(s) if s.side == 0 and s.alive and s.role == "line" else null
 	_update_smoke(idle != null and idle.kind == "smoke" and not pose.walk, flip, delta, light)
 	_update_cues(pose_frame if not pose.walk else "", flip, delta, light)
+
+
+## His shadow comes and goes with him. Men in plain view share one material.
+func _fade_shadow() -> void:
+	if presence >= 1.0:
+		shadow.material_override = _shadow_material
+		return
+	if _own_shadow == null:
+		_own_shadow = _shadow_material.duplicate()
+	_own_shadow.albedo_color.a = _shadow_material.albedo_color.a * presence
+	shadow.material_override = _own_shadow
 
 
 ## Where the rifle's tip is drawn now, in world space: the bullets of this
@@ -938,7 +921,7 @@ func _update_stripe(s: Dictionary) -> void:
 		# The picture's top includes the outline padding and the rifle's
 		# reach; the helmet sits a little below it, over the feet.
 		_stripe.position = Vector3(0.0, top * sprite.pixel_size - 1.2 * S, 0.02)
-	_stripe.modulate = Color(sprite.modulate.lerp(Color.WHITE, 0.4), 1.0)
+	_stripe.modulate = Color(sprite.modulate.lerp(Color.WHITE, 0.4), presence)
 
 
 func _update_status(s: Dictionary) -> void:

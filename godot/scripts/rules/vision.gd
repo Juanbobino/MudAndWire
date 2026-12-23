@@ -19,6 +19,10 @@ const EXPOSURE := 1.6
 const INTERVAL := 0.25
 const MIN_REAL_MS := 100
 const CELL := 64.0
+## An enemy is a faint shape at the limit of sight and plain from
+## PLAIN_WITHIN of it inward.
+const FAINT := 0.25
+const PLAIN_WITHIN := 0.6
 const RIFLE_RANGE := 520.0
 
 ## Rear routes to the officers' camp and the hospital.
@@ -42,6 +46,9 @@ var contacts: Dictionary = {}
 var memories: Dictionary = {}
 var detected: Array = [{}, {}]
 var observers: Array = [[], []]
+## How clearly our side makes out each enemy it has seen, by id: 1 plain,
+## FAINT at the limit of sight. For the eye only; the rules use `detected`.
+var clearness: Dictionary = {}
 var force := true
 var updating := false
 ## Headless tests run the simulation faster than real time and turn this off.
@@ -62,6 +69,7 @@ func reset() -> void:
 	contacts.clear()
 	memories.clear()
 	detected = [{}, {}]
+	clearness.clear()
 	observers = [[], []]
 	force = true
 
@@ -399,6 +407,7 @@ func pair(obs: Dictionary, target: Dictionary, fresh := false) -> Dictionary:
 			result = {"seen": true, "contact": contact,
 				"reason": "Close contact" if contact else ("Firing exposure" if recent_shot(target) else "Exposed movement")}
 	result.distance = distance
+	result.reach = reach * exp(-smoke_depth(a, b)) if result.seen else reach
 	pairs[key] = {"stamp": stamp, "result": result}
 	return result
 
@@ -444,6 +453,7 @@ func update(force_now := false) -> void:
 		G.men.filter(func(s): return s.side == 1 and observer(s)),
 	]
 	detected = [{}, {}]
+	clearness.clear()
 	var valid := {}
 	for side in 2:
 		for obs in observers[side]:
@@ -464,6 +474,7 @@ func update(force_now := false) -> void:
 				if record.confirmed:
 					detected[side][target.id] = true
 					if side == 0:
+						clearness[target.id] = maxf(float(clearness.get(target.id, 0.0)), clear_at(test))
 						var p: Dictionary = points[target.id]
 						memories[target.id] = {"x": roundf(p.x / 48.0) * 48.0, "y": roundf(p.y / 48.0) * 48.0, "at": G.seconds}
 	for k in contacts.keys():
@@ -487,6 +498,19 @@ func target_detected(side: int, target: Dictionary) -> bool:
 		return false
 	update()
 	return detected[side].has(target.id)
+
+
+## How plainly a man seen this way shows (see FAINT).
+static func clear_at(test: Dictionary) -> float:
+	if test.get("contact", false):
+		return 1.0
+	var share: float = float(test.distance) / maxf(1.0, float(test.reach))
+	return lerpf(1.0, FAINT, smoothstep(PLAIN_WITHIN, 1.0, share))
+
+
+## How clearly our men make out an enemy now: 0 not at all, 1 plainly.
+func clarity(target: Dictionary) -> float:
+	return float(clearness.get(target.id, 0.0)) if target_detected(0, target) else 0.0
 
 
 func can_see(obs: Dictionary, target: Dictionary) -> bool:

@@ -302,15 +302,19 @@ func _process(delta: float) -> void:
 		var view: SoldierView = soldiers.get(s.id)
 		if view == null:
 			view = SoldierView.new(s.id)
+			view.presence = 1.0 if s.side == 0 else 0.0
 			soldiers[s.id] = view
 			_soldier_layer.add_child(view)
 			view.set_selected(s.id in Game.G.selection)
-		# Enemy soldiers show only while one of our men can see them (soldier-vision.js).
-		if s.side == 1 and s.role == "raid" and Game.G.eraid != null:
-			view.visible = Game.raids.enemy_raider_visible(s)
+		# Enemy soldiers show only while one of our men can see them
+		# (soldier-vision.js), and come and go by degrees, never at a stroke.
+		if s.side == 0:
+			view.presence = 0.0 if duty.get("hidden", false) else 1.0
 		else:
-			view.visible = (s.side == 0 or Game.vision.target_detected(0, s) or _at_the_lip(s) or _manning_fire(s) or _lingering(s) > 0.0) \
-				and not duty.get("hidden", false) and not (s.side == 1 and s.t >= 0 and RearFog.hides(s.t))
+			var level := 0.0 if duty.get("hidden", false) else _sighted(s)
+			view.presence = faded(view.presence, level, delta)
+			view.step_up = move_toward(view.step_up, 1.0 if _on_step(s) else 0.0, delta / STEP_TIME)
+		view.visible = view.presence > 0.01
 		if not view.visible:
 			continue
 		var pose: Dictionary = duty if not duty.is_empty() else Game.pos_of(s)
@@ -678,8 +682,8 @@ func _place(view: SoldierView, p: Vector2, lift := 0.0) -> void:
 ## Where a soldier is shown, which can differ from where the rules keep him:
 ## - a rifleman standing to, firing, or awaiting an assault on his trench
 ##   steps up onto the fire step;
-## - an enemy rifleman seen only because he fired, from cover in his trench,
-##   rises over the parapet, head first, fires, and sinks back down.
+## - an enemy rifleman does the same on his side of the field, taking a
+##   moment to step up and down (SoldierView.step_up).
 func _presented(s: Dictionary, pose: Dictionary) -> Dictionary:
 	if rig.view == "top" or s.role != "line" or s.wounded or pose.get("walk", false) or s.t < 0 or s.t >= Config.XS.size() \
 			or pose.get("grip", false):
@@ -695,18 +699,17 @@ func _presented(s: Dictionary, pose: Dictionary) -> Dictionary:
 	var threat = G.assault[1 - s.side]
 	var defending: bool = threat != null and threat.to == s.t and not threat.engaged
 	var fired: bool = _at_the_lip(s)
-	if s.side == 1 and Game.vision.shelter(s, pose).protected:
-		var linger := _lingering(s)
-		if not fired and not defending and linger <= 0.0:
+	if s.side == 1:
+		# He steps up onto his own fire step, behind his parapet, as our men
+		# do, and down again to the trench floor.
+		var up: float = soldiers[s.id].step_up if soldiers.has(s.id) else 0.0
+		if up <= 0.0:
 			return pose
-		var lip: Vector2 = TrenchTerrain.across(s.t, pose.y, 19.0).p
+		var ledge: Vector2 = TrenchTerrain.across(s.t, pose.y, TrenchTerrain.STEP_OFFSET).p
+		var climbed := Vector2(pose.x, pose.y).lerp(ledge, smoothstep(0.0, 1.0, up))
 		var shown := pose.duplicate()
-		shown.x = lip.x
-		shown.y = lip.y
-		# Between shots he keeps his helmet and eyes over the parapet, watching,
-		# and only sinks out of sight once he has been quiet a while.
-		shown.peek = maxf(0.02, maxf(peek_amount(s, defending), LINGER_PEEK * linger))
-		shown.lift = 1.5 * TrenchTerrain.LIFT
+		shown.x = climbed.x
+		shown.y = climbed.y
 		return shown
 	# Only the front line stands to on the fire step; the support and reserve
 	# lines have nobody to shoot at and wait on the trench floor at ease.
@@ -760,47 +763,65 @@ func _sniped(s: Dictionary, idle: Dictionary) -> void:
 ## back down just after.
 const RISE_BEFORE := 0.75
 const DUCK_AFTER := 0.75
-## How long an enemy rifleman takes to rise over his parapet, how long he
-## holds there after his shot, and how long he takes to sink back down.
-const RISE_TIME := 0.45
-const HOLD_AFTER := 0.15
-const SINK_TIME := 0.5
+## An enemy rifleman starts to show WATCH_BEFORE his shot, stays plain for
+## WATCH_HOLD after it, and is lost to view little by little until WATCH_GONE.
+const WATCH_BEFORE := 2.0
+const WATCH_HOLD := 2.0
+const WATCH_GONE := 8.0
+## How long after his shot he stays up on the fire step.
+const STEP_HOLD := 4.0
+## Real seconds an enemy takes to come fully into view, to go out of it, and
+## to step up or down: they hold at any battle speed.
+const FADE_IN := 1.2
+const FADE_OUT := 2.2
+const STEP_TIME := 0.7
 
 
-## How far an enemy rifleman firing from cover has risen over his parapet:
-## 0 hidden below it, 1 head, shoulders and rifle up. He comes up as his shot
-## nears, holds a moment after it and sinks back, rather than popping in
-## and out (eased at both ends).
-static func peek_amount(s: Dictionary, defending: bool) -> float:
-	if defending:
-		return 1.0
+## `from` moved toward the level `to` at the pace enemies come and go.
+static func faded(from: float, to: float, delta: float) -> float:
+	return move_toward(from, to, delta / (FADE_IN if to > from else FADE_OUT))
+
+
+## How plainly an enemy who fires from his trench has given himself away.
+static func watch_level(s: Dictionary) -> float:
+	if s.wounded or not s.role in ["line", "mg"]:
+		return 0.0
 	var now: float = Game.G.seconds
-	var amount := 0.0
-	var aim: float = s.get("aimAt", -100.0)
-	if Game.combat.shooter_plan(s.side) == s.id and aim - now <= RISE_BEFORE and aim - now > -0.3:
-		amount = clampf((RISE_BEFORE - (aim - now)) / RISE_TIME, 0.0, 1.0)
+	var level := 0.0
+	var wait: float = float(s.get("aimAt", -100.0)) - now
+	if s.role == "line" and Game.combat.shooter_plan(s.side) == s.id and wait <= WATCH_BEFORE and wait > -0.3:
+		level = clampf((WATCH_BEFORE - wait) / WATCH_BEFORE, 0.0, 1.0)
 	var since := now - float(s.get("visionFiredAt", -100.0))
-	if since >= 0.0 and since < DUCK_AFTER:
-		amount = maxf(amount, 1.0 - clampf((since - HOLD_AFTER) / SINK_TIME, 0.0, 1.0))
-	return smoothstep(0.0, 1.0, amount)
+	if since >= 0.0:
+		level = maxf(level, 1.0 - smoothstep(WATCH_HOLD, WATCH_GONE, since))
+	return level
 
 
-## After firing, an enemy rifleman watches over his parapet, helmet and eyes
-## showing (LINGER_PEEK of the full rise), for LINGER seconds, sinking out
-## of sight over the last LINGER_FADE.
-const LINGER := 14.0
-const LINGER_FADE := 3.0
-const LINGER_PEEK := 0.3
-
-
-## How much he is still watching after his last shot: 1 fully, 0 gone.
-func _lingering(s: Dictionary) -> float:
-	if s.side != 1 or s.role != "line" or s.wounded:
+## How plainly an enemy should show now, 0 to 1; what is drawn eases to it.
+func _sighted(s: Dictionary) -> float:
+	if s.role == "raid" and Game.G.eraid != null:
+		return 1.0 if Game.raids.enemy_raider_visible(s) else 0.0
+	if s.t >= 0 and RearFog.hides(s.t):
 		return 0.0
-	var since: float = Game.G.seconds - float(s.get("visionFiredAt", -100.0))
-	if since < 0.0 or since >= LINGER:
-		return 0.0
-	return 1.0 - smoothstep(LINGER - LINGER_FADE, LINGER, since)
+	var level: float = Game.vision.clarity(s)
+	if s.role == "line" or (s.role == "mg" and Game.gun_crew(s.t, s.get("mgGun", 0)).find(s) == 0):
+		level = maxf(level, watch_level(s))
+	return level
+
+
+## Whether an enemy rifleman is up on his fire step: about to fire, just
+## fired, or awaiting our assault on his trench.
+func _on_step(s: Dictionary) -> bool:
+	if s.role != "line" or s.wounded:
+		return false
+	var G := Game.G
+	var threat = G.assault[0]
+	if threat != null and threat.to == s.t and not threat.engaged:
+		return true
+	var wait: float = float(s.get("aimAt", -100.0)) - G.seconds
+	if Game.combat.shooter_plan(1) == s.id and wait <= WATCH_BEFORE and wait > -0.3:
+		return true
+	return G.seconds - float(s.get("visionFiredAt", -100.0)) < STEP_HOLD
 
 
 func _at_the_lip(s: Dictionary) -> bool:
@@ -809,12 +830,6 @@ func _at_the_lip(s: Dictionary) -> bool:
 		return true
 	var aim: float = s.get("aimAt", -100.0)
 	return Game.combat.shooter_plan(s.side) == s.id and aim - now <= RISE_BEFORE and aim - now > -0.3
-
-
-## An enemy gun's operator is seen at his gun while it is firing.
-func _manning_fire(s: Dictionary) -> bool:
-	return s.side == 1 and s.role == "mg" and Game.G.seconds - float(s.get("visionFiredAt", -100.0)) < 2.5 \
-		and Game.gun_crew(s.t, s.get("mgGun", 0)).find(s) == 0
 
 
 ## The supply and replacement parties walking up the rear route.
@@ -853,6 +868,7 @@ func _update_prisoners(delta: float, light: Color) -> void:
 			prisoner_views[p.key] = view
 			_soldier_layer.add_child(view)
 		view.set_upright(rig.view != "top")
+		view.presence = float(p.get("presence", 1.0))
 		_place(view, Vector2(p.x, p.y))
 		view.ring.position.z = -Config.FEET_OFFSET * S if rig.view == "top" else 0.0
 		view.refresh(figure, {"x": p.x, "y": p.y, "walk": p.walk, "flip": p.flip, "frame": "surrender" if p.surrender else ""}, delta * (Game.G.timeSpeed if Game.G.running else 0), light)

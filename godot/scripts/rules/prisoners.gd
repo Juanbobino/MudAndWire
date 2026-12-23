@@ -227,6 +227,7 @@ func figures() -> Array:
 			f.side = 0
 			f.surrender = true
 			if f.x < edge:
+				f.presence = clampf((edge - f.x) / FOG_FADE, 0.0, 1.0)
 				out.append(f)
 		for g in ceili(em.n / float(PER_GUARD)):
 			var d: float = em.dist + SPACING if g % 2 == 0 else em.dist - em.n * SPACING
@@ -234,7 +235,8 @@ func figures() -> Array:
 			var q := Combat.route_point(em.pts, d / em.total)
 			var ahead := Combat.route_point(em.pts, minf(1.0, (d + 2.0) / em.total))
 			if em.gather >= 3.0 and q.x < edge:
-				out.append({"key": "powguard:%d:%d" % [j, g], "x": q.x, "y": q.y, "walk": d < em.total, "flip": ahead.x > q.x, "side": 1, "surrender": false})
+				out.append({"key": "powguard:%d:%d" % [j, g], "x": q.x, "y": q.y, "walk": d < em.total, "flip": ahead.x > q.x, "side": 1, "surrender": false,
+					"presence": clampf((edge - q.x) / FOG_FADE, 0.0, 1.0)})
 	return out
 
 
@@ -380,6 +382,10 @@ func _enemy_march_step(dt: float) -> void:
 			m.dist += MARCH_SPEED * (0.7 if Game.is_rain() else 1.0) * dt
 		if m.dist - (m.n - 1) * SPACING >= m.total:
 			marches.erase(m)
+
+
+## Map units over which a file fades into the fog.
+const FOG_FADE := 60.0
 
 
 ## Past this x our men are lost in the fog over the enemy rear.

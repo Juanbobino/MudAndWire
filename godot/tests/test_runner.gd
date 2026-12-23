@@ -20,65 +20,80 @@ func _ready() -> void:
 		print("%d checks, %d failed" % [_checks, _failures])
 		get_tree().quit(1 if _failures else 0)
 		return
-	_test_geometry()
-	_test_new_game()
-	_test_routes()
-	_test_moves()
-	_test_terrain()
-	_test_landscape()
-	_test_quiet_life()
-	_test_combat_rules()
-	_test_sight()
-	_test_trench_capture()
-	_test_enemy_assault()
-	_test_friendly_assault()
-	_test_artillery()
-	_test_sound()
-	_test_supplies()
-	_test_works()
-	_test_rest()
-	_test_hospital()
-	_test_rotation()
-	_test_gun_crews()
-	_test_sleep_orders()
-	_test_hidden_offensive()
-	_test_support()
-	_test_deployment()
-	_test_stretcher()
-	_test_raid()
-	_test_raid_outcomes()
-	_test_night_work()
-	_test_sap_and_stretchers()
-	_test_prisoners()
-	_test_enemy_raid()
-	_test_recon()
-	_test_intelligence()
-	_test_buildup()
-	_test_weekly_orders()
-	_test_battalion_orders()
-	_test_grade()
-	_test_post()
-	_test_comforts()
-	_test_scripted_tour()
-	_test_conversations()
-	_test_company_events()
-	_test_relief_and_closing()
-	_test_saves()
-	_test_settings()
-	_test_ration_ledger()
-	_test_guides()
-	_test_trench_life()
-	_test_remarks()
-	_test_radio()
-	_test_parity_additions()
-	_test_glyphs()
-	_test_camp_crew()
-	_test_cannon_mark()
-	_test_zoom_at_pointer()
-	_test_enemy_peek()
-	_test_sandbox()
-	_test_review_fixes()
-	_test_soak()
+	var tests: Array[Callable] = [
+		_test_geometry,
+		_test_new_game,
+		_test_routes,
+		_test_moves,
+		_test_terrain,
+		_test_landscape,
+		_test_quiet_life,
+		_test_combat_rules,
+		_test_sight,
+		_test_trench_capture,
+		_test_enemy_assault,
+		_test_friendly_assault,
+		_test_artillery,
+		_test_sound,
+		_test_supplies,
+		_test_works,
+		_test_rest,
+		_test_hospital,
+		_test_rotation,
+		_test_gun_crews,
+		_test_sleep_orders,
+		_test_hidden_offensive,
+		_test_support,
+		_test_deployment,
+		_test_stretcher,
+		_test_raid,
+		_test_raid_outcomes,
+		_test_night_work,
+		_test_sap_and_stretchers,
+		_test_prisoners,
+		_test_enemy_raid,
+		_test_recon,
+		_test_intelligence,
+		_test_buildup,
+		_test_weekly_orders,
+		_test_battalion_orders,
+		_test_grade,
+		_test_post,
+		_test_comforts,
+		_test_scripted_tour,
+		_test_conversations,
+		_test_company_events,
+		_test_relief_and_closing,
+		_test_saves,
+		_test_settings,
+		_test_ration_ledger,
+		_test_guides,
+		_test_trench_life,
+		_test_remarks,
+		_test_radio,
+		_test_parity_additions,
+		_test_glyphs,
+		_test_camp_crew,
+		_test_cannon_mark,
+		_test_zoom_at_pointer,
+		_test_enemy_peek,
+		_test_sandbox,
+		_test_review_fixes,
+		_test_soak,
+	]
+	# --shard=I/N runs every Nth test from the Ith, so N copies started
+	# together cover the whole suite between them.
+	var shard := 0
+	var shards := 1
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--shard="):
+			shard = int(arg.trim_prefix("--shard=").get_slice("/", 0))
+			shards = int(arg.get_slice("/", 1))
+	for k in tests.size():
+		if k % shards == shard:
+			var began := Time.get_ticks_msec()
+			tests[k].call()
+			print("TIME %s %.1fs" % [tests[k].get_method(), (Time.get_ticks_msec() - began) / 1000.0])
 	print("%d checks, %d failed" % [_checks, _failures])
 	get_tree().quit(1 if _failures else 0)
 
@@ -1959,15 +1974,42 @@ func _test_enemy_peek() -> void:
 	var s: Dictionary = G.men.filter(func(m): return m.side == 1 and m.role == "line")[0]
 	G.seconds = 100.0
 	s.visionFiredAt = 100.0
-	var heights := []
-	for t in [0.0, 0.1, 0.3, 0.45, 0.6, 0.8]:
-		G.seconds = 100.0 + t
-		heights.append(Battlefield.peek_amount(s, false))
-	var sinking := true
-	for i in range(1, heights.size()):
-		sinking = sinking and heights[i] <= heights[i - 1]
-	check(heights[0] == 1.0 and sinking and heights[3] > 0.0 and heights[3] < 1.0 and heights[-1] == 0.0,
-		"after his shot an enemy rifleman holds, then sinks gradually below the parapet %s" % str(heights))
+	G.rifleNext = [-1, -1]
+	var levels := []
+	for i in 41:
+		G.seconds = 100.0 + i * 0.25
+		levels.append(Battlefield.watch_level(s))
+	check(levels[0] == 1.0 and levels[-1] == 0.0 and _gradual(levels, 0.12), "after his shot an enemy rifleman is lost to view little by little")
+	G.rifleNext = [-1, s.id]
+	s.aimAt = 200.0
+	levels.clear()
+	for i in 21:
+		G.seconds = 197.5 + i * 0.125
+		levels.append(Battlefield.watch_level(s))
+	check(levels[0] == 0.0 and levels[-1] > 0.95 and _gradual(levels, 0.12), "he comes into view little by little before it")
+	# However sudden the sighting, the picture eases to it.
+	var shown := 0.0
+	var frames := []
+	for i in 90:
+		shown = Battlefield.faded(shown, 1.0, 1.0 / 60.0)
+		frames.append(shown)
+	for i in 150:
+		shown = Battlefield.faded(shown, 0.0, 1.0 / 60.0)
+		frames.append(shown)
+	check(frames[89] == 1.0 and frames[-1] == 0.0 and _gradual(frames, 0.02), "a man spotted or lost fades over many frames, never in one")
+	# Far off he is a faint shape, and plainer the nearer he comes.
+	levels.clear()
+	for d in range(360, 0, -10):
+		levels.append(SoldierVision.clear_at({"distance": float(d), "reach": 360.0}))
+	check(is_equal_approx(levels[0], SoldierVision.FAINT) and levels[-1] == 1.0 and _gradual(levels, 0.12), "an attacker grows plainer as he comes nearer")
+
+
+## No two neighbours in the run further apart than `step`.
+func _gradual(levels: Array, step: float) -> bool:
+	for i in range(1, levels.size()):
+		if absf(float(levels[i]) - float(levels[i - 1])) > step:
+			return false
+	return true
 
 
 func _scripts(dir: String) -> Array:
