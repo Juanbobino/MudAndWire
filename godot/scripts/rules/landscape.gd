@@ -184,7 +184,7 @@ func plan_cover(from: Vector2, to: Vector2, id: int, most := STOPS) -> Array:
 		if off > REACH:
 			continue
 		# Down against the side of the hole that faces the enemy.
-		candidates.append([p + Vector2(dir * float(h[2]) * 0.35, random.randf_range(-0.3, 0.3) * float(h[3])), along, off])
+		candidates.append([p + Vector2(dir * float(h[2]) * 0.35, random.randf_range(-0.3, 0.3) * float(h[3])), along, off, "prone"])
 	for t in trees():
 		if t.kind not in ["snag", "stump", "log"]:
 			continue
@@ -196,7 +196,7 @@ func plan_cover(from: Vector2, to: Vector2, id: int, most := STOPS) -> Array:
 		if off > REACH:
 			continue
 		# Behind the trunk, from where the enemy is.
-		candidates.append([p - Vector2(dir * 7.0, 0.0), along, off])
+		candidates.append([p - Vector2(dir * 7.0, 0.0), along, off, "prone" if t.kind == "log" else "kneel"])
 	var stops: Array = []
 	for k in most:
 		var best = null
@@ -210,7 +210,7 @@ func plan_cover(from: Vector2, to: Vector2, id: int, most := STOPS) -> Array:
 				best_score = score
 				best = c
 		if best != null:
-			stops.append([best[0].x, best[0].y, random.randf_range(HOLD.x, HOLD.y) * (1.7 if creeping else 1.0)])
+			stops.append([best[0].x, best[0].y, random.randf_range(HOLD.x, HOLD.y) * (1.7 if creeping else 1.0), best[3]])
 		elif creeping:
 			# No hole on his way: flat on his belly in a fold of the ground.
 			var at := from.lerp(to, 0.08 + (k + random.randf_range(0.3, 0.8)) * 0.84 / most)

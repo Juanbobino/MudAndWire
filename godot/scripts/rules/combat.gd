@@ -626,6 +626,7 @@ func wound(s: Dictionary, x: float, y: float, cause: String, gas := false) -> vo
 	# He is hurt where he stands, and stays there until he moves himself or
 	# is moved: nobody is put back in his place in the line.
 	s.hitAt = G.seconds
+	s.hitLow = lying_flat(s)
 	leave_party(s)
 	G.selection.erase(s.id)
 	if (open or contact) and not s.severe:
@@ -725,13 +726,14 @@ func casualty(s: Variant, x: float, y: float, cause: String) -> void:
 	if side == 0 and not s.wounded and Game.rng.randf() < 0.42:
 		wound(s, x, y, cause)
 		return
+	var flat := lying_flat(s)
 	s.alive = false
 	leave_party(s)
 	G.selection.erase(s.id)
 	# A man already on the ground does not fall (CombatEffects._draw_dead).
 	var crawling: bool = s.role == "retreat" and s.wounded
 	G.dead.append({"x": x, "y": y, "side": side, "witnessed": witnessed, "id": s.id, "at": G.seconds,
-		"low": crawling or s.injury != null or s.rescuedBy != null or s.role in ["down", "hospital", "sleep"]})
+		"low": flat or crawling or s.injury != null or s.rescuedBy != null or s.role in ["down", "hospital", "sleep"]})
 	if G.dead.size() > 40:
 		G.dead.pop_front()
 	if side == 0:
@@ -1097,7 +1099,7 @@ func _covered(lane: Dictionary, id: int, from: Vector2, to: Vector2, q: float, s
 			return {"x": p.x, "y": p.y, "frame": gait}
 		t -= leg
 		if t <= holds[k]:
-			return {"x": b.x, "y": b.y, "walk": false, "cover": true, "frame": "cower" if k >= stops.size() or stops[k].size() < 4 else "prone"}
+			return {"x": b.x, "y": b.y, "walk": false, "cover": true, "frame": stops[k][3] if stops[k].size() > 3 else "prone"}
 		t -= holds[k]
 	return {"x": to.x, "y": to.y}
 
@@ -1105,6 +1107,11 @@ func _covered(lane: Dictionary, id: int, from: Vector2, to: Vector2, q: float, s
 ## Seconds a wounded man waits, being dressed where he fell, before he is
 ## walked or carried back to the aid post.
 const EVAC_WAIT := {"light": [25.0, 40.0], "severe": [45.0, 75.0]}
+
+
+## Whether a man is flat on his belly in the open.
+func lying_flat(s: Dictionary) -> bool:
+	return s.role in ["assault", "raid"] and s.alive and Game.pos_of(s).get("frame", "") == "prone"
 
 
 ## Whether a man is down in cover on his way across (Landscape.COVER_HIT).

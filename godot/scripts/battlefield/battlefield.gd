@@ -741,7 +741,7 @@ func _presented(s: Dictionary, pose: Dictionary) -> Dictionary:
 	if Combat.pinned(s) and absf(pose.x - Game.trench_x_at(s.t, pose.y)) <= 6.0:
 		# Pinned: crouched low against the wall, off the fire step.
 		var low := pose.duplicate()
-		low.frame = "cower"
+		low.frame = "kneel"
 		return low
 	var threat = G.assault[1 - s.side]
 	var defending: bool = threat != null and threat.to == s.t and not threat.engaged
@@ -776,7 +776,7 @@ func _presented(s: Dictionary, pose: Dictionary) -> Dictionary:
 			var step: Vector2 = TrenchTerrain.across(s.t, pose.y, TrenchTerrain.STEP_OFFSET).p
 			shown.x = step.x
 			shown.y = step.y
-		shown.frame = "cower" if ducked else "watch"
+		shown.frame = "kneel" if ducked else "watch"
 		_sniped(s, idle)
 		return shown
 	if idle != null and idle.kind in ["look", "letter", "clean", "brew", "doze"]:

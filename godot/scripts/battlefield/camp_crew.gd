@@ -236,7 +236,7 @@ func _watch_battery() -> void:
 		effects.cannon_blast(_at(gun + Vector2(47, 0), 18.0 * S), Vector2(gun.x + 47, gun.y))
 	for m in men:
 		# Everyone ducks from the blast where he stands...
-		var duck := [{"pose": "cower", "time": 1.3}]
+		var duck := [{"pose": "gunner", "time": 1.3}]
 		if m.role.begins_with("gunner"):
 			# ...and the gunners load again: a shell from the boxes, rammed home.
 			m.order.erase("fetch a shell")

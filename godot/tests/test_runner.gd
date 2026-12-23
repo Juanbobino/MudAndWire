@@ -1933,7 +1933,7 @@ func _test_camp_crew() -> void:
 	Game.G.sides[0].gunReload = 20.0
 	crew.step(0.1)
 	var gunners: Array = crew.men.filter(func(m): return m.role.begins_with("gunner"))
-	check(gunners.all(func(m): return m.steps[0].get("pose", "") == "cower" and m.order[0] == "fetch a shell"), "a shot sends the gunners to duck, then fetch a shell")
+	check(gunners.all(func(m): return m.steps[0].get("pose", "") == "gunner" and m.order[0] == "fetch a shell"), "a shot sends the gunners to duck, then fetch a shell")
 	crew.queue_free()
 
 

@@ -317,6 +317,8 @@ func _parse_capture_args() -> void:
 			_stage_wreckage()
 		if arg.begins_with("--fall-strip="):
 			_save_fall_strip(arg.get_slice("=", 1))
+		if arg.begins_with("--cover-strip="):
+			_save_cover_strip(arg.get_slice("=", 1))
 		if arg.begins_with("--climb-strip="):
 			_save_climb_strip(arg.get_slice("=", 1))
 		if arg.begins_with("--hover="):
@@ -910,6 +912,25 @@ func _save_fall_strip(path: String) -> void:
 			img.convert(Image.FORMAT_RGBA8)
 			out.blend_rect(img, Rect2i(Vector2i.ZERO, img.get_size()), Vector2i(i * 100 + 3, row * 90 + 3))
 			row += 1
+	out.save_png(path)
+
+
+## Every step of diving flat and of going down on one knee, both sides.
+func _save_cover_strip(path: String) -> void:
+	var out := Image.create(SoldierView.DOWN_FRAMES * 130, 4 * 100, false, Image.FORMAT_RGBA8)
+	out.fill(Color(0.47, 0.39, 0.31))
+	var row := 0
+	for team in ["blue", "red"]:
+		for kind in ["prone", "kneel"]:
+			for i in SoldierView.DOWN_FRAMES:
+				var f: Dictionary = SoldierView.down_frame(team, kind, i)
+				var img: Image = f.texture.get_image()
+				img.convert(Image.FORMAT_RGBA8)
+				# Set on one ground line, as in the game.
+				var at := Vector2(i * 130 + 60, row * 100 + 85) + Vector2(f.offset.x, -f.offset.y) - Vector2(img.get_size()) * 0.5
+				out.blend_rect(img, Rect2i(Vector2i.ZERO, img.get_size()), Vector2i(at.round()))
+			row += 1
+	out.resize(out.get_width() * 2, out.get_height() * 2, Image.INTERPOLATE_NEAREST)
 	out.save_png(path)
 
 

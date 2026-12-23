@@ -421,15 +421,7 @@ static func fall_frame(team: String, way: String, index: int) -> Dictionary:
 		return _frames[key]
 	var keys: Array = FALL_FORE if way == "fore" else FALL_BACK
 	var u := float(index) / (FALL_FRAMES - 1)
-	var next := 1
-	while next < keys.size() - 1 and keys[next][0] < u:
-		next += 1
-	var a: Array = keys[next - 1]
-	var b: Array = keys[next]
-	var t := clampf((u - a[0]) / (b[0] - a[0]), 0.0, 1.0)
-	var v: Array[float] = []
-	for i in range(1, a.size()):
-		v.append(lerpf(a[i], b[i], t))
+	var v := _pose_at(keys, u)
 	var art: Dictionary = WALK_ART[team]
 	var hip := Vector2(v[0], v[1])
 	var body := "<g fill=\"none\" stroke-linejoin=\"round\">%s%s</g>" % [
@@ -509,6 +501,85 @@ static func pace_frame(team: String, gait: String, index: int) -> Dictionary:
 		var knee := hip.lerp(foot, 0.5) + Vector2((3.6 if swing else 0.8) if run else 3.4, -0.8 if swing and run else 0.0)
 		legs += _leg_svg(art, hip + Vector2(0.8 if near else -0.8, 0.0), knee, foot, near)
 	return _svg_frame(key, team, Rect2(-16, -21, 44, 39), "<g fill=\"none\" stroke-linejoin=\"round\">%s</g>" % legs + _torso_svg(team, hip, 14.0 if run else 30.0))
+
+
+## Getting down: a dive on to his belly ("prone"), or on to one knee behind
+## something ("kneel"). Steps drawn, and seconds down and up again.
+const DOWN_FRAMES := 9
+const DOWN_TIME := {"prone": 0.55, "kneel": 0.35}
+const UP_TIME := {"prone": 0.7, "kneel": 0.4}
+## Keys as FALL_FORE's: a lunge off the back foot, ending stretched out.
+const DIVE := [
+	[0.0, -1.5, 2.0, 16, 2.0, 8.6, 1.2, 15.3, -2.0, 8.8, -5.0, 15.3],
+	[0.5, -0.5, 5.6, 30, 5.0, 10.4, 3.4, 15.3, -4.0, 11.0, -9.6, 15.0],
+	[1.0, 0.6, 9.0, 46, 3.4, 14.4, -3.4, 15.4, -5.6, 12.4, -12.0, 14.6],
+]
+const KNEEL := [
+	[0.0, -1.0, 1.0, 4, 0.5, 8.0, 1.2, 15.3, -1.5, 8.0, -2.5, 15.3],
+	[1.0, -2.6, 9.2, 27, 4.6, 9.0, 3.4, 15.3, -3.0, 15.1, -9.8, 15.4],
+]
+## The share of a dive after which he is stretched out in the air.
+const DIVE_FLAT := 0.5
+
+
+## One step (0 up, DOWN_FRAMES - 1 down) of getting down.
+static func down_frame(team: String, kind: String, index: int) -> Dictionary:
+	var u := float(index) / (DOWN_FRAMES - 1)
+	if kind == "prone" and index >= DOWN_FRAMES - 1:
+		return frame(team + "-prone")
+	var key := "down/%s/%s/%d" % [team, kind, index]
+	if _frames.has(key):
+		return _frames[key]
+	if kind == "prone" and u > DIVE_FLAT:
+		# Stretched out behind his rifle, landing on elbows and belly.
+		var air := 1.0 - (u - DIVE_FLAT) / (1.0 - DIVE_FLAT)
+		var vb: Array = Config.FRAME_VIEWBOX[team + "-prone"]
+		var m: Array = Config.FRAME_METRICS[team + "-prone"]
+		var q := Config.SHEET_SCALE
+		var region := Rect2i(roundi(vb[0] / q), roundi(vb[1] / q), roundi(vb[2] / q), roundi(vb[3] / q))
+		var uri := "data:image/png;base64," + Marshalls.raw_to_base64(_sheet_image(Config.SOLDIER_SHEETS[team]).get_region(region).save_png_to_buffer())
+		return _svg_frame(key, team, Rect2(-24, -14, 54, 34), "<g transform=\"translate(%.2f %.2f) rotate(%.2f)\"><image href=\"%s\" x=\"%.3f\" y=\"%.3f\" width=\"%.3f\" height=\"%.3f\" preserveAspectRatio=\"none\"/></g>" % [
+			-14.0, 15.0 - air * 1.0, -20.0 * air, uri, m[0] + 14.0, m[1] - 15.0, m[2], m[3]])
+	var v := _pose_at(DIVE if kind == "prone" else KNEEL, u / DIVE_FLAT if kind == "prone" else u)
+	var art: Dictionary = WALK_ART[team]
+	var hip := Vector2(v[0], v[1])
+	var body := "<g fill=\"none\" stroke-linejoin=\"round\">%s%s</g>" % [
+		_leg_svg(art, hip + Vector2(-0.8, 0), Vector2(v[7], v[8]), Vector2(v[9], v[10]), false),
+		_leg_svg(art, hip + Vector2(0.8, 0), Vector2(v[3], v[4]), Vector2(v[5], v[6]), true)]
+	return _svg_frame(key, team, Rect2(-24, -21, 54, 39), body + _torso_svg(team, hip, v[2]))
+
+
+## The pose at share `u` of a list of keys (see FALL_FORE).
+static func _pose_at(keys: Array, u: float) -> Array[float]:
+	var next := 1
+	while next < keys.size() - 1 and keys[next][0] < u:
+		next += 1
+	var a: Array = keys[next - 1]
+	var b: Array = keys[next]
+	var t := clampf((u - a[0]) / (b[0] - a[0]), 0.0, 1.0)
+	var v: Array[float] = []
+	for i in range(1, a.size()):
+		v.append(lerpf(a[i], b[i], t))
+	return v
+
+
+## How far down he is, 0 to 1, and which way he got down.
+var low := 0.0
+var low_kind := ""
+
+
+## Eases him down or up; the frame key while he is anything but upright.
+func _get_down(colour: String, pose: Dictionary, pose_frame: String, delta: float) -> String:
+	if pose_frame in ["prone", "kneel"] and not pose.walk:
+		if low_kind != pose_frame:
+			low_kind = pose_frame
+			low = 0.0
+		low = minf(1.0, low + delta / float(DOWN_TIME[low_kind]))
+	elif low > 0.0:
+		low = maxf(0.0, low - delta / float(UP_TIME[low_kind]))
+	if low <= 0.0:
+		return "" if pose_frame != low_kind or pose.walk else "down/%s/%s/0" % [colour, low_kind]
+	return "down/%s/%s/%d" % [colour, low_kind, roundi(low * (DOWN_FRAMES - 1))]
 
 
 ## Flat on his back with his arm in a sling: the stretcher case, off his
@@ -605,6 +676,8 @@ const LYING_ROWS := {"blue": 17, "red": 15}
 static func hit_frame(colour: String, s: Dictionary, pose_frame: String) -> String:
 	var u: float = (Game.G.seconds - float(s.get("hitAt", -100.0))) / FALL_TIME
 	if not s.wounded or u < 0.0 or u >= 1.0:
+		return ""
+	if s.get("hitLow", false) and pose_frame in ["lying", "crawl"]:
 		return ""
 	var way := "fore"
 	match pose_frame:
@@ -1004,6 +1077,11 @@ func refresh(s: Dictionary, pose: Dictionary, delta: float, light: Color) -> voi
 	var pose_frame: String = pose.get("frame", "")
 	var limps: bool = pose_frame == "limp" or (pose.walk and (pose_frame == "injured" or (s.wounded and s.role == "move")))
 	var struck := hit_frame(colour, s, pose_frame)
+	var down := ""
+	if struck != "" or s.wounded or s.role == "mg" or pose.has("climb") or pose.has("climbPhase") or pose_frame not in ["", "run", "stoop", "prone", "kneel", "ready"]:
+		low = 0.0
+	else:
+		down = _get_down(colour, pose, pose_frame, delta)
 	if struck != "":
 		key = struck
 	elif pose_frame == "carry":
@@ -1030,6 +1108,8 @@ func refresh(s: Dictionary, pose: Dictionary, delta: float, light: Color) -> voi
 		var period := (2.6 if task == "hammer" else 3.8) + (int(s.id) % 5) * 0.12
 		var phase := fmod(Game.G.seconds / period + s.id * 0.371, 1.0)
 		key = "work/%s/%s/%d" % [colour, task, int(phase * WORK_FRAMES)]
+	elif down != "":
+		key = down
 	elif pose_frame in ["prone", "stretcher"]:
 		key = colour + "-" + pose_frame
 	elif pose_frame == "surrender":
@@ -1086,6 +1166,8 @@ func refresh(s: Dictionary, pose: Dictionary, delta: float, light: Color) -> voi
 			f = crawl_frame(colour, int(key.get_slice("/", 2)))
 		elif key.begins_with("limp/"):
 			f = limp_frame(colour, int(key.get_slice("/", 2)))
+		elif key.begins_with("down/"):
+			f = down_frame(colour, key.get_slice("/", 2), int(key.get_slice("/", 3)))
 		elif key.begins_with("pace/"):
 			f = pace_frame(colour, key.get_slice("/", 2), int(key.get_slice("/", 3)))
 		elif key.begins_with("carry/"):
@@ -1106,8 +1188,8 @@ func refresh(s: Dictionary, pose: Dictionary, delta: float, light: Color) -> voi
 		sprite.offset = Vector2(-f.offset.x if flip else f.offset.x, f.offset.y)
 	sprite.modulate = Color(light, light.a * presence)
 	_fade_shadow()
-	# An attacker dropping flat in the open for cover sinks low into the grass.
-	sprite.position.y = -0.45 if pose.get("cover", false) else 0.0
+	# A man filing up the sap is sunk to the shoulders in it.
+	sprite.position.y = -0.45 if pose.get("cover", false) and pose.walk else 0.0
 	_update_status(s)
 	_update_stripe(s)
 	var idle = Game.life.visible_idle(s) if s.side == 0 and s.alive and s.role == "line" else null
