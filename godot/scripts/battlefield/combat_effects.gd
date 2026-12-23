@@ -5,8 +5,15 @@ extends Node3D
 ## Everything is read from Game.G each frame; nothing here changes the rules.
 
 const S := TrenchTerrain.S
-const TRACER_RIFLE := 30.0
-const TRACER_MG := 44.0
+## A round is a hair-thin streak, bright at the head and fading out behind,
+## no longer than a third of a man for a rifle. Lengths in map units, widths
+## in world units (a rifle barrel is about 0.05), and never thinner on screen
+## than TRACER_PIXELS so it still reads zoomed out.
+const TRACER_RIFLE := 13.0
+const TRACER_MG := 19.0
+const WIDTH_RIFLE := 0.028
+const WIDTH_MG := 0.036
+const TRACER_PIXELS := 1.5
 const FLASH_TIME := 0.11
 ## Rounds are aimed at a man's chest: this far over the ground at the target, in world units.
 const TARGET_CHEST := 1.15
@@ -37,6 +44,11 @@ var muzzle_of: Callable
 var _tracer_mesh: BoxMesh
 var _quad: QuadMesh
 var _tracer_material: StandardMaterial3D
+var _streak: QuadMesh
+## The light on the men now, and where each man who has just died was drawn
+## (set by Battlefield).
+var light := Color.WHITE
+var last_seen: Dictionary = {}
 var _flash_material: StandardMaterial3D
 var _dust_material: StandardMaterial3D
 var _smoke_material: StandardMaterial3D
@@ -61,7 +73,10 @@ var _wire_keys: Array[String] = []
 func _ready() -> void:
 	_tracer_mesh = BoxMesh.new()
 	_quad = QuadMesh.new()
-	_tracer_material = _unshaded(Color(1.0, 0.86, 0.45, 0.9), true)
+	_streak = QuadMesh.new()
+	_tracer_material = _unshaded(Color(1.0, 0.9, 0.66, 0.95), false)
+	_tracer_material.albedo_texture = _streak_texture()
+	_tracer_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_LINEAR
 	_flash_material = _unshaded(Color(1.0, 0.78, 0.35, 0.95), true)
 	_flash_material.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
 	_dust_material = _unshaded(Color(0.47, 0.39, 0.29, 0.7), false)
@@ -98,6 +113,18 @@ func _ready() -> void:
 		add_child(wire)
 		_wire.append(wire)
 		_wire_keys.append("")
+
+
+## A tracer's fade: clear at the tail (left), solid at the head.
+static func _streak_texture() -> Texture2D:
+	var gradient := Gradient.new()
+	gradient.set_color(0, Color(1.0, 0.72, 0.4, 0.0))
+	gradient.set_color(1, Color(1, 1, 1, 1))
+	gradient.add_point(0.6, Color(1.0, 0.84, 0.6, 0.35))
+	var texture := GradientTexture1D.new()
+	texture.gradient = gradient
+	texture.width = 64
+	return texture
 
 
 ## A round, soft-edged spot used for flashes, dust and smoke.
@@ -220,15 +247,20 @@ func _draw_bullets() -> void:
 			var lift := 0.55
 			a = TrenchTerrain.world(tail.x, tail.y, _height(tail.x, tail.y, lift))
 			c = TrenchTerrain.world(head.x, head.y, _height(head.x, head.y, lift))
-		var node := _take("tracer", n, _tracer_mesh, _tracer_material)
 		var axis := c - a
-		if axis.length() < 0.0001:
-			node.visible = false
+		var view := get_viewport().get_camera_3d()
+		if axis.length() < 0.0001 or view == null:
 			continue
-		var side := axis.cross(Vector3.UP if not top_view else Vector3.FORWARD).normalized()
-		var up := side.cross(axis).normalized()
-		var thick := 0.13 if b.machineGun else 0.1
-		node.transform = Transform3D(Basis(axis, up * thick, side * thick), (a + c) * 0.5)
+		var node := _take("tracer", n, _streak, _tracer_material)
+		var middle := (a + c) * 0.5
+		# A flat streak turned about its own length to face the camera.
+		var toward: Vector3 = view.global_basis.z
+		var across := toward.cross(axis).normalized()
+		var tall := maxf(1.0, get_viewport().get_visible_rect().size.y)
+		var pixel: float = view.size / tall if view.projection == Camera3D.PROJECTION_ORTHOGONAL \
+			else 2.0 * view.global_position.distance_to(middle) * tan(deg_to_rad(view.fov) * 0.5) / tall
+		var thick := maxf(WIDTH_MG if b.machineGun else WIDTH_RIFLE, pixel * TRACER_PIXELS)
+		node.transform = Transform3D(Basis(axis, across * thick, axis.cross(across).normalized()), middle)
 		n += 1
 	_hide_from("tracer", n)
 
@@ -410,13 +442,20 @@ func _draw_grenades() -> void:
 	_hide_from("smoke", smokes)
 
 
+## Seconds an unwitnessed death is half seen before the man is lost to view.
+const GLIMPSE := 2.0
+
+
 ## The fallen lie where they were hit; enemy dead show only if someone saw them fall.
 func _draw_dead() -> void:
-	var shown: Array = Game.G.dead.filter(func(d): return d.side == 0 or d.witnessed)
+	var now: float = Game.G.seconds
+	# One who dropped half seen is glimpsed falling, and lost to view.
+	var shown: Array = Game.G.dead.filter(func(d): return d.side == 0 or d.witnessed \
+		or (last_seen.has(d.get("id", -1)) and now - float(d.get("at", -100.0)) < GLIMPSE and now >= float(d.get("at", -100.0))))
 	while _dead_views.size() < shown.size():
 		var view := Sprite3D.new()
 		view.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
-		view.alpha_cut = SpriteBase3D.ALPHA_CUT_DISCARD
+		view.alpha_cut = SpriteBase3D.ALPHA_CUT_OPAQUE_PREPASS
 		view.shaded = false
 		view.double_sided = true
 		view.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -430,14 +469,30 @@ func _draw_dead() -> void:
 		var d: Dictionary = shown[i]
 		# The fallen figure from the sheet, standing in the scene like the living
 		# (2.5D): square to the camera, stretched to full height, on the ground.
-		var f := SoldierView.frame(("blue" if d.side == 0 else "red") + "-dead")
+		var team := "blue" if d.side == 0 else "red"
 		var flip: bool = (d.side == 1) != (int(d.get("id", i)) % 3 == 0)
+		# He goes down over FALL_TIME; one already on the ground only settles.
+		var u: float = (now - float(d.get("at", -100.0))) / SoldierView.FALL_TIME
+		if u < 0.0:
+			u = 1.0
+		if d.get("low", false):
+			u = lerpf(0.84, 1.0, clampf(u * 2.0, 0.0, 1.0)) if u < 0.5 else 1.0
+		var down := u >= 1.0
+		var f: Dictionary = SoldierView.frame(team + "-dead") if down \
+			else SoldierView.fall_frame(team, "fore", int(u * (SoldierView.FALL_FRAMES - 1)))
+		var seen = last_seen.get(d.get("id", -1))
 		view.visible = true
 		view.texture = SoldierView.outlined(f.texture, f.pixel_size / S)
 		view.pixel_size = f.pixel_size
 		view.flip_h = flip
 		view.offset = Vector2(-f.offset.x if flip else f.offset.x, f.offset.y)
-		view.modulate = Color(0.62, 0.6, 0.56)
+		# The life goes out of the colours as he falls.
+		view.modulate = light.lerp(Color(0.62, 0.6, 0.56), smoothstep(0.7, 1.6, u * SoldierView.FALL_TIME / 1.5 if not down else (now - float(d.get("at", -100.0))) / SoldierView.FALL_TIME))
+		view.modulate.a = 1.0
+		if seen != null:
+			var share := clampf((now - float(d.get("at", -100.0))) / SoldierView.FALL_TIME, 0.0, 1.0)
+			view.modulate.a = lerpf(seen.presence, 1.0, share) if d.side == 0 or d.witnessed \
+				else float(seen.presence) * (1.0 - clampf((now - float(d.at)) / GLIMPSE, 0.0, 1.0))
 		if top_view:
 			view.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 			view.rotation = Vector3.ZERO
@@ -448,6 +503,9 @@ func _draw_dead() -> void:
 			view.rotation = Vector3(0.0, CameraRig.YAW, 0.0)
 			view.scale = Vector3(1.0, 1.0 / cos(CameraRig.ELEVATION), 1.0)
 			view.position = TrenchTerrain.world(d.x, d.y, _height(d.x, d.y, 0.0))
+			if seen != null and not down:
+				# From where he stood (the fire step, a ladder) to where he lies.
+				view.position = (seen.at as Vector3).lerp(view.position, smoothstep(0.25, 0.95, u))
 
 
 ## Concertina coils along each wired line, thinned where the wire is cut.

@@ -680,7 +680,7 @@ func _hospital() -> void:
 	if wounded.is_empty():
 		_para("No wounded men are awaiting treatment.")
 	for s in wounded:
-		var note := "Awaiting a stretcher party on the battlefield" if s.role == "down" else ("Awaiting admission" if s.role == "hospital" else "Awaiting evacuation")
+		var note := "Awaiting a stretcher party on the battlefield" if s.role == "down" else ("Awaiting admission" if s.role == "hospital" else ("Making his own way back" if s.role == "retreat" else "Awaiting evacuation"))
 		if s.get("evacWaiting", "") != "":
 			note = s.evacWaiting
 		if s.get("recoverAt") != null and s.role == "hospital":

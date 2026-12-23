@@ -672,6 +672,8 @@ func _build_company() -> void:
 			var state := ""
 			if r.waiting != "":
 				state = r.waiting
+			elif r.phase == "fetch":
+				state = "a stretcher bearer is on his way to him"
 			elif r.phase == "in":
 				state = "%s to the aid post · %d%%" % ["walking" if r.walking else "on a stretcher", roundi(r.progress * 100)]
 			elif r.phase == "care":

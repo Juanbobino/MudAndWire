@@ -311,6 +311,10 @@ func _parse_capture_args() -> void:
 			battlefield.rig._apply()
 		if arg.begins_with("--walk-strip="):
 			_save_walk_strip(arg.get_slice("=", 1))
+		if arg == "--casualties":
+			_stage_casualties()
+		if arg.begins_with("--fall-strip="):
+			_save_fall_strip(arg.get_slice("=", 1))
 		if arg.begins_with("--climb-strip="):
 			_save_climb_strip(arg.get_slice("=", 1))
 		if arg.begins_with("--hover="):
@@ -715,6 +719,48 @@ func _save_work_strip(path: String) -> void:
 				out.blend_rect(img, Rect2i(Vector2i.ZERO, img.get_size()), Vector2i(i * 90 + 5, row * 100 + 3))
 			row += 1
 	out.resize(out.get_width() * 2, out.get_height() * 2, Image.INTERPOLATE_NEAREST)
+	out.save_png(path)
+
+
+## For captures: men hit in the open and in the line, a second apart: killed,
+## lightly and badly wounded on our side, and an enemy killed in his trench.
+func _stage_casualties() -> void:
+	var G := Game.G
+	G.ai.timer = 100000.0
+	G.nextShell = 100000.0
+	for i in 6:
+		Game.place_in_friendly_trench(Game.mk(0, G.F), G.F)
+	var men: Array = Game.in_t(G.F, 0).filter(func(s): return s.role == "line")
+	Game.combat.launch(0, men.slice(0, 6).map(func(s): return s.id))
+	await get_tree().create_timer(16.0).timeout
+	var out: Array = men.slice(0, 6).filter(func(s): return s.alive and s.role == "assault")
+	for i in out.size():
+		var s: Dictionary = out[i]
+		var p := Game.pos_of(s)
+		if i % 3 == 0:
+			s.wounded = true
+			Game.combat.casualty(s, p.x, p.y, "by rifle fire")
+		else:
+			# Until the wound asked for turns up.
+			while true:
+				s.role = "assault"
+				Game.combat.wound(s, p.x, p.y, "by rifle fire")
+				if s.severe == (i % 3 == 2):
+					break
+	print("casualties at ", out.map(func(s): return [s.id, s.alive, s.severe, s.role, Game.pos_of(s).get("frame", "")]))
+
+
+func _save_fall_strip(path: String) -> void:
+	var out := Image.create(14 * 100, 5 * 90, false, Image.FORMAT_RGBA8)
+	out.fill(Color(0.47, 0.39, 0.31))
+	for i in 14:
+		var row := 0
+		for f in [SoldierView.fall_frame("blue", "fore", i), SoldierView.fall_frame("red", "fore", i), SoldierView.fall_frame("blue", "back", i),
+				SoldierView.crawl_frame("blue", i) if i < 12 else SoldierView.lying_frame("blue"), SoldierView.limp_frame("blue", i % 12)]:
+			var img: Image = f.texture.get_image()
+			img.convert(Image.FORMAT_RGBA8)
+			out.blend_rect(img, Rect2i(Vector2i.ZERO, img.get_size()), Vector2i(i * 100 + 3, row * 90 + 3))
+			row += 1
 	out.save_png(path)
 
 

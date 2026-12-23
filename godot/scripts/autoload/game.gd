@@ -781,17 +781,20 @@ func pos_of(s: Dictionary) -> Dictionary:
 		if not raid.is_empty():
 			return raid
 	if s.wounded and s.injury != null and s.rescuedBy == null:
-		return {"x": s.injury.x, "y": s.injury.y, "walk": false, "flip": false}
+		return {"x": s.injury.x, "y": s.injury.y, "walk": false, "flip": false, "frame": "lying" if s.severe else "injured"}
 	if s.rescuedBy != null:
 		var carrier = by_id(s.rescuedBy)
 		if carrier != null:
 			var c := pos_of(carrier)
-			return {"x": c.x - 9.0, "y": c.y + 8.0, "walk": true, "flip": c.flip}
+			return {"x": c.x - 9.0, "y": c.y + 8.0, "walk": true, "flip": c.flip, "frame": "stretcher"}
 	if s.role == "retreat":
 		for r in G.retreats:
 			if r.id == s.id:
 				var q := Combat.route_point(r.path, r.age / r.duration)
-				return {"x": q.x, "y": q.y, "walk": true, "flip": true}
+				# Facing the way he goes.
+				var ahead := Combat.route_point(r.path, r.age / r.duration + 0.02)
+				var flip: bool = (ahead.x - q.x) * dir < 0.0 if absf(ahead.x - q.x) > 0.05 else true
+				return {"x": q.x, "y": q.y, "walk": r.age >= 0.0, "flip": flip, "frame": r.get("gait", "")}
 	if s.role == "assault":
 		var a = G.assault[s.side]
 		if a != null:

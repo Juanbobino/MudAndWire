@@ -331,7 +331,8 @@ func _trench_hit(sh: Dictionary, big: bool) -> void:
 		if n >= 2:
 			break
 		if Game.rng.randf() < (0.1 + 0.12 * (1.0 - T.cond / 100.0)) * (0.5 if T.dugout else 1.0):
-			Game.combat.casualty(s, Config.XS[t], Game.rnd(120, 400), "by shellfire")
+			var at := Game.pos_of(s)
+			Game.combat.casualty(s, at.x, at.y, "by shellfire")
 			n += 1
 	if own == 1:
 		Game.msg("Shell impact observed on the enemy trench. Smoke and earth obscure the result.")

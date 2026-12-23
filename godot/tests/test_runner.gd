@@ -79,18 +79,26 @@ func _ready() -> void:
 		_test_enemy_peek,
 		_test_sandbox,
 		_test_review_fixes,
+		_test_no_teleport,
 		_test_soak,
 	]
 	# --shard=I/N runs every Nth test from the Ith, so N copies started
 	# together cover the whole suite between them.
 	var shard := 0
 	var shards := 1
+	var only := ""
 	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--only="):
+			only = arg.trim_prefix("--only=")
 		if arg.begins_with("--shard="):
 			shard = int(arg.trim_prefix("--shard=").get_slice("/", 0))
 			shards = int(arg.get_slice("/", 1))
 	for k in tests.size():
-		if k % shards == shard:
+		# The long soak, last, has a shard to itself.
+		var mine: bool = shards == 1 or (shard == shards - 1 if k == tests.size() - 1 else k % (shards - 1) == shard)
+		if only != "":
+			mine = tests[k].get_method() == only
+		if mine:
 			var began := Time.get_ticks_msec()
 			tests[k].call()
 			print("TIME %s %.1fs" % [tests[k].get_method(), (Time.get_ticks_msec() - began) / 1000.0])
@@ -640,6 +648,12 @@ func _test_hospital() -> void:
 	D.queue_hospital_evac(bad)
 	var run: Dictionary = G.hospitalRuns[0]
 	check(run.medic >= 0 and Game.by_id(run.medic).role == "medic", "a stretcher bearer carries the badly wounded")
+	var bearer_at := Game.pos_of(Game.by_id(run.medic))
+	check(run.phase == "fetch" and Game.pos_of(bad).frame == "lying", "he lies where he is until the bearer reaches him")
+	run_for(0.2)
+	var bearer_next := Game.pos_of(Game.by_id(run.medic))
+	check(Vector2(bearer_at.x - bearer_next.x, bearer_at.y - bearer_next.y).length() < 12.0, "the bearer walks to him from his own place")
+	run_for(60.0, func(): return run.phase == "in")
 	check(Game.pos_of(bad).get("frame", "") == "stretcher", "he is carried on a stretcher")
 	# A cut route strands the wounded.
 	G.hospitalRuns.clear()
@@ -769,7 +783,7 @@ func _test_stretcher() -> void:
 	check(w.get("rescuedBy") == bearer.id, "he reaches the wounded man")
 	run_for(30.0, func(): return G.rescues.is_empty())
 	# The bearer, back in the trench, may well be the one who carries him on to the hospital.
-	check(bearer.role in ["line", "medic"] and w.role == "hospital", "they are brought in and the wounded man goes to hospital")
+	check(bearer.role in ["line", "medic", "retreat"] and w.role == "hospital", "they are brought in and the wounded man goes to hospital")
 
 
 func _night_game() -> Dictionary:
@@ -2020,6 +2034,84 @@ func _scripts(dir: String) -> Array:
 	for sub in DirAccess.get_directories_at(dir):
 		out.append_array(_scripts(dir.path_join(sub)))
 	return out
+
+
+## A man who is hit stays where he is, and from there walks, crawls or is
+## carried: no wounded man or bearer ever jumps from one place to another.
+func _test_no_teleport() -> void:
+	var G := _quiet_game()
+	Game.vision.real_throttle = false
+	G.dayMinute = 60.0
+	G.nextFlare = 100000.0
+	for i in 5:
+		Game.place_in_friendly_trench(Game.mk(0, G.F), G.F)
+	var men: Array = Game.in_t(G.F, 0).filter(func(s): return s.role == "line")
+	Game.combat.launch(0, men.slice(0, 4).map(func(s): return s.id))
+	run_for(14.0)
+	var out: Array = men.slice(0, 4).filter(func(s): return s.alive and s.role == "assault")
+	var before := {}
+	var last := {}
+	for s in G.men:
+		if s.alive and s.side == 0 and s.t >= 0:
+			var p := Game.pos_of(s)
+			last[s.id] = Vector2(p.x, p.y)
+	# Hit until both kinds of wound have turned up, in the open and in the line.
+	var crawler: Dictionary = {}
+	var lying: Dictionary = {}
+	for s in out:
+		var p := Game.pos_of(s)
+		before[s.id] = Vector2(p.x, p.y)
+		Game.combat.wound(s, p.x, p.y, "by rifle fire")
+		if s.severe and not crawler.is_empty() and not lying.is_empty():
+			break
+		if s.severe:
+			lying = s
+		else:
+			crawler = s
+	var hurt: Dictionary = Game.in_t(G.F, 0).filter(func(s): return s.role == "line" and not s.wounded)[0]
+	var h := Game.pos_of(hurt)
+	before[hurt.id] = Vector2(h.x, h.y)
+	Game.combat.wound(hurt, h.x, h.y, "by a sniper")
+	var stayed := true
+	for id in before:
+		var p := Game.pos_of(Game.by_id(id))
+		stayed = stayed and Vector2(p.x, p.y).distance_to(before[id]) < 0.5
+	check(stayed and before.size() >= 3, "a man hit stays where he was hit")
+	if not crawler.is_empty():
+		check(crawler.role == "retreat" and Game.pos_of(crawler).frame in ["crawl", "limp"], "lightly hurt in the open he makes his own way back")
+	if not lying.is_empty():
+		check(lying.role == "down" and Game.pos_of(lying).frame == "lying", "badly hurt he lies there")
+	var worst := 0.0
+	var who := ""
+	var sent := false
+	for i in 1800:
+		Game.tick(0.1)
+		if i == 300 and not lying.is_empty() and lying.role == "down":
+			var fit: Array = Game.in_t(G.F, 0).filter(func(s): return s.role == "line" and not s.wounded)
+			if not fit.is_empty():
+				Game.set_selection([fit[0].id])
+				sent = Game.duties.order_stretcher() == 1
+		for s in G.men:
+			if not s.alive or s.side != 0 or not last.has(s.id):
+				continue
+			var p := Game.pos_of(s)
+			var at := Vector2(p.x, p.y)
+			if (s.wounded or s.role in ["medic", "rescue", "retreat"]) and not p.get("hidden", false):
+				var jump: float = at.distance_to(last[s.id])
+				if jump > worst:
+					worst = jump
+					who = "%s %s" % [s.role, p.get("frame", "")]
+			last[s.id] = at
+	# Lifting a man on to the stretcher shifts him about 15; the view eases it.
+	check(worst < 16.0, "no wounded man or bearer jumps (longest step %.1f, %s; stretcher sent %s)" % [worst, who, sent])
+	if not crawler.is_empty():
+		check(crawler.role != "retreat", "the crawler gets back")
+	# The fall is a run of small changes, ending on the ground.
+	var steps := {}
+	for i in 100:
+		G.seconds = float(hurt.hitAt) + i * SoldierView.FALL_TIME / 100.0
+		steps[SoldierView.hit_frame("blue", {"wounded": true, "hitAt": hurt.hitAt}, "lying")] = true
+	check(steps.size() == SoldierView.FALL_FRAMES, "a man goes down through every frame of the fall")
 
 
 ## A long run with the enemy active: every duty must leave the roll consistent.

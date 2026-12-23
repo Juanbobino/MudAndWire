@@ -49,6 +49,8 @@ var ring: MeshInstance3D
 var presence := 1.0
 ## How far an enemy has stepped up onto his fire step (0 floor, 1 up).
 var step_up := 0.0
+## Where he was last drawn on the map.
+var last_at := Vector2.INF
 var _own_shadow: StandardMaterial3D
 var _frame_key := ""
 var _flip := false
@@ -333,6 +335,199 @@ static func surrender_frame(team: String, phase_index: int) -> Dictionary:
 		"offset": centre / map_per_pixel,
 	}
 	return _frames[key]
+
+
+# ---------- hit, falling, crawling and limping ----------
+
+## A man hit does not change from standing to lying at a stroke: he jerks,
+## his knees go, and he pitches over. Seconds of battle from hit to ground.
+const FALL_TIME := 1.5
+const FALL_FRAMES := 14
+## Keys of a fall forward: [share of the fall, hip x, hip y, lean in degrees,
+## near knee x y, near foot x y, far knee x y, far foot x y], feet on y 15.3.
+const FALL_FORE := [
+	[0.0, -1.0, 1.0, 0, 0.5, 8.0, 1.2, 15.3, -1.5, 8.0, -2.5, 15.3],
+	[0.14, -2.2, 1.6, -13, 1.6, 8.2, 1.6, 15.3, -1.0, 8.6, -3.0, 15.3],
+	[0.34, -1.6, 4.6, 7, 3.6, 9.8, 0.4, 15.3, 1.2, 10.6, -3.6, 15.3],
+	[0.52, -2.2, 8.2, 16, 1.6, 15.2, -5.4, 15.4, -0.6, 15.2, -7.4, 15.4],
+	[0.66, -1.8, 8.6, 30, 1.6, 15.3, -5.8, 15.5, -0.8, 15.3, -7.8, 15.5],
+	[0.84, 0.0, 11.6, 66, -3.4, 15.0, -10.8, 15.5, -4.4, 15.2, -12.0, 15.5],
+	[1.0, 1.2, 13.4, 84, -6.6, 14.8, -14.4, 15.5, -7.0, 15.2, -15.0, 15.5],
+]
+## Of a fall backward, for a man badly hurt who ends on his back.
+const FALL_BACK := [
+	[0.0, -1.0, 1.0, 0, 0.5, 8.0, 1.2, 15.3, -1.5, 8.0, -2.5, 15.3],
+	[0.16, -1.8, 1.6, 12, 1.6, 8.2, 1.6, 15.3, -1.0, 8.6, -3.0, 15.3],
+	[0.4, -4.0, 6.2, -8, 2.8, 8.8, 3.4, 15.3, 1.0, 9.4, 0.4, 15.3],
+	[0.6, -5.6, 12.4, -20, 1.6, 9.0, 5.6, 15.4, 0.4, 10.4, 4.0, 15.4],
+	[0.82, -4.0, 13.4, -56, 3.6, 11.8, 9.8, 15.5, 2.8, 12.8, 8.6, 15.5],
+	[1.0, -2.2, 13.8, -84, 5.6, 14.4, 13.4, 15.5, 5.0, 14.8, 12.8, 15.5],
+]
+## How much of the fall a man goes through who is only lightly hit: down on
+## a knee and up again (limping off), or down on his belly (crawling).
+const KNEEL_AT := 0.55
+const CRAWL_PHASES := 12
+## Map units covered by one push of the knee, and by one limping stride.
+const CRAWL_STRIDE := 9.0
+const LIMP_STRIDE := 15.0
+static var _torso_uris := {}
+
+
+static func _torso_uri(team: String) -> String:
+	if not _torso_uris.has(team):
+		var tb: Array = WALK_ART[team].torso
+		var torso := _sheet_image(Config.SOLDIER_SHEETS[team]).get_region(Rect2i(roundi(tb[0] / 4.0), roundi(tb[1] / 4.0), roundi(tb[2] / 4.0), roundi(tb[3] / 4.0)))
+		_torso_uris[team] = "data:image/png;base64," + Marshalls.raw_to_base64(torso.save_png_to_buffer())
+	return _torso_uris[team]
+
+
+## A leg from hip to knee to foot, in the walker's cloth and boots.
+static func _leg_svg(art: Dictionary, hip: Vector2, knee: Vector2, foot: Vector2, near: bool) -> String:
+	var seam := "M%.2f %.2fL%.2f %.2f %.2f %.2f" % [hip.x, hip.y, knee.x, knee.y, foot.x, foot.y]
+	var boot := "M%.2f %.2fL%.2f %.2f" % [foot.x - 0.6, foot.y, foot.x + 2.0, foot.y]
+	return "<path d=\"%s\" stroke=\"%s\" stroke-width=\"3.55\"/><path d=\"%s\" stroke=\"%s\" stroke-width=\"2\"/><path d=\"%s\" stroke=\"%s\" stroke-width=\"2.2\"/>" % [
+		seam, art.outline, seam, art.cloth if near else art.shade, boot, art.boot]
+
+
+## Draws SVG `body` (map units about the man, feet on y 17) as a frame.
+static func _svg_frame(key: String, team: String, rect: Rect2, body: String) -> Dictionary:
+	var k: float = WALK_ART[team].scale / Config.SHEET_SCALE / 34.0
+	var svg := "<svg xmlns=\"http://www.w3.org/2000/svg\" xmlns:xlink=\"http://www.w3.org/1999/xlink\" viewBox=\"%.3f %.3f %.3f %.3f\" width=\"%d\" height=\"%d\">%s</svg>" % [
+		rect.position.x, rect.position.y, rect.size.x, rect.size.y, ceili(rect.size.x * k), ceili(rect.size.y * k), body]
+	var image := Image.new()
+	image.load_svg_from_string(svg, 1.0)
+	image.convert(Image.FORMAT_RGBA8)
+	var centre := Vector2(rect.position.x + rect.size.x * 0.5, -(rect.position.y + rect.size.y * 0.5 - Config.FEET_OFFSET))
+	_frames[key] = {"texture": ImageTexture.create_from_image(image), "pixel_size": S / k, "offset": centre * k}
+	return _frames[key]
+
+
+## The upper body, rifle in hand, leaning `lean` degrees about the hip.
+static func _torso_svg(team: String, hip: Vector2, lean: float) -> String:
+	var art: Dictionary = WALK_ART[team]
+	var unit: float = 34.0 / art.scale
+	return "<g transform=\"translate(%.2f %.2f) rotate(%.2f)\"><image href=\"%s\" x=\"%.3f\" y=\"-18\" width=\"%.3f\" height=\"%.3f\" preserveAspectRatio=\"none\"/></g>" % [
+		hip.x, hip.y, lean, _torso_uri(team), art.x - art.hip, art.torso[2] * unit, art.torso[3] * unit]
+
+
+## One frame of a fall ("fore" or "back"), `index` of FALL_FRAMES.
+static func fall_frame(team: String, way: String, index: int) -> Dictionary:
+	var key := "fall/%s/%s/%d" % [team, way, index]
+	if _frames.has(key):
+		return _frames[key]
+	var keys: Array = FALL_FORE if way == "fore" else FALL_BACK
+	var u := float(index) / (FALL_FRAMES - 1)
+	var next := 1
+	while next < keys.size() - 1 and keys[next][0] < u:
+		next += 1
+	var a: Array = keys[next - 1]
+	var b: Array = keys[next]
+	var t := clampf((u - a[0]) / (b[0] - a[0]), 0.0, 1.0)
+	var v: Array[float] = []
+	for i in range(1, a.size()):
+		v.append(lerpf(a[i], b[i], t))
+	var art: Dictionary = WALK_ART[team]
+	var hip := Vector2(v[0], v[1])
+	var body := "<g fill=\"none\" stroke-linejoin=\"round\">%s%s</g>" % [
+		_leg_svg(art, hip + Vector2(-0.8, 0), Vector2(v[7], v[8]), Vector2(v[9], v[10]), false),
+		_leg_svg(art, hip + Vector2(0.8, 0), Vector2(v[3], v[4]), Vector2(v[5], v[6]), true)]
+	return _svg_frame(key, team, Rect2(-26, -21, 54, 39), body + _torso_svg(team, hip, v[2]))
+
+
+## Crawling home on his belly: one knee drawn up and pushed back while the
+## hurt leg trails, the shoulders hitching forward with each push.
+static func crawl_frame(team: String, index: int) -> Dictionary:
+	var key := "crawl/%s/%d" % [team, index]
+	if _frames.has(key):
+		return _frames[key]
+	var art: Dictionary = WALK_ART[team]
+	var pull := 0.5 - 0.5 * cos(float(index) / CRAWL_PHASES * TAU)
+	var hip := Vector2(1.8 - pull * 0.8, 13.6 - pull * 0.5)
+	var body := "<g fill=\"none\" stroke-linejoin=\"round\">%s%s</g>" % [
+		_leg_svg(art, hip, Vector2(-8.6, 14.9), Vector2(-15.6, 15.5), false),
+		_leg_svg(art, hip, Vector2(lerpf(-9.0, -5.4, pull), lerpf(14.6, 11.6, pull)), Vector2(lerpf(-15.4, -11.0, pull), 15.4), true)]
+	# The prone rifleman from the hips up.
+	var m: Array = Config.FRAME_METRICS[team + "-prone"]
+	var vb: Array = Config.FRAME_VIEWBOX[team + "-prone"]
+	var q := Config.SHEET_SCALE
+	var region := Rect2i(roundi(vb[0] / q), roundi(vb[1] / q), roundi(vb[2] / q), roundi(vb[3] / q))
+	var cut := roundi(region.size.x * 0.36)
+	region.position.x += cut
+	region.size.x -= cut
+	var uri := "data:image/png;base64," + Marshalls.raw_to_base64(_sheet_image(Config.SOLDIER_SHEETS[team]).get_region(region).save_png_to_buffer())
+	body += "<g transform=\"translate(%.2f %.2f)\"><image href=\"%s\" x=\"%.3f\" y=\"%.3f\" width=\"%.3f\" height=\"%.3f\" preserveAspectRatio=\"none\"/></g>" % [
+		1.4 - pull * 1.6, -pull * 0.7, uri, m[0] + m[2] * 0.36, m[1], m[2] * 0.64, m[3]]
+	return _svg_frame(key, team, Rect2(-20, -2, 46, 20), body)
+
+
+## Limping: bent forward over the hurt leg, which takes short stiff steps.
+static func limp_frame(team: String, index: int) -> Dictionary:
+	var key := "limp/%s/%d" % [team, index]
+	if _frames.has(key):
+		return _frames[key]
+	var art: Dictionary = WALK_ART[team]
+	var phase := float(index) / WALK_PHASES
+	var dip := maxf(0.0, sin(phase * TAU))
+	var hip := Vector2(-1.0, 1.6 + dip * 1.7)
+	var legs := ""
+	for near in [false, true]:
+		var step := fmod(phase + (0.0 if near else 0.5), 1.0)
+		var reach := 2.4 if near else 5.0
+		var swing := step >= 0.5
+		var t := (step - 0.5) * 2.0 if swing else step * 2.0
+		var along := lerpf(-reach, reach, smoothstep(0.0, 1.0, t)) if swing else lerpf(reach, -reach, t)
+		var foot := Vector2(hip.x + along, 15.3 - ((0.9 if near else 2.6) * sin(t * PI) if swing else 0.0))
+		var knee := hip.lerp(foot, 0.52) + Vector2(0.4 if near else 1.6, 0.0)
+		legs += _leg_svg(art, hip + Vector2(0.8 if near else -0.8, 0.0), knee, foot, near)
+	# A field dressing tied round the thigh.
+	var wrap := "<path d=\"M%.2f %.2fl3.2 0.6\" stroke=\"#d9d0b4\" stroke-width=\"2\"/>" % [hip.x - 0.8, hip.y + 4.4]
+	return _svg_frame(key, team, Rect2(-14, -20, 38, 38), "<g fill=\"none\" stroke-linejoin=\"round\">%s%s</g>" % [legs, wrap] + _torso_svg(team, hip, 13.0 + dip * 5.0))
+
+
+## Flat on his back with his arm in a sling: the stretcher case, off his
+## stretcher and on the ground.
+static func lying_frame(team: String) -> Dictionary:
+	var key := "lying/%s" % team
+	if _frames.has(key):
+		return _frames[key]
+	var vb: Array = Config.FRAME_VIEWBOX[team + "-stretcher"]
+	var m: Array = Config.FRAME_METRICS[team + "-stretcher"]
+	var q := Config.SHEET_SCALE
+	var region := Rect2i(roundi(vb[0] / q), roundi(vb[1] / q), roundi(vb[2] / q), roundi(vb[3] / q))
+	var unit: float = m[3] / region.size.y
+	region.size.y = LYING_ROWS[team]
+	_frames[key] = {
+		"texture": ImageTexture.create_from_image(_sheet_image(Config.SOLDIER_SHEETS[team]).get_region(region)),
+		"pixel_size": S * unit,
+		"offset": Vector2((m[0] + m[2] * 0.5) / unit, region.size.y * 0.5),
+	}
+	return _frames[key]
+
+
+## Rows of the stretcher picture above the stretcher itself.
+const LYING_ROWS := {"blue": 17, "red": 15}
+
+
+## The frame for a wounded man still reacting to being hit, or "" once he is
+## past it. Badly hurt he goes over on his back; lightly, he drops to a knee
+## (and gets up to limp off), or down to crawl.
+static func hit_frame(colour: String, s: Dictionary, pose_frame: String) -> String:
+	var u: float = (Game.G.seconds - float(s.get("hitAt", -100.0))) / FALL_TIME
+	if not s.wounded or u < 0.0 or u >= 1.0:
+		return ""
+	var way := "fore"
+	match pose_frame:
+		"lying":
+			way = "back"
+		"crawl":
+			u *= 0.94
+		"limp":
+			u = KNEEL_AT * sin(u * PI)
+		"injured":
+			u *= KNEEL_AT
+		_:
+			return ""
+	return "fall/%s/%s/%d" % [colour, way, roundi(u * (FALL_FRAMES - 1))]
 
 
 ## A frame with the original's battle-outline (a dark ink edge about .8 map
@@ -716,7 +911,17 @@ func refresh(s: Dictionary, pose: Dictionary, delta: float, light: Color) -> voi
 	var key := colour + "-stand"
 	# Duties pick a pose: prone sleepers, a man on a stretcher, a digger bent to work.
 	var pose_frame: String = pose.get("frame", "")
-	if pose.has("climbPhase") and float(pose.climbPhase) < 0.0:
+	var limps: bool = pose_frame == "limp" or (pose.walk and (pose_frame == "injured" or (s.wounded and s.role == "move")))
+	var struck := hit_frame(colour, s, pose_frame)
+	if struck != "":
+		key = struck
+	elif pose_frame == "lying":
+		key = "lying/%s" % colour
+	elif pose_frame == "crawl":
+		key = "crawl/%s/%d" % [colour, int(_gait_distance / CRAWL_STRIDE * CRAWL_PHASES) % CRAWL_PHASES]
+	elif limps:
+		key = "limp/%s/%d" % [colour, int(_gait_distance / LIMP_STRIDE * WALK_PHASES) % WALK_PHASES]
+	elif pose.has("climbPhase") and float(pose.climbPhase) < 0.0:
 		key = colour + "-climbgrip"
 	elif pose.has("climb"):
 		# Limbs in step with how far up the ladder he is (Battlefield._climb_spot),
@@ -763,6 +968,9 @@ func refresh(s: Dictionary, pose: Dictionary, delta: float, light: Color) -> voi
 	_track_gait(Vector2(pose.x, pose.y), pose.walk)
 	# Both sheets face right; the enemy is mirrored, and walkers turn to face their way.
 	var flip: bool = (s.side == 1) != bool(pose.flip)
+	if key.begins_with("lying/"):
+		# He went over backward, so his head lies the other way.
+		flip = not flip
 	if pose_frame == "watch":
 		# The sentry faces their line.
 		flip = TrenchTerrain.facing(s.t) < 0.0 if s.t >= 0 else flip
@@ -776,6 +984,14 @@ func refresh(s: Dictionary, pose: Dictionary, delta: float, light: Color) -> voi
 		var f: Dictionary
 		if key.begins_with("work/"):
 			f = work_frame(colour, key.get_slice("/", 2), int(key.get_slice("/", 3)))
+		elif key.begins_with("fall/"):
+			f = fall_frame(colour, key.get_slice("/", 2), int(key.get_slice("/", 3)))
+		elif key.begins_with("crawl/"):
+			f = crawl_frame(colour, int(key.get_slice("/", 2)))
+		elif key.begins_with("limp/"):
+			f = limp_frame(colour, int(key.get_slice("/", 2)))
+		elif key.begins_with("lying/"):
+			f = lying_frame(colour)
 		elif key.begins_with("surrender/"):
 			f = surrender_frame(colour, int(key.get_slice("/", 2)))
 		elif key.begins_with("walker/"):

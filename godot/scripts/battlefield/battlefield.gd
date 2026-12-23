@@ -331,14 +331,23 @@ func _process(delta: float) -> void:
 			pose = pose.duplicate()
 			pose.climbPhase = spot[2]
 		else:
-			_place(view, Vector2(pose.x, pose.y), pose.get("lift", 0.0))
+			var at := Vector2(pose.x, pose.y)
+			if s.wounded and s.side == 0 and view.last_at != Vector2.INF:
+				# Lifted, set down or slumping off the fire step, he is never
+				# moved at a stroke.
+				at = view.last_at.move_toward(at, maxf(EASE_SPEED * delta * float(Game.G.timeSpeed if Game.G.running else 0), 0.0))
+			view.last_at = at
+			_place(view, at, pose.get("lift", 0.0))
 		# The ring circles the body: in the top-down view the figure extends up the screen.
 		view.ring.position.z = -Config.FEET_OFFSET * S if rig.view == "top" else 0.0
 		view.refresh(s, pose, delta * (Game.G.timeSpeed if Game.G.running else 0), light)
 	for id in soldiers.keys():
 		if not alive.has(id):
+			# His body falls from where he was last seen standing.
+			effects.last_seen[id] = {"at": soldiers[id].position, "presence": soldiers[id].presence, "flip": soldiers[id].sprite.flip_h}
 			soldiers[id].queue_free()
 			soldiers.erase(id)
+	effects.light = light
 	_update_porters(delta, light)
 	_update_prisoners(delta, light)
 	_update_rats(light)
@@ -770,6 +779,9 @@ const WATCH_HOLD := 2.0
 const WATCH_GONE := 8.0
 ## How long after his shot he stays up on the fire step.
 const STEP_HOLD := 4.0
+## How fast a wounded man may be shifted on screen, map units a second:
+## faster than anyone walks, so it shows only where he changes hands.
+const EASE_SPEED := 45.0
 ## Real seconds an enemy takes to come fully into view, to go out of it, and
 ## to step up or down: they hold at any battle speed.
 const FADE_IN := 1.2

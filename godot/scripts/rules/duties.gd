@@ -1041,29 +1041,34 @@ func queue_hospital_evac(patient: Variant) -> void:
 	patient.recoveryEstimate = 180.0 if patient.severe else 90.0
 	patient.recoverAt = 0.0
 	patient.evacWaiting = ""
-	_leave_moves(patient)
+	leave_moves(patient)
 	patient.role = "hospital"
 	patient.t = -1
 	patient.injury = null
 	G.selection.erase(patient.id)
+	var fetch := []
 	if medic != null:
+		# He walks to the wounded man first.
+		var m := Game.pos_of(medic)
+		fetch = way_along(medic.t, Vector2(m.x, m.y), from, start)
 		medic.hospitalHome = medic.fixedSpot.duplicate() if medic.fixedSpot is Dictionary else Game.trench_billet(medic.t, 258.0)
 		medic.hospitalHome.t = medic.t
 		medic.role = "medic"
 		G.selection.erase(medic.id)
 	G.hospitalRuns.append({
 		"patient": patient.id, "medic": medic.id if medic != null else -1, "walking": not patient.severe,
-		"from": from, "phase": "in", "progress": 0.0,
+		"from": from, "phase": "fetch" if medic != null else "in", "progress": 0.0,
+		"fetch": fetch, "fetchTime": maxf(0.5, Combat.path_length_of(fetch) / Combat.WALK_SPEED),
 		"duration": maxf(24.0, route.cost / (12.0 if patient.severe else 9.0)) * (1.5 if Game.is_rain() else 1.0),
 		"path": route.pts, "links": route.links, "route": route.side, "directOut": false,
 		"destination": null, "waiting": "", "waitingAtTrench": false,
 	})
 	Game.msg("%s %s to the hospital. Treatment takes %ds after arrival; hunger can slow recovery." % [
-		Game.combat.label(patient), "is carried by " + Game.combat.label(medic) if medic != null else "walks slowly", patient.recoveryEstimate])
+		Game.combat.label(patient), "will be carried by " + Game.combat.label(medic) if medic != null else "walks slowly", patient.recoveryEstimate])
 
 
 ## A man leaving for hospital drops out of any move he was part of.
-func _leave_moves(s: Dictionary) -> void:
+func leave_moves(s: Dictionary) -> void:
 	for m in G.moves:
 		var j: int = m.ids.find(s.id)
 		if j < 0:
@@ -1139,11 +1144,34 @@ func _free_medic(medic: Variant) -> void:
 	if medic == null or not medic.alive or medic.role != "medic":
 		return
 	var home = medic.get("hospitalHome")
+	var p := Game.pos_of(medic)
 	medic.role = "line"
 	medic.t = clampi(home.t if home != null else 0, 0, maxi(0, G.F))
 	medic.fixedSpot = home.duplicate() if home != null and home.t == medic.t else null
 	medic.fat = clampf(medic.fat + 8, 0, 100)
-	Game.ensure_waiting_spot(medic)
+	var spot = Game.ensure_waiting_spot(medic)
+	if spot == null:
+		spot = Game.trench_billet(medic.t, 258.0)
+	# And back to his place on foot.
+	var back := way_along(0, Vector2(p.x, p.y), medic.t, Vector2(spot.x, spot.y))
+	Game.combat.walk_path(medic, medic.t, back, spot.duplicate())
+
+
+## The way on foot from `at` (by trench `t`) forward to `spot` in trench
+## `to`: along the one trench, or up the rear routes to it.
+func way_along(t: int, at: Vector2, to: int, spot: Vector2) -> Array:
+	if t == to and absf(at.x - Game.trench_x_at(to, at.y)) < 30.0:
+		return [at] + Game.trench_route_points(to, at.y, spot.y) + [spot]
+	var route := rear_hospital_route(to, spot)
+	if route.is_empty():
+		return [at, spot]
+	var pts: Array = route.pts.duplicate()
+	pts.reverse()
+	var near := 0
+	for i in pts.size():
+		if at.distance_to(pts[i]) < at.distance_to(pts[near]):
+			near = i
+	return [at] + pts.slice(near)
 
 
 ## Ports advanceHospitalRuns() as routes-and-hospital.js overrides it. A party
@@ -1176,6 +1204,18 @@ func advance_hospital_runs(dt: float) -> void:
 			r.waiting = "Route collapsed · waiting for repair"
 			continue
 		r.waiting = ""
+		if r.phase == "fetch":
+			if medic == null or not medic.alive or medic.role != "medic":
+				# His bearer was hit on the way: he waits for another.
+				var at := Game.pos_of(patient)
+				Game.combat.lay_down(patient, mini(r.from, maxi(0, G.F)), Vector2(at.x, at.y))
+				G.hospitalRuns.erase(r)
+				continue
+			r.progress += dt / r.fetchTime
+			if r.progress >= 1.0:
+				r.phase = "in"
+				r.progress = 0.0
+			continue
 		r.progress += dt / r.duration
 		if r.progress < 1:
 			continue
@@ -1224,6 +1264,11 @@ func hospital_position(s: Dictionary) -> Dictionary:
 			continue
 		if r.phase == "care":
 			return {"x": HOSPITAL.x, "y": HOSPITAL.y, "walk": false, "flip": false, "hidden": true}
+		if r.phase == "fetch":
+			if is_patient:
+				return {"x": r.path[0].x, "y": r.path[0].y, "walk": false, "flip": false, "frame": "lying"}
+			var at := Combat.route_point(r.fetch, r.progress)
+			return {"x": at.x, "y": at.y, "walk": true, "flip": Combat.route_point(r.fetch, r.progress + 0.02).x < at.x}
 		if r.waitingAtTrench:
 			var q: Vector2 = r.path[0]
 			return {"x": q.x, "y": q.y, "walk": false, "flip": false}
@@ -1260,7 +1305,7 @@ func order_stretcher() -> int:
 		var p := Game.pos_of(b)
 		b.role = "rescue"
 		b.job = null
-		G.rescues.append({"bearer": b.id, "target": w.id, "phase": "out", "x": Config.XS[G.F] + 12.0, "y": p.y, "home": G.F})
+		G.rescues.append({"bearer": b.id, "target": w.id, "phase": "out", "x": p.x, "y": p.y, "home": G.F})
 		n += 1
 	Game.set_selection([])
 	G.nextFlare = Game.rnd(6, 12)
@@ -1273,8 +1318,9 @@ func order_stretcher() -> int:
 func drop_rescue(r: Dictionary) -> void:
 	var w = Game.by_id(r.target)
 	if w != null and w.alive and w.get("rescuedBy") == r.bearer:
+		var at := Game.pos_of(w)
 		w.rescuedBy = null
-		w.injury = {"x": r.x, "y": r.y}
+		w.injury = {"x": at.x, "y": at.y}
 	G.rescues.erase(r)
 
 
@@ -1282,10 +1328,13 @@ func drop_rescue(r: Dictionary) -> void:
 func clear_rescues() -> void:
 	for r in G.rescues:
 		var b = Game.by_id(r.bearer)
+		var w = Game.by_id(r.target)
+		if w != null and w.alive and w.get("rescuedBy") == r.bearer:
+			var at := Game.pos_of(w)
+			w.rescuedBy = null
+			w.injury = {"x": at.x, "y": at.y}
 		if b != null and b.alive and b.role == "rescue":
-			b.role = "line"
-			b.t = maxi(0, G.F)
-			b.fixedSpot = null
+			Game.combat.walk_to_billet(b, maxi(0, G.F), Vector2(r.x, r.y))
 	G.rescues = []
 
 
@@ -1314,18 +1363,14 @@ func rescue_step(dt: float) -> void:
 		else:
 			var carrying: bool = w != null and w.alive and w.get("rescuedBy") == b.id
 			r.x -= (13.0 if carrying else 22.0) * dt
-			if r.x <= Config.XS[r.home] + 10:
-				b.role = "line"
+			if r.x <= Game.trench_x_at(r.home, r.y) + 2:
 				b.fat = clampf(b.fat + 12, 0, 100)
-				Game.ensure_waiting_spot(b)
 				if carrying:
-					w.rescuedBy = null
-					w.role = "line"
-					w.t = r.home
-					w.injury = null
-					Game.ensure_waiting_spot(w)
+					var at := Game.pos_of(w)
+					Game.combat.lay_down(w, r.home, Vector2(at.x, at.y))
 					Game.msg("%s is brought in to the %s." % [Game.combat.label(w), Game.tn(r.home)])
 					queue_hospital_evac(w)
+				Game.combat.walk_to_billet(b, r.home, Vector2(r.x, r.y))
 				G.rescues.erase(r)
 
 

@@ -266,6 +266,12 @@ func start_raid(obj: String, men: Array) -> bool:
 		for d in out.dead:
 			far = maxf(far, _nml_share(d.x))
 		G.raid.reach = minf(REACH, far)
+		# Each man makes for one of those lying out, the wounded first.
+		var goals := {}
+		var lying: Array = out.wounded.map(func(w): return [w.injury.x, w.injury.y]) + out.dead.map(func(d): return [d.x, d.y])
+		for i in mini(ids.size(), lying.size()):
+			goals[ids[i]] = lying[i]
+		G.raid.goals = goals
 	raid_record(G.raid)
 	G.nextFlare = Game.rnd(5, 10)
 	if is_work(obj):
@@ -419,7 +425,7 @@ func complete_raid(r: Dictionary) -> void:
 			T.raidGunKnown = true
 			var crew := Game.combat.gun_crew(r.to, index)
 			if not crew.is_empty():
-				Game.combat.casualty(crew[0], Config.XS[r.to], 258, "in the raid")
+				Game.combat.casualty(crew[0], Game.pos_of(crew[0]).x, Game.pos_of(crew[0]).y, "in the raid")
 			record.effects.append("A grenade destroyed the observed machine-gun emplacement. That gun is silent until rebuilt; other enemy guns may remain.")
 			r.alert = 100.0
 		"wiring":
@@ -449,12 +455,14 @@ func complete_raid(r: Dictionary) -> void:
 			for id in r.ids:
 				var carrier = Game.by_id(id)
 				if not out.wounded.is_empty():
-					var w: Dictionary = out.wounded.pop_front()
+					var w: Dictionary = _nearest(out.wounded, carrier, func(q): return Vector2(q.injury.x, q.injury.y))
+					out.wounded.erase(w)
 					w.rescuedBy = carrier.id
 					w.injury = null
 					r.carried.append(w.id)
 				elif not out.dead.is_empty():
-					var d: Dictionary = out.dead.pop_front()
+					var d: Dictionary = _nearest(out.dead, carrier, func(q): return Vector2(q.x, q.y))
+					out.dead.erase(d)
 					G.dead.erase(d)
 					r.bodies.append(d)
 			if r.carried.is_empty() and r.bodies.is_empty():
@@ -568,6 +576,17 @@ func finish_raid(r: Dictionary, reason := "returned") -> void:
 	Game.toast("Raid debrief: " + record.status)
 
 
+## Whoever of `list` lies nearest to a man, `at` giving where each lies.
+func _nearest(list: Array, man: Dictionary, at: Callable) -> Dictionary:
+	var p := Game.pos_of(man)
+	var here := Vector2(p.x, p.y)
+	var best: Dictionary = list[0]
+	for q in list:
+		if here.distance_to(at.call(q)) < here.distance_to(at.call(best)):
+			best = q
+	return best
+
+
 ## The stretcher party is back: the wounded it carries go to the aid post,
 ## the dead to be buried. A man whose bearer fell is left where he lay.
 func _bring_in(r: Dictionary, survivors: Array, record: Dictionary) -> void:
@@ -581,11 +600,8 @@ func _bring_in(r: Dictionary, survivors: Array, record: Dictionary) -> void:
 		if bearer == null or not survivors.has(bearer):
 			_drop(w, r)
 			continue
-		w.rescuedBy = null
-		w.role = "line"
-		w.t = home
-		w.injury = null
-		Game.ensure_waiting_spot(w)
+		var at := Game.pos_of(w)
+		Game.combat.lay_down(w, home, Vector2(at.x, at.y))
 		Game.duties.queue_hospital_evac(w)
 		brought += 1
 	r.carried = []
@@ -609,8 +625,11 @@ func _bring_in(r: Dictionary, survivors: Array, record: Dictionary) -> void:
 
 
 func _drop(w: Dictionary, r: Dictionary) -> void:
+	# Combat.leave_party noted where his bearer was hit.
+	if w.injury == null:
+		var at := Game.pos_of(w)
+		w.injury = {"x": at.x, "y": at.y}
 	w.rescuedBy = null
-	w.injury = {"x": raid_x(r), "y": clampf(190.0 + r.carried.find(w.id) * 42.0, 90, 440)}
 
 
 ## Ports raidStep() as patrol-integration.js replaces it: holding still lowers
@@ -1015,6 +1034,12 @@ func raid_position(s: Dictionary) -> Dictionary:
 			var out := clampf((r.pos - sap) / 0.06, 0.0, 1.0) if r.obj != "sap" else 0.0
 			x = lerpf(q.x, x, out)
 			y = lerpf(q.y + slot * 3.0, y, out)
+		var goal = r.get("goals", {}).get(s.id)
+		if goal != null and r.obj == "recover":
+			# He leaves the file for the man he is after, and rejoins it.
+			var aside := smoothstep(0.55, 1.0, r.pos / maxf(0.01, reach(r)))
+			x = lerpf(x, goal[0], aside)
+			y = lerpf(y, goal[1], aside)
 		var work := {"wiring": "work/hammer", "sap": "work/dig"}
 		return {"x": x, "y": y, "walk": not r.frozen and r.phase != "work",
 			"flip": r.phase == "back", "frame": "prone" if r.frozen or lying_still(r) \

@@ -551,7 +551,7 @@ func bullet_step(dt: float) -> void:
 			continue
 		if not b.rifle and target.role == "assault" and G.assault[target.side] != null:
 			G.assault[target.side].mgLoss += 1
-		casualty(target, b.tx, b.ty, "by rifle fire" if b.rifle else "by machine-gun fire in the open")
+		casualty(target, p.x, p.y, "by rifle fire" if b.rifle else "by machine-gun fire in the open")
 	G.bullets = G.bullets.filter(func(b): return not b.get("done", false))
 	for p in G.impacts:
 		p.age += dt
@@ -587,6 +587,19 @@ func leave_party(s: Dictionary) -> void:
 		if r.bearer == s.id:
 			Game.duties.drop_rescue(r)
 			break
+	# Whoever he was carrying is left where the two of them were. A raid
+	# party sees to its own (Raids._drop).
+	for w in G.men:
+		if w.alive and w.get("rescuedBy") == s.id:
+			var at := Game.pos_of(w)
+			w.injury = {"x": at.x, "y": at.y}
+			if s.role != "raid":
+				w.rescuedBy = null
+				w.role = "down"
+				for wave in G.assault:
+					if wave != null:
+						wave.ids.erase(w.id)
+	G.retreats = G.retreats.filter(func(r): return r.id != s.id)
 
 
 func wound(s: Dictionary, x: float, y: float, cause: String, gas := false) -> void:
@@ -600,31 +613,95 @@ func wound(s: Dictionary, x: float, y: float, cause: String, gas := false) -> vo
 	s.heal = 0.0
 	s.job = null
 	s.severe = not gas and Game.rng.randf() < (0.5 if open else 0.3)
+	# He is hurt where he stands, and stays there until he moves himself or
+	# is moved: nobody is put back in his place in the line.
+	s.hitAt = G.seconds
 	leave_party(s)
 	G.selection.erase(s.id)
-	if open and s.severe:
+	if (open or contact) and not s.severe:
+		# Able to move: he makes his own way back over the open.
+		var home: int = clampi(G.assault[0].from if contact else G.F, 0, maxi(0, G.F))
+		start_back(s, home, Vector2(x, y))
+		Game.msg("%s is %s and %s back to the trench." % [label(s), "caught by gas" if gas else "lightly wounded %s" % cause,
+			"crawls" if G.retreats.back().gait == "crawl" else "limps"])
+	elif open or contact:
 		s.role = "down"
 		s.bleed = 0.0
-		s.injury = {
-			"x": clampf(x, Config.XS[maxi(0, G.F)] + 26, Config.XS[mini(5, G.F + 1)] - 26),
-			"y": clampf(y, 90, 440),
-		}
-		Game.msg("%s is badly wounded and lying out in no man's land. Only a stretcher party can bring him in." % label(s))
+		s.injury = {"x": x, "y": y}
+		if open:
+			Game.msg("%s is badly wounded and lying out in no man's land. Only a stretcher party can bring him in." % label(s))
+		else:
+			Game.msg("%s is badly wounded %s and lies where he fell." % [label(s), cause])
 	else:
-		if s.role != "move":
-			s.role = "down" if contact else "line"
-		s.injury = {"x": x, "y": y} if contact else null
-		if contact:
-			s.bleed = 0.0
+		if s.role != "move" or s.severe:
+			if s.role == "move":
+				Game.duties.leave_moves(s)
+			s.role = "line"
+			s.injury = {"x": x, "y": y} if s.side == 0 else null
 		if s.side == 0:
 			Game.msg("%s is overcome by gas." % label(s) if gas else "%s is %s wounded %s." % [label(s), "badly" if s.severe else "lightly", cause])
-			# He is dressed where he fell before anyone moves him (EVAC_WAIT).
-			var wait: Array = EVAC_WAIT.severe if s.severe else EVAC_WAIT.light
-			s.evacAt = G.seconds + Game.rnd(wait[0], wait[1])
-			if not contact:
-				Game.duties.queue_hospital_evac(s)
+			_dress(s)
+			Game.duties.queue_hospital_evac(s)
 	if s.side == 0:
 		G.sides[0].morale = clampf(G.sides[0].morale - moral_loss(1), 0, 100)
+
+
+## He is dressed where he is before anyone moves him on (EVAC_WAIT).
+func _dress(s: Dictionary) -> void:
+	var wait: Array = EVAC_WAIT.severe if s.severe else EVAC_WAIT.light
+	s.evacAt = G.seconds + Game.rnd(wait[0], wait[1])
+
+
+## Real pace of a wounded man over the ground, map units a second.
+const CRAWL_SPEED := 8.0
+const LIMP_SPEED := 14.0
+## He lies stunned for this long before he starts.
+const STUNNED := 1.6
+## An unhurt man walking back alone.
+const WALK_SPEED := 28.0
+
+
+## A lightly wounded man sets off for trench `to`, limping or on his belly,
+## straight back from where he was hit.
+func start_back(s: Dictionary, to: int, from: Vector2) -> void:
+	var gait := "crawl" if Game.rng.randf() < 0.5 else "limp"
+	var edge := Vector2(Game.trench_x_at(to, from.y), from.y)
+	walk_path(s, to, [from, edge], {"x": edge.x, "y": edge.y}, CRAWL_SPEED if gait == "crawl" else LIMP_SPEED)
+	var r: Dictionary = G.retreats.back()
+	r.gait = gait
+	r.age = -STUNNED
+
+
+## Sends a man along `pts` to a standing place in trench `to`.
+func walk_path(s: Dictionary, to: int, pts: Array, spot: Dictionary, speed := WALK_SPEED) -> void:
+	begin_retreat_walk(s, to, {"x": pts[0].x, "y": pts[0].y}, spot, false)
+	var r: Dictionary = G.retreats.back()
+	r.path = pts
+	r.duration = maxf(0.5, path_length_of(pts) / speed) * (1.3 if Game.is_rain() else 1.0)
+
+
+static func path_length_of(pts: Array) -> float:
+	var total := 0.0
+	for i in range(1, pts.size()):
+		total += pts[i].distance_to(pts[i - 1])
+	return total
+
+
+## A man back from no man's land walks along trench `t` to a free place.
+func walk_to_billet(s: Dictionary, t: int, from: Vector2) -> void:
+	var preferred: float = s.fixedSpot.y if s.fixedSpot is Dictionary else from.y
+	var spot = Game.choose_waiting_spot(t, preferred, [s.id])
+	if spot == null:
+		spot = Game.trench_billet(t, preferred)
+	walk_path(s, t, [from] + Game.trench_route_points(t, from.y, spot.y) + [Vector2(spot.x, spot.y)], spot)
+
+
+## Lays a man down where he is, in or by trench `t`, to wait for bearers.
+func lay_down(s: Dictionary, t: int, at: Vector2) -> void:
+	s.rescuedBy = null
+	s.role = "line"
+	s.t = t
+	s.injury = {"x": at.x, "y": at.y}
 
 
 ## Ports casualty(): a friendly soldier hit for the first time is wounded 42% of the time.
@@ -641,7 +718,10 @@ func casualty(s: Variant, x: float, y: float, cause: String) -> void:
 	s.alive = false
 	leave_party(s)
 	G.selection.erase(s.id)
-	G.dead.append({"x": x, "y": y, "side": side, "witnessed": witnessed, "id": s.id, "at": G.seconds})
+	# A man already on the ground does not fall (CombatEffects._draw_dead).
+	var crawling: bool = s.role == "retreat" and s.wounded
+	G.dead.append({"x": x, "y": y, "side": side, "witnessed": witnessed, "id": s.id, "at": G.seconds,
+		"low": crawling or s.injury != null or s.rescuedBy != null or s.role in ["down", "hospital", "sleep"]})
 	if G.dead.size() > 40:
 		G.dead.pop_front()
 	if side == 0:
@@ -984,6 +1064,7 @@ func begin_retreat_walk(s: Variant, to: int, start: Dictionary, target: Dictiona
 		else {"pts": [a, b], "total": a.distance_to(b)}
 	Game.clear_billet_movement(s)
 	s.fixedSpot = null
+	s.injury = null
 	s.role = "retreat"
 	s.job = null
 	var spot := target.duplicate()
@@ -999,6 +1080,7 @@ func advance_retreat_walks(dt: float) -> void:
 	if G.retreats.is_empty():
 		return
 	var broken: Array = []
+	var lost: Array = []
 	for r in G.retreats:
 		var s = Game.by_id(r.id)
 		if s == null or not s.alive:
@@ -1007,15 +1089,37 @@ func advance_retreat_walks(dt: float) -> void:
 		r.age += dt
 		if r.age < r.duration:
 			continue
+		r.done = true
 		s.t = r.to
 		s.role = "line"
-		s.fixedSpot = r.target.duplicate()
 		s.moveTarget = null
+		if s.side == 0 and not r.has("fate") and r.to > G.F and G.F >= 0:
+			# The trench he was making for is lost.
+			lost.append([s, r])
+			continue
+		if s.wounded and s.side == 0:
+			var end: Vector2 = r.path[-1]
+			lay_down(s, r.to, end)
+			_dress(s)
+			continue
+		s.fixedSpot = r.target.duplicate()
+		for w in G.men:
+			if w.alive and w.get("rescuedBy") == s.id:
+				var at := Game.pos_of(w)
+				lay_down(w, r.to, Vector2(at.x, at.y))
+				_dress(w)
 		s.idleNext = G.seconds + Game.rnd(12, 30)
 		r.done = true
 		if r.has("fate"):
 			broken.append([s, r])
 	G.retreats = G.retreats.filter(func(r): return not r.get("done", false))
+	for pair in lost:
+		var end: Vector2 = pair[1].path[-1]
+		if pair[0].wounded:
+			pair[0].injury = {"x": end.x, "y": end.y}
+			Game.prisoners.taken(pair[0], pair[1].to)
+		else:
+			walk_to_billet(pair[0], G.F, end)
 	# Deserters walk on, and a man gone over alone falls (Mutiny).
 	for pair in broken:
 		Game.mutiny.arrived(pair[0], pair[1])
@@ -1106,6 +1210,11 @@ func send_home(side: int, a: Dictionary, lost: int) -> void:
 		var s = Game.by_id(id)
 		if s == null or not s.alive:
 			continue
+		if s.rescuedBy != null and Game.by_id(s.rescuedBy) != null and Game.by_id(s.rescuedBy).alive:
+			# Carried the rest of the way by the man who has him.
+			s.role = "down"
+			s.t = a.from
+			continue
 		var start := assault_soldier_position(a, s)
 		var preferred: float = s.fixedSpot.y if s.fixedSpot is Dictionary else start.y
 		var target = Game.choose_waiting_spot(a.from, preferred, [s.id])
@@ -1114,8 +1223,6 @@ func send_home(side: int, a: Dictionary, lost: int) -> void:
 		s.t = a.from
 		begin_retreat_walk(s, a.from, start, target, false)
 		s.rescuedBy = null
-		if s.wounded:
-			s.injury = null
 		if side == 0:
 			s.fat = clampf(s.fat + 10, 0, 100)
 			if lost >= a.n / 2.0:
@@ -1305,7 +1412,7 @@ func capture(side: int, a: Dictionary, att: Array) -> void:
 				continue
 			var start := Game.pos_of(s)
 			if cut and Game.rng.randf() < 0.3:
-				casualty(s, Config.XS[t] - 60, Game.rnd(140, 380), "retreating over open ground")
+				casualty(s, start.x, start.y, "retreating over open ground")
 			if not s.alive or s.role == "down":
 				continue
 			var target = Game.choose_waiting_spot(back, s.fixedSpot.y if s.fixedSpot is Dictionary else start.y, [s.id])
@@ -1321,12 +1428,13 @@ func capture(side: int, a: Dictionary, att: Array) -> void:
 	Game.command.record_result("capture" if side == 0 else "lost")
 	for s in G.men:
 		if s.alive and s.role == "down":
-			s.rescuedBy = null
 			if side == 0:
-				s.role = "line"
-				s.t = t
-				s.injury = null
+				# The ground they lie on is ours now: bearers fetch them from
+				# there, from whichever trench is nearer.
+				var at := Game.pos_of(s)
+				lay_down(s, t if t == 0 or absf(at.x - Config.XS[t]) < absf(at.x - Config.XS[t - 1]) else t - 1, Vector2(at.x, at.y))
 			else:
+				s.rescuedBy = null
 				Game.prisoners.taken(s, t)
 	for s in att:
 		s.t = t
@@ -1405,7 +1513,6 @@ func rescue_wounded_on_recall(side: int, a: Dictionary, old_pos: float, new_pos:
 		if carrier == null:
 			continue
 		w.rescuedBy = carrier.id
-		w.injury = null
 		w.role = "assault"
 		w.t = a.from
 		a.slot[w.id] = a.ids.size() % 10
