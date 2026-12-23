@@ -504,6 +504,70 @@ static func lying_frame(team: String) -> Dictionary:
 	return _frames[key]
 
 
+## A bearer with a wounded man over his shoulder, `index` of the stride.
+## While he is still lifting (`raise` below CARRY_LIFTS) he comes up from a
+## crouch with the man rising from the ground.
+static func carry_frame(team: String, index: int, raise: int) -> Dictionary:
+	var key := "carry/%s/%d/%d" % [team, index, raise]
+	if _frames.has(key):
+		return _frames[key]
+	var art: Dictionary = WALK_ART[team]
+	var up := smoothstep(0.0, 1.0, float(raise) / CARRY_LIFTS)
+	var phase := float(index) / WALK_PHASES
+	# Bent under the weight, in short heavy steps.
+	var hip := Vector2(-1.0, lerpf(8.5, 2.2, up) - 0.7 * absf(sin(phase * TAU)) * up)
+	var lean := lerpf(52.0, 15.0, up)
+	var legs := ""
+	for near in [false, true]:
+		var step := fmod(phase + (0.0 if near else 0.5), 1.0)
+		var swing := step >= 0.5
+		var t := (step - 0.5) * 2.0 if swing else step * 2.0
+		var along := lerpf(-4.2, 4.2, smoothstep(0.0, 1.0, t)) if swing else lerpf(4.2, -4.2, t)
+		var foot := Vector2(hip.x + along, 15.3 - (1.8 * sin(t * PI) if swing else 0.0) * up)
+		var knee := hip.lerp(foot, 0.52) + Vector2(lerpf(4.5, 1.4, up), 0.0)
+		legs += _leg_svg(art, hip + Vector2(0.8 if near else -0.8, 0.0), knee, foot, near)
+	var m: Array = Config.FRAME_METRICS[team + "-gunner"]
+	# Head and body of the crew figure, who has no rifle; the arms drawn anew.
+	var body := "<defs><clipPath id=\"torso\"><path d=\"M-12 -18H13V-5H1V3.6H-12Z\"/></clipPath>"
+	body += "<clipPath id=\"upper\"><rect x=\"-24\" y=\"-10\" width=\"24.5\" height=\"20\"/></clipPath>"
+	body += "<clipPath id=\"lower\"><rect x=\"-0.5\" y=\"-10\" width=\"24\" height=\"20\"/></clipPath></defs>"
+	body += "<g fill=\"none\" stroke-linejoin=\"round\">%s</g>" % legs
+	body += "<g transform=\"translate(%.2f %.2f) rotate(%.2f) translate(2 -3)\"><g clip-path=\"url(#torso)\"><image href=\"%s\" x=\"%.3f\" y=\"%.3f\" width=\"%.3f\" height=\"%.3f\" preserveAspectRatio=\"none\"/></g></g>" % [
+		hip.x, hip.y, lean, _work_base_uri(team), m[0], m[1], m[2], m[3]]
+	# The wounded man lies across the shoulders, sagging at both ends:
+	# his head behind, his legs in front.
+	var man := lying_frame(team)
+	var unit: float = man.pixel_size / S
+	var picture: Image = outlined(man.texture, unit).get_image()
+	picture.flip_x()
+	var size := Vector2(picture.get_width(), picture.get_height()) * unit
+	var uri := "data:image/png;base64," + Marshalls.raw_to_base64(picture.save_png_to_buffer())
+	var shoulder := hip + Vector2(0.0, -10.5).rotated(deg_to_rad(lean)) + Vector2(-1.5, -0.3)
+	var at := Vector2(lerpf(4.0, shoulder.x, up), lerpf(14.0, shoulder.y, up))
+	for half in [["lower", 24.0], ["upper", -20.0]]:
+		body += "<g transform=\"translate(%.2f %.2f) rotate(%.2f)\"><g clip-path=\"url(#%s)\"><image href=\"%s\" x=\"%.3f\" y=\"%.3f\" width=\"%.3f\" height=\"%.3f\" preserveAspectRatio=\"none\"/></g></g>" % [
+			at.x, at.y, float(half[1]) * up, half[0], uri, -size.x * 0.5, -size.y * 0.5, size.x, size.y]
+	# His arm round the man's legs.
+	var cloth: String = art.cloth
+	var from := hip + Vector2(0.0, -7.5).rotated(deg_to_rad(lean))
+	var hand := at + Vector2(9.0, 1.5).rotated(deg_to_rad(24.0 * up))
+	var arm := "M%.2f %.2fL%.2f %.2f %.2f %.2f" % [from.x, from.y, from.x + 5.0, from.y + 4.0, hand.x, hand.y]
+	body += "<path d=\"%s\" fill=\"none\" stroke=\"#302e25\" stroke-width=\"3.3\" stroke-linejoin=\"bevel\"/><path d=\"%s\" fill=\"none\" stroke=\"%s\" stroke-width=\"2.1\"/>" % [arm, arm, cloth]
+	body += "<circle cx=\"%.2f\" cy=\"%.2f\" r=\"1.2\" fill=\"%s\"/>" % [hand.x, hand.y, "#d1c094" if team == "blue" else "#d3c3a3"]
+	return _svg_frame(key, team, Rect2(-22, -24, 46, 42), body)
+
+
+## Steps in lifting a man, the time it takes, and how high he is then held.
+const CARRY_LIFTS := 6
+const LIFT_TIME := 0.9
+const CARRY_STRIDE := 13.0
+const CARRY_HEIGHT := 1.0
+## How far this man has got a casualty on to his shoulder, 0 to 1.
+var load_up := 0.0
+## How high a man just set down still is, 1 (on the shoulder) to 0.
+var set_down := 0.0
+
+
 ## Rows of the stretcher picture above the stretcher itself.
 const LYING_ROWS := {"blue": 17, "red": 15}
 
@@ -915,6 +979,9 @@ func refresh(s: Dictionary, pose: Dictionary, delta: float, light: Color) -> voi
 	var struck := hit_frame(colour, s, pose_frame)
 	if struck != "":
 		key = struck
+	elif pose_frame == "carry":
+		var phase := int(_gait_distance / CARRY_STRIDE * WALK_PHASES) % WALK_PHASES if pose.walk else 0
+		key = "carry/%s/%d/%d" % [colour, phase, int(load_up * CARRY_LIFTS)]
 	elif pose_frame == "lying":
 		key = "lying/%s" % colour
 	elif pose_frame == "crawl":
@@ -990,6 +1057,8 @@ func refresh(s: Dictionary, pose: Dictionary, delta: float, light: Color) -> voi
 			f = crawl_frame(colour, int(key.get_slice("/", 2)))
 		elif key.begins_with("limp/"):
 			f = limp_frame(colour, int(key.get_slice("/", 2)))
+		elif key.begins_with("carry/"):
+			f = carry_frame(colour, int(key.get_slice("/", 2)), int(key.get_slice("/", 3)))
 		elif key.begins_with("lying/"):
 			f = lying_frame(colour)
 		elif key.begins_with("surrender/"):

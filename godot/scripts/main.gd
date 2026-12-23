@@ -571,6 +571,13 @@ func _parse_capture_args() -> void:
 		if a != null:
 			a.pos = 1.0
 			Game.combat.begin_trench_fight(0, a)
+	if "--at-shot-near" in OS.get_cmdline_user_args():
+		# The frames just after a gun's round leaves, close up: NAME_g0.png, …
+		await _capture_gun_rounds()
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--bearer="):
+			# --bearer=trench|field: a bearer's whole trip, close up.
+			await _capture_bearer(arg.get_slice("=", 1))
 	var series := 0
 	var gap := 0.25
 	for arg in OS.get_cmdline_user_args():
@@ -750,13 +757,127 @@ func _stage_casualties() -> void:
 	print("casualties at ", out.map(func(s): return [s.id, s.alive, s.severe, s.role, Game.pos_of(s).get("frame", "")]))
 
 
+func _look_at(at: Vector2, zoom: float) -> void:
+	battlefield.rig.zoom = zoom
+	battlefield.rig.focus = TrenchTerrain.world(at.x, at.y)
+	battlefield.rig._apply()
+
+
+func _save_frame(suffix: String) -> void:
+	await RenderingServer.frame_post_draw
+	get_viewport().get_texture().get_image().save_png(_capture.path.get_basename() + "_%s.png" % suffix)
+
+
+func _capture_gun_rounds() -> void:
+	var fired := func(b): return bool(b.machineGun) and b.side == 0
+	var waited := 0.0
+	if "--gun-now" in OS.get_cmdline_user_args():
+		# A round fired for the picture, whatever the gunner can see.
+		var F: int = Game.G.F
+		var gun := Vector2(Config.XS[F] + 40.0, 258.0)
+		for g in Game.G.trenches[F].get("guns", []):
+			if g is Dictionary and g.has("x"):
+				gun = Vector2(g.x, g.y)
+		Game.combat._gun_bullet(0, gun, Vector2(Config.XS[F + 1] - 20.0, 240.0), 0, false)
+	while waited < 30.0 and not Game.G.bullets.any(fired):
+		await get_tree().process_frame
+		waited += get_process_delta_time()
+	if not Game.G.bullets.any(fired):
+		print("no gun fired")
+		return
+	var round_: Dictionary = Game.G.bullets.filter(fired)[0]
+	_look_at(Vector2(round_.originX + 60.0, round_.originY), 0.45)
+	for i in 6:
+		# Held still while each frame is written.
+		Game.G.running = false
+		await get_tree().process_frame
+		print("gun frame %d: %s" % [i, Game.G.bullets.filter(fired).map(func(b): return Vector2(b.x - b.originX, b.y - b.originY).length())])
+		await _save_frame("g%d" % i)
+		Game.G.running = true
+		for k in 3:
+			await get_tree().process_frame
+
+
+## For captures: one badly wounded man fetched, from the trench by a hospital
+## bearer or from the open by a rescuer, with the largest step either man is
+## drawn taking.
+func _capture_bearer(kind: String) -> void:
+	var G := Game.G
+	G.ai.timer = 100000.0
+	G.nextShell = 100000.0
+	for i in 3:
+		Game.place_in_friendly_trench(Game.mk(0, G.F), G.F)
+	var men: Array = Game.in_t(G.F, 0).filter(func(s): return s.role == "line")
+	var hurt: Dictionary = men[0]
+	var p := Game.pos_of(hurt)
+	hurt.wounded = true
+	hurt.severe = true
+	hurt.recovery = 0.0
+	if kind == "field":
+		hurt.role = "down"
+		hurt.t = -1
+		hurt.injury = {"x": p.x + 90.0, "y": p.y}
+		# The enemy kept off him, so the trip runs to its end.
+		for e in G.men:
+			if e.side == 1:
+				e.alive = false
+		Game.set_selection([men[1].id])
+		Game.duties.order_stretcher()
+	else:
+		Game.duties.queue_hospital_evac(hurt)
+	var seen := ""
+	var last := {}
+	var clock := 0.0
+	var next_shot := 0.0
+	var shots := 0
+	var bearer = null
+	while clock < 75.0 and shots < 40:
+		await get_tree().process_frame
+		var dt := get_process_delta_time()
+		clock += dt
+		next_shot -= dt
+		var phase := ""
+		for r in G.hospitalRuns:
+			if r.patient == hurt.id:
+				phase = "run-" + r.phase
+				if r.medic >= 0:
+					bearer = Game.by_id(r.medic)
+		for r in G.rescues:
+			phase = "rescue-" + r.phase
+			bearer = Game.by_id(r.bearer)
+		phase += " patient:%s bearer:%s" % [hurt.role, bearer.role if bearer != null else "-"]
+		for s in [hurt, bearer]:
+			if s == null or not battlefield.soldiers.has(s.id):
+				continue
+			var at: Vector3 = battlefield.soldiers[s.id].position
+			var key := "%d" % s.id
+			if last.has(key) and battlefield.soldiers[s.id].visible:
+				var moved: float = at.distance_to(last[key])
+				if moved > 0.4 + dt * 6.0:
+					print("%.1fs JUMP %s %.2f in %.3fs (%s)" % [clock, "patient" if s == hurt else "bearer", moved, dt, phase])
+			last[key] = at
+		if phase != seen or next_shot <= 0.0:
+			if phase != seen:
+				print("%.1fs shot %d: %s" % [clock, shots, phase])
+			seen = phase
+			next_shot = 2.5
+			var who = bearer if bearer != null else hurt
+			var q := Game.pos_of(who)
+			_look_at(Vector2(q.x, q.y), 0.25)
+			await _save_frame("b%02d" % shots)
+			shots += 1
+		if bearer != null and bearer.role == "line" and clock > 5.0:
+			break
+
+
 func _save_fall_strip(path: String) -> void:
-	var out := Image.create(14 * 100, 5 * 90, false, Image.FORMAT_RGBA8)
+	var out := Image.create(14 * 100, 6 * 90 + 20, false, Image.FORMAT_RGBA8)
 	out.fill(Color(0.47, 0.39, 0.31))
 	for i in 14:
 		var row := 0
 		for f in [SoldierView.fall_frame("blue", "fore", i), SoldierView.fall_frame("red", "fore", i), SoldierView.fall_frame("blue", "back", i),
-				SoldierView.crawl_frame("blue", i) if i < 12 else SoldierView.lying_frame("blue"), SoldierView.limp_frame("blue", i % 12)]:
+				SoldierView.crawl_frame("blue", i) if i < 12 else SoldierView.lying_frame("blue"), SoldierView.limp_frame("blue", i % 12),
+				SoldierView.carry_frame("blue", 0 if i < 7 else i - 7, mini(i, 6))]:
 			var img: Image = f.texture.get_image()
 			img.convert(Image.FORMAT_RGBA8)
 			out.blend_rect(img, Rect2i(Vector2i.ZERO, img.get_size()), Vector2i(i * 100 + 3, row * 90 + 3))

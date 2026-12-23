@@ -292,6 +292,9 @@ func _process(delta: float) -> void:
 	rear.crew.light = light
 	NightDim.apply(NightDim.tint_for(Game.scene_light()).lerp(Color.WHITE, atmosphere.lightning * 0.8))
 	var alive := {}
+	var loads := carried_men()
+	var burdened := loads.values()
+	var pace := delta * float(Game.G.timeSpeed if Game.G.running else 0)
 	for s in Game.G.men:
 		if not s.alive or s.role == "reserve":
 			continue
@@ -314,6 +317,15 @@ func _process(delta: float) -> void:
 			var level := 0.0 if duty.get("hidden", false) else _sighted(s)
 			view.presence = faded(view.presence, level, delta)
 			view.step_up = move_toward(view.step_up, 1.0 if _on_step(s) else 0.0, delta / STEP_TIME)
+		view.load_up = move_toward(view.load_up, 1.0, pace / SoldierView.LIFT_TIME) if s.id in burdened else 0.0
+		if loads.has(s.id):
+			# On another man's shoulder: drawn as part of him.
+			var on := Game.pos_of(Game.by_id(loads[s.id]))
+			view.last_at = Vector2(on.x, on.y)
+			view.set_down = 1.0
+			view.visible = false
+			continue
+		view.set_down = move_toward(view.set_down, 0.0, pace / (SoldierView.LIFT_TIME * 0.6))
 		view.visible = view.presence > 0.01
 		if not view.visible:
 			continue
@@ -322,6 +334,13 @@ func _process(delta: float) -> void:
 		pose = _gripping(s, pose)
 		pose = _presented(s, pose)
 		pose = _hand_to_hand(s, pose)
+		if s.id in burdened:
+			pose = pose.duplicate()
+			pose.frame = "carry"
+		elif view.set_down > 0.0 and s.wounded:
+			# Let down off the shoulder that carried him.
+			pose = pose.duplicate()
+			pose.lift = float(pose.get("lift", 0.0)) + SoldierView.CARRY_HEIGHT * view.set_down
 		if (pose.has("climb") or pose.get("grip", false)) and rig.view != "top":
 			var spot := _climb_spot(pose)
 			# The body hangs just behind the ladder, boots and hands on its
@@ -1171,6 +1190,23 @@ func set_aim(kind: String) -> void:
 	if kind != "":
 		Game.toast("Click the target · right-click or Esc to cancel")
 	aim_changed.emit(kind)
+
+
+## Wounded men being carried, by the id of the man who has each: those
+## brought in from the open and those on their way to the hospital.
+func carried_men() -> Dictionary:
+	var out := {}
+	for s in Game.G.men:
+		if s.alive and s.get("rescuedBy") != null:
+			var bearer = Game.by_id(s.rescuedBy)
+			if bearer != null and bearer.alive:
+				out[s.id] = bearer.id
+	for r in Game.G.hospitalRuns:
+		if r.phase == "in" and not r.walking and r.medic >= 0:
+			var medic = Game.by_id(r.medic)
+			if medic != null and medic.alive and medic.role == "medic":
+				out[r.patient] = medic.id
+	return out
 
 
 func _light_colour() -> Color:

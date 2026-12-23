@@ -175,7 +175,9 @@ func _draw_craters() -> void:
 		return
 	_crater_key = key
 	var n := 0
-	for c in G.craters:
+	# Seen at a slant the holes are dug and painted into the ground itself; a
+	# flat picture over them would only poke out of their sides.
+	for c in G.craters if top_view else []:
 		var dry: bool = c.get("kind", "mud") == "dry"
 		var tex := _scorch_texture if dry else _crater_texture
 		var m := _material("crater-dry" if dry else "crater", Color(1, 1, 1, 0.92 if not dry else 0.6), false, false, tex)
