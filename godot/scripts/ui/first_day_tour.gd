@@ -9,7 +9,7 @@ const NOTES := [
 	["Your men", "Click a soldier, or drag a box round several. Right-click a trench to send them there along the communication trenches."],
 	["Orders", "Click the tents, the field guns, a dugout or a machine gun to open its orders. Whatever you have open is outlined in yellow."],
 	["Seeing into the fog", "A scout raid at night, a patrol, or a friendly spotter plane lifts the fog for a while. What they saw stays behind as rumours once it closes."],
-	["Going over", "Select front-line riflemen and order an assault, all at once or in two waves. Tab opens the Company Journal; a dispatch sums up each day at dusk."],
+	["Going over", "Select front-line riflemen and order an assault: a rush, a steady advance or a cautious one. Scout first, for a rush only pays against a thinly held trench. Tab opens the Company Journal; a dispatch sums up each day at dusk."],
 ]
 
 var _step := 0

@@ -349,9 +349,12 @@ func _parse_capture_args() -> void:
 		# Two front-line men who have come through several actions.
 		for m in Game.in_t(Game.G.F, 0).slice(0, 2):
 			m.actions = 4
-	if "--waves" in OS.get_cmdline_user_args():
-		# The next assault goes over in two waves.
-		Game.G.attackWaves = 2
+	if "--garrison" in OS.get_cmdline_user_args():
+		Game.raids.note_garrison("Scouts", 4)
+	for arg in OS.get_cmdline_user_args():
+		# The next assault goes over at this pace.
+		if arg.begins_with("--pace="):
+			Game.G.attackPace = arg.get_slice("=", 1)
 	if "--lost" in OS.get_cmdline_user_args():
 		# Our front line taken by the enemy: its garrison gone, our front back a line.
 		for m in Game.G.men:

@@ -161,10 +161,11 @@ func holes() -> Array:
 
 ## Where a man going from `from` to `to` will take cover on the way: up to
 ## STOPS points, in the order he reaches them, each [x, y, seconds].
-func plan_cover(from: Vector2, to: Vector2, id: int) -> Array:
+func plan_cover(from: Vector2, to: Vector2, id: int, most := STOPS) -> Array:
 	var random := RandomNumberGenerator.new()
 	random.seed = id * 7919 + int(from.y * 13.0) + int(G.get("seconds", 0.0))
-	if random.randf() > TAKES_COVER:
+	var creeping := most > STOPS
+	if random.randf() > TAKES_COVER and not creeping or most == 0:
 		return []
 	var span := to.x - from.x
 	if absf(span) < 1.0:
@@ -197,17 +198,21 @@ func plan_cover(from: Vector2, to: Vector2, id: int) -> Array:
 		# Behind the trunk, from where the enemy is.
 		candidates.append([p - Vector2(dir * 7.0, 0.0), along, off])
 	var stops: Array = []
-	for half in STOPS:
+	for k in most:
 		var best = null
 		var best_score := INF
 		for c in candidates:
 			var along: float = c[1]
-			if along < 0.08 + half * 0.45 or along > 0.5 + half * 0.42:
+			if along < 0.08 + k * 0.9 / most or along > 0.08 + (k + 1) * 0.84 / most:
 				continue
 			var score: float = c[2] + random.randf() * 14.0
 			if score < best_score:
 				best_score = score
 				best = c
 		if best != null:
-			stops.append([best[0].x, best[0].y, random.randf_range(HOLD.x, HOLD.y)])
+			stops.append([best[0].x, best[0].y, random.randf_range(HOLD.x, HOLD.y) * (1.7 if creeping else 1.0)])
+		elif creeping:
+			# No hole on his way: flat on his belly in a fold of the ground.
+			var at := from.lerp(to, 0.08 + (k + random.randf_range(0.3, 0.8)) * 0.84 / most)
+			stops.append([at.x, at.y + random.randf_range(-8.0, 8.0), random.randf_range(HOLD.x, HOLD.y), "prone"])
 	return stops

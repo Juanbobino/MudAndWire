@@ -288,7 +288,8 @@ func _run(id: String) -> String:
 		"scouted":
 			G.intel = G.seconds + Raids.INTEL_TIME
 			Game.raids.note_rear()
-			return "the enemy rear is scouted: the fog over it lifts for a while."
+			Game.raids.note_garrison("Scouts", 4)
+			return "the enemy is scouted: the fog over their rear lifts for a while, and the Assault panel shows how strongly their front trench is held."
 		"surrender":
 			var pool := _enemy_line()
 			if pool.is_empty():

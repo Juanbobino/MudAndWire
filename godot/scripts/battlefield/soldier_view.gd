@@ -370,6 +370,10 @@ const CRAWL_PHASES := 12
 ## Map units covered by one push of the knee, and by one limping stride.
 const CRAWL_STRIDE := 9.0
 const LIMP_STRIDE := 15.0
+const RUN_STRIDE := 26.0
+const STOOP_STRIDE := 15.0
+## The distance walked is counted round to a whole number of every stride.
+const GAIT_WRAP := 12870.0
 static var _torso_uris := {}
 
 
@@ -482,6 +486,29 @@ static func limp_frame(team: String, index: int) -> Dictionary:
 	# A field dressing tied round the thigh.
 	var wrap := "<path d=\"M%.2f %.2fl3.2 0.6\" stroke=\"#d9d0b4\" stroke-width=\"2\"/>" % [hip.x - 0.8, hip.y + 4.4]
 	return _svg_frame(key, team, Rect2(-14, -20, 38, 38), "<g fill=\"none\" stroke-linejoin=\"round\">%s%s</g>" % [legs, wrap] + _torso_svg(team, hip, 13.0 + dip * 5.0))
+
+
+## Crossing at a rush (leaning into it, knees up) or bent low from hole to
+## hole, `index` of the stride.
+static func pace_frame(team: String, gait: String, index: int) -> Dictionary:
+	var key := "pace/%s/%s/%d" % [team, gait, index]
+	if _frames.has(key):
+		return _frames[key]
+	var art: Dictionary = WALK_ART[team]
+	var run := gait == "run"
+	var phase := float(index) / WALK_PHASES
+	var reach := (RUN_STRIDE if run else STOOP_STRIDE) / 4.0
+	var hip := Vector2(-1.5, 1.0 if run else 5.6) + Vector2(0.0, -(1.5 if run else 0.5) * absf(sin(phase * TAU)))
+	var legs := ""
+	for near in [false, true]:
+		var step := fmod(phase + (0.0 if near else 0.5), 1.0)
+		var swing := step >= 0.5
+		var t := (step - 0.5) * 2.0 if swing else step * 2.0
+		var along := lerpf(-reach, reach, smoothstep(0.0, 1.0, t)) if swing else lerpf(reach, -reach, t)
+		var foot := Vector2(hip.x + along, 15.3 - ((5.6 if run else 1.8) * sin(t * PI) if swing else 0.0))
+		var knee := hip.lerp(foot, 0.5) + Vector2((3.6 if swing else 0.8) if run else 3.4, -0.8 if swing and run else 0.0)
+		legs += _leg_svg(art, hip + Vector2(0.8 if near else -0.8, 0.0), knee, foot, near)
+	return _svg_frame(key, team, Rect2(-16, -21, 44, 39), "<g fill=\"none\" stroke-linejoin=\"round\">%s</g>" % legs + _torso_svg(team, hip, 14.0 if run else 30.0))
 
 
 ## Flat on his back with his arm in a sling: the stretcher case, off his
@@ -1012,6 +1039,8 @@ func refresh(s: Dictionary, pose: Dictionary, delta: float, light: Color) -> voi
 		# A hand held up, now and then a card played down, each man in his own time.
 		var phase := fmod(Game.G.seconds / 6.5 + s.id * 0.293, 1.0)
 		key = colour + "-cards%d" % (1 if phase < 0.08 else (2 if phase < 0.2 else (3 if phase < 0.5 else 0)))
+	elif pose.walk and pose_frame in ["run", "stoop"]:
+		key = "pace/%s/%s/%d" % [colour, pose_frame, int(_gait_distance / (RUN_STRIDE if pose_frame == "run" else STOOP_STRIDE) * WALK_PHASES) % WALK_PHASES]
 	elif pose.walk:
 		# Out of battle the men march with the rifle sloped on the shoulder.
 		var phase := int(_gait_distance / STRIDE * WALK_PHASES) % WALK_PHASES
@@ -1057,6 +1086,8 @@ func refresh(s: Dictionary, pose: Dictionary, delta: float, light: Color) -> voi
 			f = crawl_frame(colour, int(key.get_slice("/", 2)))
 		elif key.begins_with("limp/"):
 			f = limp_frame(colour, int(key.get_slice("/", 2)))
+		elif key.begins_with("pace/"):
+			f = pace_frame(colour, key.get_slice("/", 2), int(key.get_slice("/", 3)))
 		elif key.begins_with("carry/"):
 			f = carry_frame(colour, int(key.get_slice("/", 2)), int(key.get_slice("/", 3)))
 		elif key.begins_with("lying/"):
@@ -1137,7 +1168,7 @@ func _track_gait(at: Vector2, walking: bool) -> void:
 	var d := at - _gait_last
 	var distance := d.length()
 	if distance > 0.01 and distance <= 24.0:
-		_gait_distance = fmod(_gait_distance + distance, STRIDE)
+		_gait_distance = fmod(_gait_distance + distance, GAIT_WRAP)
 		var blend := minf(1.0, distance / 3.0)
 		_gait_dir += (d / distance - _gait_dir) * blend
 	elif distance > 24.0:

@@ -798,9 +798,8 @@ func pos_of(s: Dictionary) -> Dictionary:
 	if s.role == "assault":
 		var a = G.assault[s.side]
 		if a != null:
-			var cover_phase: float = fmod(a.elapsed + s.id * 2.31 + s.side * 1.1, 11.0)
-			var cover: bool = not a.engaged and not a.returning and cover_phase > 7.5 and cover_phase < 9.2
 			var position := combat.assault_soldier_position(a, s)
+			var cover: bool = position.get("cover", false)
 			if position.has("ladder"):
 				var shown := {"x": position.x, "y": position.y, "walk": position.walk, "cover": false, "flip": a.returning, "ladder": true}
 				if position.has("climb"):
@@ -811,7 +810,7 @@ func pos_of(s: Dictionary) -> Dictionary:
 				# Filing up the sap: walking, sunk to the shoulders in it.
 				return {"x": position.x, "y": position.y, "walk": true, "cover": true, "flip": a.returning}
 			return {"x": position.x, "y": position.y, "walk": position.get("walk", false) if a.engaged else not cover,
-				"cover": cover, "flip": a.returning}
+				"cover": cover, "flip": a.returning, "frame": position.get("frame", "")}
 	if s.role == "move":
 		for m in G.moves:
 			var j: int = m.ids.find(s.id)

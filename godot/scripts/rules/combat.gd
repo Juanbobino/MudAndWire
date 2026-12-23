@@ -446,7 +446,7 @@ func in_close_fight(s: Dictionary) -> bool:
 	if not s.alive or s.wounded:
 		return false
 	if assault_in_trench(s):
-		return arrived(G.assault[s.side], s)
+		return G.assault[s.side].engaged
 	var a = G.assault[1 - s.side]
 	return a != null and a.engaged and not a.returning and s.role == "line" and s.t == a.to
 
@@ -511,10 +511,20 @@ func rifle_combat_step(step: float) -> void:
 			G.rifleClock[side] = 0.7
 		else:
 			fire_rifle_round(shooter, Game.pick(visible))
-			G.rifleClock[side] = Game.rnd(2.2, 3.2)
+			G.rifleClock[side] = Game.rnd(2.2, 3.2) / _volume(side)
 			var next: Dictionary = Game.pick(armed)
 			G.rifleNext[side] = next.id
 			next.aimAt = G.seconds + G.rifleClock[side]
+
+
+## How fast a garrison under assault gets its rounds off, against the usual
+## five rifles on the parapet.
+func _volume(side: int) -> float:
+	var a = G.assault[1 - side]
+	if a == null or a.engaged:
+		return 1.0
+	var rifles: int = Game.in_t(a.to, side).filter(func(s): return s.role == "line" and not s.wounded).size()
+	return clampf(sqrt(rifles / 5.0), 0.6, 1.5)
 
 
 ## The id of the man of `side` chosen to fire the next rifle round, or -1.
@@ -750,6 +760,54 @@ func cross_time(a: int, b: int) -> float:
 		* (1.0 + 0.5 * G.trenches[b].wire / 100.0) * (1.0 + 0.4 * G.mud / 100.0)
 
 
+## What the men and guns of a trench can bring to bear on a crossing,
+## 0 (next to nothing) to 1 (a full garrison and its machine guns).
+static func firepower_of(men: float, gun_n: int) -> float:
+	return clampf((men - 2.0) / 7.0, 0.0, 1.0) * 0.75 + 0.25 * mini(gun_n, 1)
+
+
+func firepower(t: int) -> float:
+	var fit: Array = Game.in_t(t, Game.owner(t)).filter(func(s): return s.role in ["line", "mg"] and not s.wounded and not pinned(s))
+	var active: Array = guns(t).filter(func(g): return gun_active(t, g.index))
+	return firepower_of(fit.size(), active.size())
+
+
+static func pace_of(a: Dictionary) -> Dictionary:
+	return PACES[a.get("pace", "steady")]
+
+
+## How easily a man crossing is hit for the pace of his party, against the
+## firepower of the trench he makes for. Falling back, all are alike.
+func pace_factor(a: Dictionary) -> float:
+	if a.returning:
+		return 1.0
+	var pace := pace_of(a)
+	return lerpf(pace.thin, pace.massed, firepower(a.to))
+
+
+## What scouting says of the trench the next assault goes for, or null when
+## nobody has looked lately (Raids.note_garrison).
+func scouted_garrison() -> Variant:
+	var e = G.get("garrisonSeen")
+	if e == null or e.t != G.F + 1 or G.dayCount - int(e.day) > 1:
+		return null
+	return e
+
+
+## The pace the scouting speaks for ("" when there is none), and why.
+func pace_advice() -> Dictionary:
+	var e = scouted_garrison()
+	if e == null:
+		return {"pace": "", "text": "Nobody has scouted their trench lately: you would be guessing. A night raid to scout it, a patrol or an aerial observer can tell you how strongly it is held."}
+	var fire := firepower_of((e.lo + e.hi) / 2.0, e.guns)
+	var pace := "rush" if fire < THIN_FIRE else ("cautious" if fire > HEAVY_FIRE else "steady")
+	return {"pace": pace, "text": "%s: %d–%d men, %s seen (%s). %s" % [e.source, e.lo, e.hi,
+		"no machine gun" if e.guns == 0 else ("1 machine gun" if e.guns == 1 else "%d machine guns" % e.guns),
+		"today" if e.day == G.dayCount else "yesterday",
+		{"rush": "Thinly held: a rush should be on them before they can stop it.", "steady": "Moderately held: no pace has a clear advantage.",
+			"cautious": "Strongly held: a rush would be cut down. Go carefully, or shell them first."}[pace]]}
+
+
 ## Ports forecast() from assaults.js: crossing readiness rating and tactical notes.
 func forecast(men: Array) -> Dictionary:
 	var to: int = G.F + 1
@@ -771,7 +829,7 @@ func forecast(men: Array) -> Dictionary:
 		avg_morale = m_sum / fit.size()
 		avg_fatigue = f_sum / fit.size()
 		ammo_ready = float(armed) / fit.size()
-	var cross := cross_time(G.F, to)
+	var cross: float = cross_time(G.F, to) * PACES[G.get("attackPace", "steady")].time
 	var wire := clampf(float(T.get("wire", 0.0)), 0.0, 100.0)
 	var known_intel := false
 	for r in G.get("captainKnowledge", {}).get("reports", []):
@@ -782,14 +840,13 @@ func forecast(men: Array) -> Dictionary:
 				break
 	var readiness := (minf(1.0, n / 6.0) * 0.34 + avg_morale / 100.0 * 0.28 + (1.0 - avg_fatigue / 100.0) * 0.20 + ammo_ready * 0.18) \
 		* (1.0 - 0.28 * wire / 100.0) * (0.9 if Game.is_rain() else 1.0) * (0.95 if Game.is_night() else 1.0)
-	var risk := clampf(cross / 15.0 * (0.72 + 0.3 * wire / 100.0), 0.35, 2.4)
 	var why: Array[String] = [
 		"%d selected · %d fit to cross" % [n, fit.size()],
 		"morale %d%% · fatigue %d%%" % [roundi(avg_morale), roundi(avg_fatigue)],
 		"%d%% have rifle rounds" % roundi(ammo_ready * 100.0),
 		"visible wire remains at %d%%" % roundi(wire) if wire > 0.0 else "no visible wire on the approach",
-		"recent enemy report available" if known_intel else "enemy strength and gun crews are unconfirmed",
-		"long, exposed crossing" if risk > 1.25 else "crossing length considered",
+		"their trench has been scouted" if scouted_garrison() != null else "recent enemy report available" if known_intel else "enemy strength and gun crews are unconfirmed",
+		"about %d s in the open" % roundi(cross),
 	]
 	if Game.is_rain() or float(G.get("mud", 0.0)) > 40.0:
 		why.append("mud slows the crossing")
@@ -818,8 +875,26 @@ const SAP_GAP := 1.2
 const SAP_CLIMB := 1.0
 ## Seconds a man stands gripping the ladder before he climbs.
 const LADDER_GRIP := 0.5
-## How long a second wave waits in the trench after the first goes over.
-const WAVE_GAP := 10.0
+## How an assault party crosses, as the captain orders it (G.attackPace).
+## time: its crossing against the steady one. thin, massed: how easily its men
+## are hit, facing a trench with little firepower and with a great deal.
+## Running men are across before a few rifles can settle on them, but upright
+## and bunched they are mown down by many; men who crawl from hole to hole
+## give a few riflemen time to pick them off, yet live through heavy fire.
+const PACES := {
+	"rush": {"name": "Rush", "time": 0.45, "thin": 0.8, "massed": 4.5, "stops": 0, "cover": 0.0,
+		"note": "Flat out, no stopping. Across before a thin garrison can take aim, but cut down by massed fire. The men arrive winded."},
+	"steady": {"name": "Steady", "time": 1.0, "thin": 1.0, "massed": 1.0, "stops": 2, "cover": 0.35,
+		"note": "At the walk, with a stop or two in shell holes. No great risk or gain either way."},
+	"cautious": {"name": "Cautious", "time": 1.7, "thin": 0.75, "massed": 0.36, "stops": 5, "cover": 0.5,
+		"note": "Bent low from hole to hole. The best hope against strong fire, but a long time in the open for a few good shots."},
+}
+const PACE_ORDER := ["rush", "steady", "cautious"]
+## Fatigue a rush costs each man by the time he drops into their trench.
+const RUSH_WINDED := 15.0
+## Below and above these firepowers a rush, or caution, is the better choice.
+const THIN_FIRE := 0.45
+const HEAVY_FIRE := 0.75
 ## How long a machine-gun burst keeps men's heads down, and how close
 ## (map units) it must strike.
 const PIN_TIME := 2.5
@@ -846,7 +921,7 @@ func ladder_plan(t: int, ids: Array, starts: Dictionary) -> Dictionary:
 		for k in file_n:
 			var id = nearest[k]
 			plan[id] = {"ladder": Raids.SAP_Y, "col": 0.0, "row": k, "behind": -1.0,
-				"delay": k * SAP_GAP, "wave": 1, "sap": true, "sapPts": pts,
+				"delay": k * SAP_GAP, "sap": true, "sapPts": pts,
 				"sapY": Raids.SAP_Y + (k - (file_n - 1) / 2.0) * 14.0}
 		ids = ids.filter(func(id): return not plan.has(id))
 	var room := ceili(float(ids.size()) / LADDER_ROWS.size())
@@ -864,7 +939,6 @@ func ladder_plan(t: int, ids: Array, starts: Dictionary) -> Dictionary:
 			queues[c[2]] = []
 		queues[c[2]].append(c[1])
 		placed[c[1]] = true
-	var waves: int = G.get("attackWaves", 1)
 	for ladder in queues:
 		var queue: Array = queues[ladder]
 		queue.sort_custom(func(a, b): return absf(start_y.call(a) - ladder) < absf(start_y.call(b) - ladder))
@@ -872,16 +946,7 @@ func ladder_plan(t: int, ids: Array, starts: Dictionary) -> Dictionary:
 			# The queue runs back along the step on the side the men came from.
 			var behind := 1.0 if start_y.call(queue[k]) >= ladder else -1.0
 			plan[queue[k]] = {"ladder": ladder, "col": 0.0, "row": k, "behind": behind,
-				"delay": k * LADDER_GAP, "wave": 1}
-	var ladder_men: Array = plan.keys().filter(func(id): return not plan[id].get("sap", false))
-	if waves == 2 and ladder_men.size() >= 2:
-		# The back half of the ladder parties, taken from the ends of the queues,
-		# waits WAVE_GAP more under cover and follows the first wave over.
-		var order: Array = ladder_men
-		order.sort_custom(func(a, b): return plan[a].row > plan[b].row or (plan[a].row == plan[b].row and plan[a].ladder > plan[b].ladder))
-		for i in order.size() / 2:
-			plan[order[i]].delay += WAVE_GAP
-			plan[order[i]].wave = 2
+				"delay": k * LADDER_GAP}
 	return plan
 
 
@@ -898,9 +963,6 @@ func assault_soldier_position(a: Dictionary, s: Dictionary) -> Dictionary:
 	var lane = a.lanes.get(s.id)
 	if lane == null:
 		return {"x": assault_x(a, a.pos), "y": 85.0 + int(a.slot.get(s.id, 0)) % 10 * 40.0}
-	if a.engaged and not arrived(a, s):
-		# The second wave is still crossing, WAVE_GAP behind the first.
-		return _crossing(a, lane, maxf(1.0, a.get("crossTime", 40.0)) + a.engageTime, s.id)
 	if a.engaged:
 		var phase: float = a.engageTime * 1.2 + s.id * 0.7
 		var step_phase: float = fmod(a.engageTime + s.id * 0.83, 5.8)
@@ -916,19 +978,9 @@ func assault_soldier_position(a: Dictionary, s: Dictionary) -> Dictionary:
 	return _crossing(a, lane, a.pos * maxf(1.0, a.get("crossTime", 40.0)), s.id)
 
 
-## Whether a man of an assault in the enemy trench has got there: the
-## second wave of a two-wave attack comes in WAVE_GAP after the first.
-func arrived(a: Dictionary, s: Dictionary) -> bool:
-	if not a.engaged:
-		return false
-	var lane = a.lanes.get(s.id)
-	return lane == null or int(lane.get("wave", 1)) != 2 or a.engageTime >= WAVE_GAP
-
-
 ## Where a man going over by a ladder is, `travel` seconds into the attack:
-## waiting on the fire step, climbing, then out into his lane. The first
-## wave reaches the far trench when the attack does; the second wave keeps
-## its WAVE_GAP behind all the way across.
+## waiting on the fire step, climbing, then out into his lane, to reach the
+## far trench when the attack does.
 func _crossing(a: Dictionary, lane: Dictionary, travel: float, id := -1) -> Dictionary:
 	if lane.get("sap", false):
 		return _sap_crossing(a, lane, travel, id)
@@ -948,10 +1000,9 @@ func _crossing(a: Dictionary, lane: Dictionary, travel: float, id := -1) -> Dict
 		return {"x": p.x, "y": p.y, "walk": false, "ladder": true, "climb": f,
 			"climbFoot": [foot.x, foot.y], "climbTop": [top.x, top.y]}
 	var cross := maxf(1.0, a.get("crossTime", 40.0))
-	var lag := WAVE_GAP if int(lane.get("wave", 1)) == 2 else 0.0
-	# Out of the trench at climb_end, in at the far trench at cross + lag.
-	var q := clampf((travel - climb_end) / maxf(0.01, cross + lag - climb_end), 0.0, 1.0)
-	return _covered(lane, id, top, Vector2(lane.targetX, lane.y), q, maxf(1.0, cross + lag - climb_end))
+	# Out of the trench at climb_end, in at the far trench at cross.
+	var q := clampf((travel - climb_end) / maxf(0.01, cross - climb_end), 0.0, 1.0)
+	return _covered(lane, id, top, Vector2(lane.targetX, lane.y), q, maxf(1.0, cross - climb_end))
 
 
 ## Where a man going by the sap is, `travel` seconds into the attack: waiting
@@ -989,10 +1040,12 @@ func _sap_crossing(a: Dictionary, lane: Dictionary, travel: float, id: int) -> D
 ## arrival as the rest. In cover, "cover" is set and he is down low.
 func _covered(lane: Dictionary, id: int, from: Vector2, to: Vector2, q: float, seconds: float) -> Dictionary:
 	if not lane.has("cover"):
-		lane.cover = Game.landscape.plan_cover(from, to, id)
+		lane.cover = Game.landscape.plan_cover(from, to, id, int(PACES[lane.get("pace", "steady")].stops))
+	var most: float = PACES[lane.get("pace", "steady")].cover
+	var gait: String = {"rush": "run", "cautious": "stoop"}.get(lane.get("pace", "steady"), "")
 	var stops: Array = lane.cover
 	if stops.is_empty():
-		return {"x": lerpf(from.x, to.x, q), "y": lerpf(from.y, to.y, q)}
+		return {"x": lerpf(from.x, to.x, q), "y": lerpf(from.y, to.y, q), "frame": gait}
 	var points: Array = [from]
 	var holds: Array = []
 	var held := 0.0
@@ -1002,11 +1055,11 @@ func _covered(lane: Dictionary, id: int, from: Vector2, to: Vector2, q: float, s
 		held += holds.back()
 	points.append(to)
 	holds.append(0.0)
-	# Never more than COVER_SHARE of the crossing spent lying down.
-	if held > COVER_SHARE:
+	# Never more than the pace allows of the crossing spent lying down.
+	if held > most:
 		for k in holds.size():
-			holds[k] *= COVER_SHARE / held
-		held = COVER_SHARE
+			holds[k] *= most / held
+		held = most
 	var total := 0.0
 	for k in points.size() - 1:
 		total += (points[k] as Vector2).distance_to(points[k + 1])
@@ -1018,10 +1071,10 @@ func _covered(lane: Dictionary, id: int, from: Vector2, to: Vector2, q: float, s
 		var leg := moving * a.distance_to(b) / maxf(1.0, total)
 		if t <= leg:
 			var p := a.lerp(b, t / maxf(1e-4, leg))
-			return {"x": p.x, "y": p.y}
+			return {"x": p.x, "y": p.y, "frame": gait}
 		t -= leg
 		if t <= holds[k]:
-			return {"x": b.x, "y": b.y, "walk": false, "cover": true, "frame": "cower"}
+			return {"x": b.x, "y": b.y, "walk": false, "cover": true, "frame": "cower" if k >= stops.size() or stops[k].size() < 4 else "prone"}
 		t -= holds[k]
 	return {"x": to.x, "y": to.y}
 
@@ -1030,16 +1083,13 @@ func _covered(lane: Dictionary, id: int, from: Vector2, to: Vector2, q: float, s
 ## walked or carried back to the aid post.
 const EVAC_WAIT := {"light": [25.0, 40.0], "severe": [45.0, 75.0]}
 
-## Most of a crossing a man may spend in cover.
-const COVER_SHARE := 0.35
-
 
 ## Whether a man is down in cover on his way across (Landscape.COVER_HIT).
 func in_cover(s: Dictionary) -> bool:
 	if s.role != "assault" or not s.alive:
 		return false
 	var a = G.assault[s.side]
-	if a == null or (a.engaged and arrived(a, s)):
+	if a == null or a.engaged:
 		return false
 	return assault_soldier_position(a, s).get("cover", false)
 
@@ -1051,7 +1101,7 @@ func cover_factor(s: Dictionary) -> float:
 		var p := assault_soldier_position(G.assault[s.side], s)
 		if p.get("sap", false):
 			return Raids.SAP_COVER
-		return Landscape.COVER_HIT if p.get("cover", false) else 1.0
+		return (Landscape.COVER_HIT if p.get("cover", false) else 1.0) * pace_factor(G.assault[s.side])
 	return Landscape.COVER_HIT if in_cover(s) else 1.0
 
 
@@ -1140,6 +1190,9 @@ func launch(side: int, ids: Array, stage: Variant = null) -> void:
 		else:
 			starts[id] = stage.starts.get(id, Game.pos_of(s0)) if stage != null else Game.pos_of(s0)
 	var plan: Dictionary = stage.plan if stage != null and stage.has("plan") else ladder_plan(from, ids, starts)
+	var pace: String = G.get("attackPace", "steady") if side == 0 else "steady"
+	if stage != null and stage.has("pace"):
+		pace = stage.pace
 	for i in ids.size():
 		var s: Dictionary = Game.by_id(ids[i])
 		var start: Dictionary = starts[s.id]
@@ -1148,6 +1201,7 @@ func launch(side: int, ids: Array, stage: Variant = null) -> void:
 			"x": assault_edge_x(from, start, direction) if stage != null else start.x,
 			"y": start.y,
 			"targetX": Game.trench_x_at(to, start.y) - direction * 12.0,
+			"pace": pace,
 		}
 		if plan.has(s.id):
 			lanes[s.id].merge(plan[s.id])
@@ -1164,7 +1218,7 @@ func launch(side: int, ids: Array, stage: Variant = null) -> void:
 		"engageTime": 0.0, "resolveClock": 0.0, "clash": 0.0,
 		"contactAttackers": 0, "contactDefenders": 0, "n": ids.size(), "n0": ids.size(),
 		"mgLoss": 0, "cond0": G.trenches[to].cond, "wire0": 0.0, "wirePen": 0.0,
-		"approachGrenades": 0, "repulseCounted": false, "crossTime": cross_time(from, to),
+		"approachGrenades": 0, "repulseCounted": false, "pace": pace, "crossTime": cross_time(from, to) * PACES[pace].time,
 	}
 	Game.vision.invalidate()
 	Game.assault_launched.emit(side)
@@ -1247,6 +1301,11 @@ func begin_trench_fight(side: int, a: Dictionary) -> void:
 	if a.engaged:
 		return
 	a.engaged = true
+	if a.get("pace", "steady") == "rush":
+		for id in a.ids:
+			var s = Game.by_id(id)
+			if s != null:
+				s.fat = clampf(s.fat + RUSH_WINDED, 0, 100)
 	Game.vision.invalidate()
 	a.engageTime = 0.0
 	a.resolveClock = 0.0
@@ -1327,20 +1386,16 @@ func trench_fight_step(side: int, a: Dictionary, step: float) -> void:
 			capture(side, a, att)
 		return
 	a.resolveClock = 0.0
-	# The second wave fights once it is in; until then it is on its way.
 	var att_power := _attack_power(side, a, att)
-	var in_now := att.filter(func(s): return arrived(a, s))
-	if in_now.is_empty():
-		in_now = att
 	var def_power := _defence_power(def, T, defs)
 	a.clash += step
 	if a.clash >= 4.2:
 		a.clash = 0.0
 		var hit_att := def_power / (att_power + def_power)
-		var victim: Dictionary = Game.pick(in_now) if Game.rng.randf() < hit_att else Game.pick(defs)
+		var victim: Dictionary = Game.pick(att) if Game.rng.randf() < hit_att else Game.pick(defs)
 		var p := Game.pos_of(victim)
 		# The blow comes from the nearest man on the other side.
-		var foes: Array = defs if victim in att else in_now
+		var foes: Array = defs if victim in att else att
 		var nearest: Dictionary = foes[0]
 		for f in foes:
 			var q := Game.pos_of(f)
@@ -1539,7 +1594,11 @@ func assault_step(dt: float) -> void:
 		a.oldPos = a.pos
 		a.elapsed += dt
 		if not a.engaged:
-			a.pos = clampf(a.pos + (-1.0 if a.returning else 1.0) * dt / cross_time(a.from, a.to), 0.0, 1.0)
+			# Nobody creeps home from hole to hole.
+			var pace: float = pace_of(a).time
+			if a.returning:
+				pace = minf(pace, 1.0)
+			a.pos = clampf(a.pos + (-1.0 if a.returning else 1.0) * dt / (cross_time(a.from, a.to) * pace), 0.0, 1.0)
 		rescue_wounded_on_recall(side, a, a.oldPos, a.pos)
 		if a.returning and a.pos <= 0:
 			send_home(side, a, a.n - a.ids.size())
@@ -1603,7 +1662,7 @@ func stage_attack(ids: Array, starts: Dictionary) -> void:
 		targets[id] = {"x": q.x, "y": q.y}
 		durations[id] = maxf(1.8, Vector2(starts[id].x, starts[id].y).distance_to(q) / 30.0)
 	G.attackStage = {"ids": ids.duplicate(), "starts": starts, "origins": starts.duplicate(true), "from": G.F, "age": 0.0,
-		"dur": 1.8, "plan": plan, "targets": targets, "durations": durations}
+		"dur": 1.8, "plan": plan, "targets": targets, "durations": durations, "pace": G.get("attackPace", "steady")}
 	G.attackPending = true
 	G.timeSpeed = 1
 	Game.sound_event.emit("whistle", Config.XS[G.F], 0)

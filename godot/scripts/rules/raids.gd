@@ -74,6 +74,7 @@ var G: Dictionary:
 
 
 func init_state() -> void:
+	G.garrisonSeen = null
 	G.sap = 0.0
 	G.burials = 0
 	G.raid = null
@@ -396,8 +397,11 @@ func complete_raid(r: Dictionary) -> void:
 		"scout":
 			var n: int = Game.in_t(r.to, 1).size()
 			var stock := _enemy_stock()
+			var low: int = maxi(0, n - Game.rng.randi_range(1, 3))
+			r.garrison = {"t": r.to, "lo": low, "hi": low + 4, "guns": _guns_seen(r.to)}
 			record.reports = [
-				"Enemy %s: signs suggest %d–%d defenders. This is an estimate, not an occupancy count." % [Config.TN[r.to], maxi(0, n - 2), n + 2],
+				"Enemy %s: signs suggest %d–%d defenders and %d machine gun%s. This is an estimate, not an occupancy count." % [
+					Config.TN[r.to], low, low + 4, r.garrison.guns, "" if r.garrison.guns == 1 else "s"],
 				"Supply activity appears %s; full reserves were not seen." % _stock_word(stock),
 			]
 			var situation: Dictionary = enemy_situation()
@@ -526,6 +530,8 @@ func finish_raid(r: Dictionary, reason := "returned") -> void:
 		else:
 			G.intel = G.seconds + INTEL_TIME
 			note_rear()
+			if r.get("garrison") != null:
+				_keep_garrison(r.garrison, "Scouts")
 			if r.scoutWarning != null:
 				intelligence(r.scoutWarning)
 			Game.buildup.learn("raid")
@@ -1164,6 +1170,7 @@ func intel_step() -> void:
 		if not Game.is_night() and not Game.is_rain() and G.fog < 0.3 and Game.rng.randf() < 0.42:
 			G.rearSeenUntil = G.seconds + AERIAL_LOOK
 			note_rear()
+			note_garrison("Aerial observer", 6)
 			if not Game.buildup.learn("aerial") and enemy_situation().signs:
 				report_preparations("Friendly aerial observer", "Probable", "aircraft:%d" % G.dayCount)
 			Game.campaign.spot_enemy_operations("A friendly aerial observer")
@@ -1216,6 +1223,27 @@ func note_rear() -> void:
 		var y := Game.rnd(90, 430)
 		rumours.append({"kind": "MG?", "x": Game.trench_x_at(t, y), "y": y, "at": G.seconds})
 	G.rumours = rumours
+
+
+func _guns_seen(t: int) -> int:
+	return Game.combat.guns(t).filter(func(g): return not g.mgDestroyed).size()
+
+
+## A look at the trench opposite, kept for the captain planning an assault:
+## how many men hold it, within `spread` (the truth is not in its middle).
+func note_garrison(source: String, spread: int) -> void:
+	var t: int = G.F + 1
+	if t > 5:
+		return
+	var low: int = maxi(0, Game.in_t(t, 1).size() - Game.rng.randi_range(1, spread - 1))
+	_keep_garrison({"t": t, "lo": low, "hi": low + spread, "guns": _guns_seen(t)}, source)
+
+
+func _keep_garrison(seen: Dictionary, source: String) -> void:
+	var kept := seen.duplicate()
+	kept.source = source
+	kept.day = G.dayCount
+	G.garrisonSeen = kept
 
 
 ## The first enemy trench hidden in fog: everything beyond their front line,
@@ -1598,6 +1626,11 @@ func resolve_recon(roll := -1.0) -> void:
 			var intel = report_preparations("Night reconnaissance patrol", "Probable", "night-recon:%d:%d" % [G.dayCount, m.soldierId])
 			reports.append("Attack preparations: %s %s · %s." % [intel.text, intel.reliability, intel.timing] if intel != null \
 				else "No clear assembly observed. An attack remains possible.")
+	if not "troops" in excluded:
+		note_garrison("Night patrol", 4)
+		var e = Game.combat.scouted_garrison()
+		if e != null:
+			reports.append("Their front trench: %d–%d men, %d machine gun%s seen." % [e.lo, e.hi, e.guns, "" if e.guns == 1 else "s"])
 	notes("Night reconnaissance · " + m.soldierName, reports)
 	Game.standing.on_observations()
 	if G.tour != null:

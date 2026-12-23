@@ -183,6 +183,7 @@ func _refresh_selection(men: Array) -> void:
 	if tab == "assault" and front and G.F < 5:
 		fc_key = Game.combat.forecast(men.filter(func(s): return Duties.on_duty(s) and Game.soldier_morale(s) > 20))
 	var key := str(["sel", tab, t, front, night, move_ready, rotate_ready, G.running, Game.artillery.flare_blocker(),
+		G.get("attackPace"), Game.combat.pace_advice().text if tab == "assault" and front and G.F < 5 else "",
 		Game.combat.attack_blocker() if front else "", fc_key, _more_key(men, t), Game.move_destinations(),
 		men.map(func(s): return [Game.duties.rest_description(s) if Duties.rest_role(s) else "", s.get("sleepOrder")])])
 	if key == _key:
@@ -287,17 +288,20 @@ func _assault_section(men: Array, t: int) -> void:
 	var fc: Dictionary = Game.combat.forecast(fit)
 	_para("Prospects %s · %d riflemen against the %s." % [fc.rating.to_lower(), fit.size(), Game.tn(G.F + 1)], true)
 	_para("%s. Men use their carried rounds. The party assembles at the parapet before crossing." % fc.why, false, true)
-	# How the party goes over: everyone at once, or a first wave with the
-	# rest held in the trench to follow.
-	var waves: int = G.get("attackWaves", 1)
+	# How the party crosses, and what scouting says for it.
+	var advice: Dictionary = Game.combat.pace_advice()
+	_para(advice.text, advice.pace != "", advice.pace == "")
+	var pace: String = G.get("attackPace", "steady")
+	var cross: float = Game.combat.cross_time(G.F, G.F + 1)
 	var plan_row := _row()
-	for n in [1, 2]:
+	for id in Combat.PACE_ORDER:
+		var P: Dictionary = Combat.PACES[id]
 		var pick := func():
-			G.attackWaves = n
+			G.attackPace = id
 			_key = ""
-		_button(("✓ " if waves == n else "") + ("All at once" if n == 1 else "Two waves"), pick, false, plan_row)
-	_para("Everyone climbs together: the most men reach the wire at once." if waves == 1 \
-		else "Half go first; the rest wait under cover and follow %d s later, once the enemy fire has turned on the first wave." % roundi(Combat.WAVE_GAP), false, true)
+		var b := _button("%s%s · %d s" % ["✓ " if pace == id else "", P.name, roundi(cross * P.time)], pick, false, plan_row)
+		b.tooltip_text = P.note
+	_para(Combat.PACES[pace].note, false, true)
 	var order := func():
 		if Game.combat.order_attack():
 			tab = ""

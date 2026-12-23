@@ -79,7 +79,7 @@ func _ready() -> void:
 		_test_enemy_peek,
 		_test_sandbox,
 		_test_review_fixes,
-		_test_broken_works, _test_fill_holes, _test_no_teleport,
+		_test_broken_works, _test_fill_holes, _test_attack_pace, _test_no_teleport,
 		_test_soak,
 	]
 	# --shard=I/N runs every Nth test from the Ith, so N copies started
@@ -2117,6 +2117,69 @@ func _test_fill_holes() -> void:
 	D.order_route_repair(0, "top")
 	run_for(300.0, func(): return G.links[0].routes.top.hp >= 100)
 	check(G.craters.size() == 1, "a repaired connection loses its shell holes")
+
+
+## The share of a party of eight lost before it reaches a trench held by
+## `men` riflemen, with or without its machine gun, over `runs` crossings.
+func _pace_losses(pace: String, men: int, gun: bool, runs: int, first := 0) -> float:
+	var lost := 0
+	for r in runs:
+		var G := _quiet_game()
+		Game.rng.seed = 1000 + first + r
+		while Game.in_t(G.F, 0).filter(func(s): return s.role == "line").size() < 8:
+			Game.place_in_friendly_trench(Game.mk(0, G.F), G.F)
+		for s in G.men:
+			if s.side == 1 and s.role != "mg" and s.t == 3:
+				s.alive = false
+		if not gun:
+			G.trenches[3].mgDestroyed = true
+			for s in G.men:
+				if s.side == 1 and s.t == 3:
+					s.alive = false
+		Game.purge_dead()
+		for k in men:
+			Game.mk(1, 3)
+		G.attackPace = pace
+		var ids: Array = Game.in_t(G.F, 0).filter(func(s): return s.role == "line").slice(0, 8).map(func(s): return s.id)
+		Game.combat.launch(0, ids)
+		run_for(150.0, func(): return G.assault[0] == null or G.assault[0].engaged)
+		lost += 8 - ids.filter(func(id): return Game.by_id(id) != null and Game.by_id(id).alive and not Game.by_id(id).wounded).size()
+	return lost / (8.0 * runs)
+
+
+func _test_attack_pace() -> void:
+	# Which pace pays depends on who is waiting at the other end.
+	var thin_rush := _pace_losses("rush", 2, false, 3)
+	var thin_slow := _pace_losses("cautious", 2, false, 3)
+	check(thin_rush < thin_slow, "a rush costs less than caution against a thin garrison (%.2f, %.2f)" % [thin_rush, thin_slow])
+	var strong_rush := _pace_losses("rush", 9, true, 3)
+	var strong_slow := _pace_losses("cautious", 9, true, 3)
+	check(strong_slow < strong_rush, "and more against a strong one (%.2f, %.2f)" % [strong_rush, strong_slow])
+	var G := _quiet_game()
+	check(Game.combat.pace_advice().pace == "", "without scouting nobody can say which to choose")
+	Game.raids.note_garrison("Scouts", 4)
+	var e = Game.combat.scouted_garrison()
+	var n: int = Game.in_t(3, 1).size()
+	check(e != null and e.lo <= n and e.hi >= n and Game.combat.pace_advice().pace != "", "scouting puts the garrison within its estimate")
+	G.dayCount += 2
+	check(Game.combat.scouted_garrison() == null, "and goes stale after a day")
+	# The three crossings.
+	var ids: Array = Game.in_t(G.F, 0).filter(func(s): return s.role == "line").map(func(s): return s.id)
+	var stops := {}
+	var length := {}
+	for pace in Combat.PACE_ORDER:
+		G.attackPace = pace
+		Game.combat.launch(0, ids)
+		var a: Dictionary = G.assault[0]
+		length[pace] = a.crossTime
+		var covered := 0
+		for k in 200:
+			a.pos = k / 200.0
+			covered += ids.filter(func(id): return Game.pos_of(Game.by_id(id)).get("cover", false)).size()
+		stops[pace] = covered
+		G.assault[0] = null
+	check(length.rush < length.steady and length.steady < length.cautious, "a rush is quickest and caution slowest")
+	check(stops.rush == 0 and stops.steady < stops.cautious, "the slower they go, the more they hide")
 
 
 func _test_no_teleport() -> void:
