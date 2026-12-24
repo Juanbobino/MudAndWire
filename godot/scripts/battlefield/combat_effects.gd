@@ -446,6 +446,14 @@ func _draw_grenades() -> void:
 const GLIMPSE := 2.0
 
 
+## Which way a dead man faces as he falls and lies: the way he was last seen
+## facing, kept with him; or toward the other side, if nobody saw.
+func falls_flipped(d: Dictionary) -> bool:
+	if not d.has("flip") and last_seen.has(d.get("id", -1)):
+		d.flip = bool(last_seen[d.id].flip)
+	return bool(d.get("flip", d.side == 1))
+
+
 ## The fallen lie where they were hit; enemy dead show only if someone saw them fall.
 func _draw_dead() -> void:
 	var now: float = Game.G.seconds
@@ -470,7 +478,7 @@ func _draw_dead() -> void:
 		# The fallen figure from the sheet, standing in the scene like the living
 		# (2.5D): square to the camera, stretched to full height, on the ground.
 		var team := "blue" if d.side == 0 else "red"
-		var flip: bool = (d.side == 1) != (int(d.get("id", i)) % 3 == 0)
+		var flip := falls_flipped(d)
 		# He goes down over FALL_TIME; one already on the ground only settles.
 		var u: float = (now - float(d.get("at", -100.0))) / SoldierView.FALL_TIME
 		if u < 0.0:

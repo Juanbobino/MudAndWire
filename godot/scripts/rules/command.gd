@@ -991,6 +991,11 @@ func deployment_auto_step() -> void:
 			Game.msg("Automatic formation order: %d fit %s leave the %s for the %s through the communication trench." % [
 				n, "soldier" if n == 1 else "soldiers", Game.tn(p.from), Game.tn(p.to)])
 			return
+		# Refused, with men still to move: the formation is not in place.
+		G.deploymentAuto = false
+		G.deploymentMessage = "The %s has no free place for the next party. Select the formation again when men have moved on." % Game.tn(p.to)
+		Game.msg("Formation paused: " + G.deploymentMessage)
+		return
 	if p.has("blocked"):
 		G.deploymentAuto = false
 		G.deploymentMessage = p.blocked

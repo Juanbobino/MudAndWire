@@ -55,6 +55,11 @@ var at_gun := 0.0
 var to_gun := Vector3.ZERO
 ## The middle of a gunner's two hands (map units about the man, feet on y 17).
 const GUNNER_HANDS := {"blue": Vector2(5.3, -0.9), "red": Vector2(5.35, 1.1)}
+## Seconds a man takes to swing round on the ground before crawling home.
+const TURN_TIME := 0.8
+## The way he faced when he was last hit (Sprite3D.flip_h), and which hit.
+var _hit_flip := false
+var _hit_at := -1000.0
 ## Where he was last drawn on the map.
 var last_at := Vector2.INF
 var _own_shadow: StandardMaterial3D
@@ -1207,6 +1212,7 @@ func refresh(s: Dictionary, pose: Dictionary, delta: float, light: Color) -> voi
 	if pose_frame == "look" and not pose.walk:
 		# Looking about: turning one way, then the other.
 		flip = flip != (int(Game.G.seconds / 1.7 + s.id * 0.61) % 3 == 1)
+	flip = _as_hit(s, key, struck != "", flip)
 	if key != _frame_key or flip != _flip or _selected != _shown_selected:
 		_frame_key = key
 		_flip = flip
@@ -1249,6 +1255,28 @@ func refresh(s: Dictionary, pose: Dictionary, delta: float, light: Color) -> voi
 	var idle = Game.life.visible_idle(s) if s.side == 0 and s.alive and s.role == "line" else null
 	_update_smoke(idle != null and idle.kind == "smoke" and not pose.walk, flip, delta, light)
 	_update_cues(pose_frame if not pose.walk else "", flip, delta, light)
+
+
+## A man goes down facing the way he faced when he was hit, whichever way he
+## will make off afterwards, and lies as he fell.
+func _as_hit(s: Dictionary, key: String, struck: bool, flip: bool) -> bool:
+	sprite.scale.x = 1.0
+	var at := float(s.get("hitAt", -1000.0))
+	if s.wounded and at != _hit_at:
+		_hit_at = at
+		_hit_flip = _flip if _frame_key != "" else (s.side == 1)
+	if not s.wounded or _hit_at <= -1000.0:
+		return flip
+	if struck:
+		return _hit_flip
+	if key.begins_with("crawl/") and flip != _hit_flip:
+		# Down on his belly, he swings round to crawl home: seen end on
+		# halfway, never mirrored at a stroke.
+		var turn: float = (Game.G.seconds - _hit_at - (0.0 if s.get("hitLow", false) else FALL_TIME)) / TURN_TIME
+		if turn >= 0.0 and turn < 1.0:
+			sprite.scale.x = maxf(0.3, absf(cos(turn * PI)))
+			return flip if turn >= 0.5 else _hit_flip
+	return not _hit_flip if s.role == "down" and key.begins_with("lying/") else flip
 
 
 ## His shadow comes and goes with him. Men in plain view share one material.

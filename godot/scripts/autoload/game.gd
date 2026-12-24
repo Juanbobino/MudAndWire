@@ -478,7 +478,23 @@ func reserved_waiting_spots(t: int, except_ids: Array = []) -> Array:
 
 
 ## Ports chooseWaitingSpot(): the free place nearest the preferred depth.
+## A man strolling along the trench holds the place he left as well as the one
+## he makes for; when nothing else is free, he gives up the one he left.
 func choose_waiting_spot(t: int, preferred_y: float, except_ids: Array = [], extra: Array = []) -> Variant:
+	var spot = _free_waiting_spot(t, preferred_y, except_ids, extra)
+	if spot != null:
+		return spot
+	for s in G.men:
+		if s.alive and s.t == t and s.side == owner(t) and s.role == "line" and s.has("localWalk") and not s.id in except_ids \
+				and valid_trench_billet(s.get("walkTarget"), t) and s.fixedSpot != s.walkTarget:
+			s.fixedSpot = s.walkTarget.duplicate()
+			spot = _free_waiting_spot(t, preferred_y, except_ids, extra)
+			if spot != null:
+				return spot
+	return null
+
+
+func _free_waiting_spot(t: int, preferred_y: float, except_ids: Array, extra: Array) -> Variant:
 	var used := reserved_waiting_spots(t, except_ids) + extra
 	var spots := trench_waiting_spots(t)
 	spots.sort_custom(func(a, b): return absf(a.y - preferred_y) < absf(b.y - preferred_y))

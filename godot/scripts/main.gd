@@ -607,6 +607,10 @@ func _parse_capture_args() -> void:
 		await get_tree().process_frame
 		print("Enemy gunner %s after %.1f s" % ["seen" if found else "not seen", waited])
 	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--falls="):
+			# --falls=0|1: men of that side hit on their way over: NAME_falls.png.
+			await _capture_falls(int(arg.get_slice("=", 1)))
+	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--enemy-down="):
 			# --enemy-down=prone|kneel[,hit]: one of the attackers taking cover.
 			await _capture_enemy_down(arg.get_slice("=", 1))
@@ -847,6 +851,51 @@ func _capture_gun_rounds() -> void:
 		Game.G.running = true
 		for k in 3:
 			await get_tree().process_frame
+
+
+## For captures: up to five attackers of a side hit in the open, a row each:
+## just before, then as they fall and after.
+func _capture_falls(side: int) -> void:
+	var men: Array = []
+	var clock := 0.0
+	while men.is_empty() and clock < 40.0:
+		await get_tree().process_frame
+		clock += get_process_delta_time()
+		men = Game.G.men.filter(func(s): return s.side == side and s.alive and not s.wounded and s.role == "assault" \
+			and not Game.pos_of(s).has("climb") and not Game.pos_of(s).get("ladder", false) \
+			and battlefield.soldiers.has(s.id) and battlefield.soldiers[s.id].presence > 0.3).slice(0, 5)
+	var times := [0.0, 0.6, 1.0, 1.4, 1.6, 1.8, 2.0, 2.3, 3.0]
+	var sheet := Image.create(420 * times.size(), 300 * maxi(1, men.size()), false, Image.FORMAT_RGB8)
+	battlefield.rig.zoom = 0.4
+	battlefield.rig.focus = battlefield.soldiers[men[men.size() / 2].id].position if not men.is_empty() else Vector3.ZERO
+	battlefield.rig._apply()
+	var camera: Camera3D = battlefield.rig.camera
+	var spots := men.map(func(s): return battlefield.soldiers[s.id].position)
+	await RenderingServer.frame_post_draw
+	clock = 0.0
+	for k in times.size():
+		while clock < times[k]:
+			await RenderingServer.frame_post_draw
+			clock += get_process_delta_time()
+		var shot := get_viewport().get_texture().get_image()
+		shot.convert(Image.FORMAT_RGB8)
+		var scale: float = shot.get_width() / get_viewport().get_visible_rect().size.x
+		for i in men.size():
+			var at: Vector2 = camera.unproject_position(spots[i]) * scale
+			var crop := Image.create(210, 150, false, Image.FORMAT_RGB8)
+			crop.blit_rect(shot, Rect2i(int(at.x) - 105, int(at.y) - 115, 210, 150), Vector2i.ZERO)
+			crop.resize(420, 300, Image.INTERPOLATE_NEAREST)
+			sheet.blit_rect(crop, Rect2i(0, 0, 420, 300), Vector2i(k * 420, i * 300))
+		if k == 0:
+			for i in men.size():
+				var p: Dictionary = Game.pos_of(men[i])
+				if "--only-wounded" in OS.get_cmdline_user_args():
+					Game.combat.wound(men[i], p.x, p.y, "by rifle fire")
+				else:
+					Game.combat.casualty(men[i], p.x, p.y, "by rifle fire")
+	for s in men:
+		print("Hit: %d alive=%s role=%s severe=%s" % [s.id, s.alive, s.role, s.severe])
+	sheet.save_png(_capture.path.get_basename() + "_falls.png")
 
 
 ## For captures: once the attackers are out of their trench, one of them is given

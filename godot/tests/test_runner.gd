@@ -79,7 +79,7 @@ func _ready() -> void:
 		_test_enemy_peek,
 		_test_sandbox,
 		_test_review_fixes,
-		_test_broken_works, _test_fill_holes, _test_attack_pace, _test_enemy_pace, _test_kept_in_sight, _test_no_teleport,
+		_test_broken_works, _test_fill_holes, _test_attack_pace, _test_enemy_pace, _test_kept_in_sight, _test_fall_facing, _test_no_teleport,
 		_test_soak,
 	]
 	# --shard=I/N runs every Nth test from the Ith, so N copies started
@@ -765,6 +765,56 @@ func _test_deployment() -> void:
 	run_for(240.0, func(): return not G.deploymentAuto)
 	check(not G.deploymentAuto and G.deploymentMessage == "The selected formation is in place.", "the formation is reached")
 	check(Game.in_t(2, 0).size() == targets[2], "the front line holds its share")
+	# Men strolling along a trench do not make it full.
+	G = _quiet_game()
+	var men: Array = Game.in_t(2, 0).filter(func(s): return s.role == "line")
+	for s in men:
+		Game.clear_billet_movement(s)
+		s.fixedSpot = null
+	for s in men:
+		Game.ensure_waiting_spot(s)
+	for s in men:
+		var target = Game._free_waiting_spot(2, 258.0, [], [])
+		if target != null:
+			Game.life.begin_walk(s, target)
+	var spots: int = Config.BILLET_ROWS.size()
+	while Game._free_waiting_spot(2, 258.0, [], []) != null:
+		# The rest of the free places are taken, so only the strollers can make room.
+		var extra: Dictionary = Game.mk(0, 2)
+		extra.fixedSpot = Game._free_waiting_spot(2, 258.0, [], [])
+	var before := Game.in_t(2, 0).size()
+	check(before < spots and men.any(func(s): return s.has("localWalk")), "with men strolling, a trench short of men has every place spoken for")
+	var place = Game.choose_waiting_spot(2, 258.0)
+	check(place != null, "a stroller gives up the place he left to a newcomer")
+	check(place == null or not Game.G.men.any(func(s): return s.alive and s.t == 2 and s.side == 0 and s.role == "line" \
+		and (s.fixedSpot == place or s.get("walkTarget") == place)), "and nobody else has a claim on it")
+
+
+## The hit go down facing the way they faced, and the dead lie that way.
+func _test_fall_facing() -> void:
+	var G := _quiet_game()
+	var effects := CombatEffects.new()
+	for id in [9, 10, 11]:
+		check(not effects.falls_flipped({"side": 0, "id": id}) and effects.falls_flipped({"side": 1, "id": id}), "unseen, he falls toward the other side")
+		effects.last_seen[id] = {"flip": true}
+		var d := {"side": 0, "id": id}
+		check(effects.falls_flipped(d), "seen, he falls the way he faced")
+		effects.last_seen.erase(id)
+		check(effects.falls_flipped(d), "and lies so for good")
+	effects.free()
+	var view := SoldierView.new(0)
+	view._frame_key = "blue-stand"
+	view._flip = false
+	var man := {"side": 0, "wounded": true, "hitAt": G.seconds, "role": "retreat"}
+	check(not view._as_hit(man, "fall/blue/fore/3", true, true), "hit going forward, he goes down facing forward")
+	check(view._as_hit(man, "limp/blue/0", false, true), "then turns for home")
+	man.hitAt = G.seconds - SoldierView.FALL_TIME - 0.1
+	view._hit_at = man.hitAt
+	check(not view._as_hit(man, "crawl/blue/0", false, true), "crawling, he starts to swing round from the way he fell")
+	man.hitAt -= SoldierView.TURN_TIME
+	view._hit_at = man.hitAt
+	check(view._as_hit(man, "crawl/blue/0", false, true) and view.sprite.scale.x == 1.0, "and ends facing home")
+	view.free()
 
 
 func _test_stretcher() -> void:
