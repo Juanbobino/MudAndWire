@@ -79,7 +79,7 @@ func _ready() -> void:
 		_test_enemy_peek,
 		_test_sandbox,
 		_test_review_fixes,
-		_test_broken_works, _test_fill_holes, _test_attack_pace, _test_enemy_pace, _test_no_teleport,
+		_test_broken_works, _test_fill_holes, _test_attack_pace, _test_enemy_pace, _test_kept_in_sight, _test_no_teleport,
 		_test_soak,
 	]
 	# --shard=I/N runs every Nth test from the Ith, so N copies started
@@ -2177,9 +2177,44 @@ func _test_attack_pace() -> void:
 			a.pos = k / 200.0
 			covered += ids.filter(func(id): return Game.pos_of(Game.by_id(id)).get("cover", false)).size()
 		stops[pace] = covered
+		var spots: Array = []
+		for id in ids:
+			for stop in a.lanes[id].get("cover", []):
+				spots.append([id, Vector2(stop[0], stop[1])])
+		check(not spots.any(func(p): return spots.any(func(q): return p[0] != q[0] and p[1].distance_to(q[1]) < 10.0)),
+			"at a %s pace no two men take cover on the same spot" % pace)
 		G.assault[0] = null
 	check(length.rush < length.steady and length.steady < length.cautious, "a rush is quickest and caution slowest")
 	check(stops.rush == 0 and stops.steady < stops.cautious, "the slower they go, the more they hide")
+
+
+## An attacker seen to drop stays in view on the ground, then fades.
+func _test_kept_in_sight() -> void:
+	var G := _quiet_game()
+	var view := SoldierView.new(0)
+	var ids: Array = Game.in_t(3, 1).filter(func(s): return s.role == "line").map(func(s): return s.id)
+	Game.combat.launch(1, ids, null, "cautious")
+	var a: Dictionary = G.assault[1]
+	var man: Dictionary = Game.by_id(ids[0])
+	var at_cover := -1.0
+	for k in 1000:
+		a.pos = k / 1000.0
+		if Game.pos_of(man).get("cover", false):
+			at_cover = a.pos
+			break
+	check(at_cover > 0.0, "an attacker going cautiously gets down")
+	a.pos = 0.0
+	near(view.kept_in_sight(man, 1.0, 0.1), 1.0, "seen plainly on his feet")
+	a.pos = at_cover
+	near(view.kept_in_sight(man, 0.0, 0.1), SoldierView.DROP_CLARITY, "he is still shown as he drops")
+	near(view.kept_in_sight(man, 0.0, SoldierView.DROP_WATCHED), 0.0, "but not for ever")
+	var unseen := SoldierView.new(0)
+	a.pos = 0.0
+	unseen.kept_in_sight(man, 0.0, 0.1)
+	a.pos = at_cover
+	near(unseen.kept_in_sight(man, 0.0, 0.1), 0.0, "one nobody saw drop stays unseen")
+	view.free()
+	unseen.free()
 
 
 ## The enemy picks the pace that suits our front line, as they judge it.

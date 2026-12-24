@@ -590,6 +590,10 @@ func _parse_capture_args() -> void:
 		# The frames just after a gun's round leaves, close up: NAME_g0.png, …
 		await _capture_gun_rounds()
 	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--enemy-down="):
+			# --enemy-down=prone|kneel[,hit]: one of the attackers taking cover.
+			await _capture_enemy_down(arg.get_slice("=", 1))
+	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--bearer="):
 			# --bearer=trench|field: a bearer's whole trip, close up.
 			await _capture_bearer(arg.get_slice("=", 1))
@@ -826,6 +830,71 @@ func _capture_gun_rounds() -> void:
 		Game.G.running = true
 		for k in 3:
 			await get_tree().process_frame
+
+
+## For captures: an attacker followed close up as he gets down into cover and
+## up again (or, with ",hit", is hit while down), as a sheet: NAME_down.png.
+## The attack itself comes from --sandbox --press=assault_cautious.
+func _capture_enemy_down(what: String) -> void:
+	var kind := what.get_slice(",", 0)
+	var hit := what.ends_with(",hit")
+	var man = null
+	var clock := 0.0
+	# Two men left to watch from our front line, so the attackers live to do it.
+	for s in Game.in_t(Game.G.F, 0).slice(2):
+		s.alive = false
+	while man == null and clock < 60.0:
+		await get_tree().process_frame
+		clock += get_process_delta_time()
+		for s in Game.G.men:
+			if s.side == 1 and s.alive and s.role == "assault":
+				var pose: Dictionary = Game.pos_of(s)
+				if pose.get("cover", false) and pose.get("frame", "") == kind:
+					man = s
+					break
+	if man == null:
+		print("No enemy got down (%s): enemy %s, assault %s, %d enemy alive" % [kind, Game.G.ai.phase,
+			"none" if Game.G.assault[1] == null else str(Game.G.assault[1].pos), Game.G.men.filter(func(s): return s.side == 1 and s.alive).size()])
+		return
+	var shots: Array[Image] = []
+	var p: Dictionary = Game.pos_of(man)
+	var next_shot := 0.0
+	var stage := "down"
+	var since := 0.0
+	clock = 0.0
+	while clock < 60.0 and shots.size() < 24:
+		if man.alive:
+			p = Game.pos_of(man)
+		battlefield.rig.zoom = 0.2
+		battlefield.rig.focus = TrenchTerrain.world(p.x, p.y)
+		battlefield.rig._apply()
+		await RenderingServer.frame_post_draw
+		var dt := get_process_delta_time()
+		clock += dt
+		since += dt
+		next_shot -= dt
+		if stage == "down" and since > 1.0:
+			stage = "lying"
+			if hit:
+				Game.combat.casualty(man, p.x, p.y, "by rifle fire")
+				stage = "up"
+				since = 0.0
+		elif stage == "lying" and (not man.alive or not Game.pos_of(man).get("cover", false)):
+			stage = "up"
+			since = 0.0
+			next_shot = 0.0
+		if stage != "lying" and next_shot <= 0.0:
+			next_shot = 0.1
+			var image := get_viewport().get_texture().get_image()
+			var size := image.get_size()
+			shots.append(image.get_region(Rect2i(size.x / 2 - 300, size.y / 2 - 260, 600, 420)))
+			var view: SoldierView = battlefield.soldiers.get(man.id)
+			print("%d %s t=%.2f key=%s low=%.2f role=%s alive=%s" % [shots.size() - 1, stage, since,
+				view._frame_key if view != null else "-", view.low if view != null else 0.0, man.role, man.alive])
+	var sheet := Image.create(600 * 6, 420 * 4, false, shots[0].get_format())
+	for i in shots.size():
+		sheet.blit_rect(shots[i], Rect2i(0, 0, 600, 420), Vector2i(i % 6 * 600, i / 6 * 420))
+	sheet.save_png(_capture.path.get_basename() + "_down.png")
 
 
 ## For captures: one badly wounded man fetched, from the trench by a hospital

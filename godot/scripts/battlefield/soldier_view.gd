@@ -564,6 +564,35 @@ static func _pose_at(keys: Array, u: float) -> Array[float]:
 
 
 ## How far down he is, 0 to 1, and which way he got down.
+## How long an attacker whose getting down was watched is still drawn once he
+## is hard to make out, and for how long he shows as he gets up again.
+const DROP_WATCHED := 9.0
+const RISE_WATCHED := 1.2
+## How plainly he shows meanwhile, at most.
+const DROP_CLARITY := 0.8
+var _last_level := 0.0
+var _kept_level := 0.0
+var _kept_for := 0.0
+var _was_in_cover := false
+
+
+## How plainly an enemy shows, given how clearly our men make him out. Down in
+## cover they soon lose him, but whoever saw him drop knows where he lies, so
+## he does not melt away in the middle of his dive.
+func kept_in_sight(s: Dictionary, level: float, delta: float) -> float:
+	var in_cover: bool = s.role == "assault" and Game.pos_of(s).get("cover", false)
+	if in_cover and not _was_in_cover:
+		_kept_level = minf(maxf(_last_level, level), DROP_CLARITY)
+		_kept_for = DROP_WATCHED
+	elif _was_in_cover and not in_cover:
+		_kept_for = minf(_kept_for, RISE_WATCHED)
+	_was_in_cover = in_cover
+	_kept_for = maxf(0.0, _kept_for - delta)
+	if not in_cover:
+		_last_level = level
+	return maxf(level, _kept_level) if _kept_for > 0.0 else level
+
+
 var low := 0.0
 var low_kind := ""
 

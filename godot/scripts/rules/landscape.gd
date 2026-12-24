@@ -20,6 +20,8 @@ const STOPS := 2
 const TAKES_COVER := 0.85
 ## How much harder a man in cover is to hit.
 const COVER_HIT := 0.3
+## Room a man lying down needs, along and across his way.
+const ELBOW_ROOM := Vector2(26.0, 13.0)
 
 var G: Dictionary:
 	get:
@@ -160,8 +162,9 @@ func holes() -> Array:
 
 
 ## Where a man going from `from` to `to` will take cover on the way: up to
-## STOPS points, in the order he reaches them, each [x, y, seconds].
-func plan_cover(from: Vector2, to: Vector2, id: int, most := STOPS) -> Array:
+## STOPS points, in the order he reaches them, each [x, y, seconds]. He keeps
+## clear of the places in `taken`, where others will lie.
+func plan_cover(from: Vector2, to: Vector2, id: int, most := STOPS, taken: Array = []) -> Array:
 	var random := RandomNumberGenerator.new()
 	random.seed = id * 7919 + int(from.y * 13.0) + int(G.get("seconds", 0.0))
 	var creeping := most > STOPS
@@ -205,6 +208,8 @@ func plan_cover(from: Vector2, to: Vector2, id: int, most := STOPS) -> Array:
 			var along: float = c[1]
 			if along < 0.08 + k * 0.9 / most or along > 0.08 + (k + 1) * 0.84 / most:
 				continue
+			if _crowded(c[0], taken):
+				continue
 			var score: float = c[2] + random.randf() * 14.0
 			if score < best_score:
 				best_score = score
@@ -214,5 +219,16 @@ func plan_cover(from: Vector2, to: Vector2, id: int, most := STOPS) -> Array:
 		elif creeping:
 			# No hole on his way: flat on his belly in a fold of the ground.
 			var at := from.lerp(to, 0.08 + (k + random.randf_range(0.3, 0.8)) * 0.84 / most)
-			stops.append([at.x, at.y + random.randf_range(-8.0, 8.0), random.randf_range(HOLD.x, HOLD.y), "prone"])
+			at.y += random.randf_range(-8.0, 8.0)
+			# To one side or the other of a man already meaning to lie there.
+			for shift in [0.0, ELBOW_ROOM.y, -ELBOW_ROOM.y, ELBOW_ROOM.y * 2.0, -ELBOW_ROOM.y * 2.0]:
+				if not _crowded(at + Vector2(0.0, shift), taken):
+					at.y += shift
+					break
+			stops.append([at.x, at.y, random.randf_range(HOLD.x, HOLD.y), "prone"])
 	return stops
+
+
+## Whether a man lying at p would lie on top of another.
+static func _crowded(p: Vector2, taken: Array) -> bool:
+	return taken.any(func(q: Vector2) -> bool: return absf(p.x - q.x) < ELBOW_ROOM.x and absf(p.y - q.y) < ELBOW_ROOM.y)

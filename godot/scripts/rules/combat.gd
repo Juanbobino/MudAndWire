@@ -1059,13 +1059,26 @@ func _sap_crossing(a: Dictionary, lane: Dictionary, travel: float, id: int) -> D
 	return _covered(lane, id, top, target, q, maxf(1.0, moving - t_in))
 
 
+## The places where the others of his attack mean to take cover.
+func _cover_taken(id: int) -> Array:
+	var taken: Array = []
+	for a in G.assault:
+		if a == null or not a.lanes.has(id):
+			continue
+		for other in a.lanes:
+			if other != id:
+				for stop in a.lanes[other].get("cover", []):
+					taken.append(Vector2(stop[0], stop[1]))
+	return taken
+
+
 ## Where a man crossing from `from` to `to` is at fraction q of his crossing
 ## (`seconds` long): he makes for the cover Landscape.plan_cover picks on his
 ## line, drops into it for its seconds, and pushes on, keeping to the same
 ## arrival as the rest. In cover, "cover" is set and he is down low.
 func _covered(lane: Dictionary, id: int, from: Vector2, to: Vector2, q: float, seconds: float) -> Dictionary:
 	if not lane.has("cover"):
-		lane.cover = Game.landscape.plan_cover(from, to, id, int(PACES[lane.get("pace", "steady")].stops))
+		lane.cover = Game.landscape.plan_cover(from, to, id, int(PACES[lane.get("pace", "steady")].stops), _cover_taken(id))
 	var most: float = PACES[lane.get("pace", "steady")].cover
 	var gait: String = {"rush": "run", "cautious": "stoop"}.get(lane.get("pace", "steady"), "")
 	var stops: Array = lane.cover

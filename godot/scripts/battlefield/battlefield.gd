@@ -333,7 +333,7 @@ func _process(delta: float) -> void:
 		if s.side == 0:
 			view.presence = 0.0 if duty.get("hidden", false) else 1.0
 		else:
-			var level := 0.0 if duty.get("hidden", false) else _sighted(s)
+			var level := 0.0 if duty.get("hidden", false) else view.kept_in_sight(s, _sighted(s), delta)
 			view.presence = faded(view.presence, level, delta)
 			view.step_up = move_toward(view.step_up, 1.0 if _on_step(s) else 0.0, delta / STEP_TIME)
 		view.load_up = move_toward(view.load_up, 1.0, pace / SoldierView.LIFT_TIME) if s.id in burdened else 0.0
