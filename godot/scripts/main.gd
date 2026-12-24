@@ -589,6 +589,23 @@ func _parse_capture_args() -> void:
 	if "--at-shot-near" in OS.get_cmdline_user_args():
 		# The frames just after a gun's round leaves, close up: NAME_g0.png, …
 		await _capture_gun_rounds()
+	if "--enemy-gunner" in OS.get_cmdline_user_args():
+		# Close up on an enemy gunner once our men can see him at his gun.
+		var waited := 0.0
+		var found := false
+		while not found and waited < 45.0:
+			await get_tree().process_frame
+			waited += get_process_delta_time()
+			for s in Game.G.men:
+				var view: SoldierView = battlefield.soldiers.get(s.id)
+				if s.side == 1 and s.alive and s.role == "mg" and view != null and view.presence > 0.9 and view.at_gun >= 1.0:
+					battlefield.rig.zoom = 0.14
+					battlefield.rig.focus = view.position
+					battlefield.rig._apply()
+					found = true
+					break
+		await get_tree().process_frame
+		print("Enemy gunner %s after %.1f s" % ["seen" if found else "not seen", waited])
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--enemy-down="):
 			# --enemy-down=prone|kneel[,hit]: one of the attackers taking cover.

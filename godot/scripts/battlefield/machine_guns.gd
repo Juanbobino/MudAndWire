@@ -19,6 +19,8 @@ const ANCHOR := Vector2(26.0, -6.0)
 ## The tripod's feet, in the picture's coordinates (the middle of its legs,
 ## at the bottom edge).
 const FEET := Vector2(6.0, TOP + HEIGHT)
+## The middle of its two wooden grips, in the same coordinates.
+const GRIPS := Vector2(-5.1, -5.5)
 ## How far out from the trench line the tripod stands (map units): the
 ## picture's reach from grips to tripod plus the gunner's own reach.
 const STAND_OUT := 24.0
@@ -104,6 +106,13 @@ func muzzle_world(t: int, index: int, _h = null) -> Vector3:
 	return feet_world(t, index) + Vector3((ANCHOR.x - FEET.x) * d * S, (FEET.y - ANCHOR.y) * stretch * S, 0.0) + _nudge()
 
 
+## The gun's grips in the scene, where the gunner's hands go.
+func grips_world(t: int, index: int) -> Vector3:
+	var d: float = Game.combat.gun_position(t, index).direction
+	var stretch := 1.0 / cos(deg_to_rad(52.0))
+	return feet_world(t, index) + Vector3((GRIPS.x - FEET.x) * d * S, (FEET.y - GRIPS.y) * stretch * S, 0.0) + _nudge()
+
+
 ## A hair toward the camera, so the feet never flicker into the mud.
 func _nudge() -> Vector3:
 	var camera := get_viewport().get_camera_3d() if is_inside_tree() else null
@@ -116,16 +125,48 @@ func _nudge() -> Vector3:
 var _lit := ""
 
 
-static var _glow_texture: Texture2D
+static var _glow_textures := {}
+## The guns being worked, "T:I", and by which side: Battlefield keeps it.
+var held := {}
+static var _held_textures := {}
+## Where the gunner's fists close round the two grips, in picture texels, and
+## the colour of each side's hands.
+const FISTS: Array[Rect2i] = [Rect2i(40, 34, 18, 14), Rect2i(65, 32, 18, 14)]
+## The far arm, reaching past the near grip to the other.
+const SLEEVE := Rect2i(54, 34, 14, 10)
+const SKIN: Array[Color] = [Color("#efd0b3"), Color("#efd0b3")]
+
+
+## The gun's picture: alone, or with the gunner's fists round its grips.
+func _art(side: int) -> Texture2D:
+	if side < 0:
+		return _texture
+	if not _held_textures.has(side):
+		var image := (load(SHEET) as Texture2D).get_image()
+		if image.is_compressed():
+			image.decompress()
+		image.convert(Image.FORMAT_RGBA8)
+		image = image.get_region(Rect2i(REGION))
+		image.fill_rect(SLEEVE, SoldierView.INK)
+		image.fill_rect(SLEEVE.grow_individual(0, -2, 0, -2), Color(SoldierView.WALK_ART["blue" if side == 0 else "red"].cloth))
+		for fist in FISTS:
+			image.fill_rect(fist, SoldierView.INK)
+			image.fill_rect(fist.grow(-2), SKIN[side])
+			# The shadow under the knuckles, and the lines between the fingers.
+			var inner := fist.grow(-2)
+			image.fill_rect(Rect2i(inner.position.x, inner.end.y - 2, inner.size.x, 2), SKIN[side].darkened(0.28))
+			image.fill_rect(Rect2i(inner.position.x + inner.size.x / 2, inner.position.y + 4, inner.size.x / 2, 1), SKIN[side].darkened(0.4))
+		_held_textures[side] = ImageTexture.create_from_image(image)
+	return _held_textures[side]
 
 
 ## The gun's picture with a soft yellow glow round its outline, as a chosen
 ## soldier glows: its shape spread outward in yellow, strongest at the edge,
-## under the picture itself. Built once.
-func _glowing() -> Texture2D:
-	if _glow_texture != null:
-		return _glow_texture
-	var plain := SoldierView.outlined(_texture, WIDTH / REGION.size.x).get_image()
+## under the picture itself. Built once for each way it is held.
+func _glowing(side: int) -> Texture2D:
+	if _glow_textures.has(side):
+		return _glow_textures[side]
+	var plain := SoldierView.outlined(_art(side), WIDTH / REGION.size.x).get_image()
 	plain.convert(Image.FORMAT_RGBA8)
 	var w := plain.get_width()
 	var h := plain.get_height()
@@ -144,8 +185,8 @@ func _glowing() -> Texture2D:
 			var at := Vector2i(reach + roundi(cos(a) * ring[0]), reach + roundi(sin(a) * ring[0]))
 			out.blend_rect(mask, Rect2i(0, 0, w, h), at)
 	out.blend_rect(plain, Rect2i(0, 0, w, h), Vector2i(reach, reach))
-	_glow_texture = ImageTexture.create_from_image(out)
-	return _glow_texture
+	_glow_textures[side] = ImageTexture.create_from_image(out)
+	return _glow_textures[side]
 
 
 func highlight(kind: String) -> void:
@@ -190,9 +231,11 @@ func refresh(light: Color, top_view := false) -> void:
 			s.modulate = Color(light, 1.0 if crewed else 0.78)
 			# The chosen gun glows round its outline like a chosen soldier.
 			var lit := key == _lit.substr(3)
-			if s.get_meta("lit", false) != lit:
+			var by: int = held.get(key, -1)
+			if s.get_meta("lit", false) != lit or s.get_meta("by", -1) != by:
 				s.set_meta("lit", lit)
-				s.texture = _glowing() if lit else SoldierView.outlined(_texture, WIDTH / REGION.size.x)
+				s.set_meta("by", by)
+				s.texture = _glowing(by) if lit else SoldierView.outlined(_art(by), WIDTH / REGION.size.x)
 	for key in _sprites.keys():
 		if not seen.has(key):
 			_sprites[key].queue_free()

@@ -311,6 +311,7 @@ func _process(delta: float) -> void:
 	rear.crew.light = light
 	NightDim.apply(NightDim.tint_for(Game.scene_light()).lerp(Color.WHITE, atmosphere.lightning * 0.8))
 	var alive := {}
+	machine_guns.held.clear()
 	var loads := carried_men()
 	var burdened := loads.values()
 	var pace := delta * float(Game.G.timeSpeed if Game.G.running else 0)
@@ -376,6 +377,7 @@ func _process(delta: float) -> void:
 				at = view.last_at.move_toward(at, maxf(EASE_SPEED * delta * float(Game.G.timeSpeed if Game.G.running else 0), 0.0))
 			view.last_at = at
 			_place(view, at, pose.get("lift", 0.0))
+			_to_the_grips(s, view, pose, delta)
 		# The ring circles the body: in the top-down view the figure extends up the screen.
 		view.ring.position.z = -Config.FEET_OFFSET * S if rig.view == "top" else 0.0
 		view.refresh(s, pose, delta * (Game.G.timeSpeed if Game.G.running else 0), light)
@@ -724,6 +726,29 @@ func _place(view: SoldierView, p: Vector2, lift := 0.0) -> void:
 		view.position = TrenchTerrain.world(p.x, p.y + Config.FEET_OFFSET, 0.6)
 	else:
 		view.position = TrenchTerrain.world(p.x, p.y, _ground(p) + lift)
+
+
+## How long a gunner takes to step up to his gun or away from it.
+const TO_GUN_TIME := 0.5
+
+
+## Moves the man who works a machine gun up to it, behind it, so that his hands
+## come to its grips; once there his fists are drawn round them (MachineGuns).
+## Only what the camera sees counts: the gun stands above him on the parapet.
+func _to_the_grips(s: Dictionary, view: SoldierView, pose: Dictionary, delta: float) -> void:
+	var index := int(s.get("mgGun", 0))
+	var working: bool = rig.view != "top" and s.role == "mg" and not s.wounded and not pose.get("walk", false) \
+		and s.t >= 0 and Game.combat.guns(s.t).any(func(g): return g.index == index and not g.mgDestroyed) \
+		and Game.gun_crew(s.t, index).find(s) == 0
+	if working:
+		var basis := rig.camera.global_transform.basis
+		var gap := machine_guns.grips_world(s.t, index) - (view.position + view.hands_offset(s.side))
+		var back := minf(0.0, gap.dot(basis.z) - 0.05)
+		view.to_gun = basis.x * gap.dot(basis.x) + basis.y * gap.dot(basis.y) + basis.z * back
+	view.at_gun = move_toward(view.at_gun, 1.0 if working else 0.0, delta / TO_GUN_TIME)
+	view.position += view.to_gun * smoothstep(0.0, 1.0, view.at_gun)
+	if working and view.at_gun > 0.95 and view.presence > 0.5:
+		machine_guns.held["%d:%d" % [s.t, index]] = s.side
 
 
 ## Where a soldier is shown, which can differ from where the rules keep him:

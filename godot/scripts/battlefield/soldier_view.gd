@@ -49,6 +49,12 @@ var ring: MeshInstance3D
 var presence := 1.0
 ## How far an enemy has stepped up onto his fire step (0 floor, 1 up).
 var step_up := 0.0
+## How far a gunner has moved up to his gun from his billet, 0 to 1, and the
+## step (in the scene) that puts his hands on its grips.
+var at_gun := 0.0
+var to_gun := Vector3.ZERO
+## The middle of a gunner's two hands (map units about the man, feet on y 17).
+const GUNNER_HANDS := {"blue": Vector2(5.3, -0.9), "red": Vector2(5.35, 1.1)}
 ## Where he was last drawn on the map.
 var last_at := Vector2.INF
 var _own_shadow: StandardMaterial3D
@@ -856,6 +862,12 @@ func _init(id: int) -> void:
 	sprite.double_sided = true
 	sprite.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	add_child(sprite)
+
+
+## Where a gunner's hands are drawn, from where he stands, in the scene.
+func hands_offset(side: int) -> Vector3:
+	var hands: Vector2 = GUNNER_HANDS["blue" if side == 0 else "red"]
+	return sprite.transform.basis * Vector3(hands.x * (1.0 if side == 0 else -1.0), Config.FEET_OFFSET - hands.y, 0.0) * S
 
 
 ## In the angled view a soldier stands upright in the ground, square to the
