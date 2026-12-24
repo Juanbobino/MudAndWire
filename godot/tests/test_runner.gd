@@ -2213,6 +2213,11 @@ func _test_kept_in_sight() -> void:
 	unseen.kept_in_sight(man, 0.0, 0.1)
 	a.pos = at_cover
 	near(unseen.kept_in_sight(man, 0.0, 0.1), 0.0, "one nobody saw drop stays unseen")
+	# Creeping bent low, he goes down without straightening up first.
+	view._get_down("red", {"walk": true}, "stoop", 0.01)
+	check(view._get_down("red", {"walk": false}, "kneel", 0.01).begins_with("down/red/kneel_low/"), "a creeping man kneels from his stoop")
+	view._get_down("red", {"walk": true}, "", 1.0)
+	check(view._get_down("red", {"walk": false}, "kneel", 0.01).begins_with("down/red/kneel/"), "an upright one from standing")
 	view.free()
 	unseen.free()
 

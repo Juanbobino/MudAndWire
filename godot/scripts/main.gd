@@ -832,6 +832,29 @@ func _capture_gun_rounds() -> void:
 			await get_tree().process_frame
 
 
+## For captures: once the attackers are out of their trench, one of them is given
+## a way that takes him to a snag or stump, by the game's own choice of cover.
+func _steer_to_stump(a: Dictionary) -> bool:
+	var best: Array = []
+	var best_lane := {}
+	for id in a.lanes:
+		var lane: Dictionary = a.lanes[id]
+		var man = Game.by_id(id)
+		if not lane.has("cover") or man == null or not man.alive:
+			continue
+		var p: Dictionary = Game.pos_of(man)
+		for k in 60:
+			var stops: Array = Game.landscape.plan_cover(Vector2(p.x, p.y), Vector2(lane.targetX, lane.y), 1000 + k,
+				int(Combat.PACES[a.pace].stops))
+			if not stops.is_empty() and stops[0][3] == "kneel" and (best.is_empty() or stops[0][0] > best[0][0]):
+				best = stops
+				best_lane = lane
+	if not best.is_empty():
+		best_lane.cover = best
+		print("Steered to the stump at %.0f, %.0f" % [best[0][0], best[0][1]])
+	return not best.is_empty()
+
+
 ## For captures: an attacker followed close up as he gets down into cover and
 ## up again (or, with ",hit", is hit while down), as a sheet: NAME_down.png.
 ## The attack itself comes from --sandbox --press=assault_cautious.
@@ -840,12 +863,15 @@ func _capture_enemy_down(what: String) -> void:
 	var hit := what.ends_with(",hit")
 	var man = null
 	var clock := 0.0
+	var steered := false
 	# Two men left to watch from our front line, so the attackers live to do it.
 	for s in Game.in_t(Game.G.F, 0).slice(2):
 		s.alive = false
 	while man == null and clock < 60.0:
 		await get_tree().process_frame
 		clock += get_process_delta_time()
+		if kind == "kneel" and not steered and Game.G.assault[1] != null:
+			steered = _steer_to_stump(Game.G.assault[1])
 		for s in Game.G.men:
 			if s.side == 1 and s.alive and s.role == "assault":
 				var pose: Dictionary = Game.pos_of(s)
@@ -986,11 +1012,11 @@ func _save_fall_strip(path: String) -> void:
 
 ## Every step of diving flat and of going down on one knee, both sides.
 func _save_cover_strip(path: String) -> void:
-	var out := Image.create(SoldierView.DOWN_FRAMES * 130, 4 * 100, false, Image.FORMAT_RGBA8)
+	var out := Image.create(SoldierView.DOWN_FRAMES * 130, 8 * 100, false, Image.FORMAT_RGBA8)
 	out.fill(Color(0.47, 0.39, 0.31))
 	var row := 0
 	for team in ["blue", "red"]:
-		for kind in ["prone", "kneel"]:
+		for kind in ["prone", "prone_low", "kneel", "kneel_low"]:
 			for i in SoldierView.DOWN_FRAMES:
 				var f: Dictionary = SoldierView.down_frame(team, kind, i)
 				var img: Image = f.texture.get_image()

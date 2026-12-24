@@ -518,16 +518,21 @@ const KNEEL := [
 	[0.0, -1.0, 1.0, 4, 0.5, 8.0, 1.2, 15.3, -1.5, 8.0, -2.5, 15.3],
 	[1.0, -2.6, 9.2, 27, 4.6, 9.0, 3.4, 15.3, -3.0, 15.1, -9.8, 15.4],
 ]
+## Where a man creeping forward bent low (pace_frame's stoop) starts from: he
+## goes down, and gets up again, without ever straightening.
+const FROM_STOOP := [0.0, -1.5, 5.6, 30, 3.2, 10.4, 1.0, 15.3, 0.6, 10.4, -4.0, 15.3]
 ## The share of a dive after which he is stretched out in the air.
 const DIVE_FLAT := 0.5
 
 
-## One step (0 up, DOWN_FRAMES - 1 down) of getting down.
-static func down_frame(team: String, kind: String, index: int) -> Dictionary:
+## One step (0 up, DOWN_FRAMES - 1 down) of getting down: `way` is "prone" or
+## "kneel", with "_low" added for a man who was bent low already.
+static func down_frame(team: String, way: String, index: int) -> Dictionary:
+	var kind := way.trim_suffix("_low")
 	var u := float(index) / (DOWN_FRAMES - 1)
 	if kind == "prone" and index >= DOWN_FRAMES - 1:
 		return frame(team + "-prone")
-	var key := "down/%s/%s/%d" % [team, kind, index]
+	var key := "down/%s/%s/%d" % [team, way, index]
 	if _frames.has(key):
 		return _frames[key]
 	if kind == "prone" and u > DIVE_FLAT:
@@ -540,7 +545,10 @@ static func down_frame(team: String, kind: String, index: int) -> Dictionary:
 		var uri := "data:image/png;base64," + Marshalls.raw_to_base64(_sheet_image(Config.SOLDIER_SHEETS[team]).get_region(region).save_png_to_buffer())
 		return _svg_frame(key, team, Rect2(-24, -14, 54, 34), "<g transform=\"translate(%.2f %.2f) rotate(%.2f)\"><image href=\"%s\" x=\"%.3f\" y=\"%.3f\" width=\"%.3f\" height=\"%.3f\" preserveAspectRatio=\"none\"/></g>" % [
 			-14.0, 15.0 - air * 1.0, -20.0 * air, uri, m[0] + 14.0, m[1] - 15.0, m[2], m[3]])
-	var v := _pose_at(DIVE if kind == "prone" else KNEEL, u / DIVE_FLAT if kind == "prone" else u)
+	var keys: Array = DIVE if kind == "prone" else KNEEL
+	if way != kind:
+		keys = [FROM_STOOP] + keys.slice(1)
+	var v := _pose_at(keys, u / DIVE_FLAT if kind == "prone" else u)
 	var art: Dictionary = WALK_ART[team]
 	var hip := Vector2(v[0], v[1])
 	var body := "<g fill=\"none\" stroke-linejoin=\"round\">%s%s</g>" % [
@@ -563,7 +571,6 @@ static func _pose_at(keys: Array, u: float) -> Array[float]:
 	return v
 
 
-## How far down he is, 0 to 1, and which way he got down.
 ## How long an attacker whose getting down was watched is still drawn once he
 ## is hard to make out, and for how long he shows as he gets up again.
 const DROP_WATCHED := 9.0
@@ -593,12 +600,17 @@ func kept_in_sight(s: Dictionary, level: float, delta: float) -> float:
 	return maxf(level, _kept_level) if _kept_for > 0.0 else level
 
 
+## How far down he is, 0 to 1, which way he got down, and whether he goes
+## bent low when he is on his feet.
 var low := 0.0
 var low_kind := ""
+var bent := false
 
 
 ## Eases him down or up; the frame key while he is anything but upright.
 func _get_down(colour: String, pose: Dictionary, pose_frame: String, delta: float) -> String:
+	if pose.walk:
+		bent = pose_frame == "stoop"
 	if pose_frame in ["prone", "kneel"] and not pose.walk:
 		if low_kind != pose_frame:
 			low_kind = pose_frame
@@ -606,9 +618,10 @@ func _get_down(colour: String, pose: Dictionary, pose_frame: String, delta: floa
 		low = minf(1.0, low + delta / float(DOWN_TIME[low_kind]))
 	elif low > 0.0:
 		low = maxf(0.0, low - delta / float(UP_TIME[low_kind]))
+	var way := low_kind + ("_low" if bent else "")
 	if low <= 0.0:
-		return "" if pose_frame != low_kind or pose.walk else "down/%s/%s/0" % [colour, low_kind]
-	return "down/%s/%s/%d" % [colour, low_kind, roundi(low * (DOWN_FRAMES - 1))]
+		return "" if pose_frame != low_kind or pose.walk else "down/%s/%s/0" % [colour, way]
+	return "down/%s/%s/%d" % [colour, way, roundi(low * (DOWN_FRAMES - 1))]
 
 
 ## Flat on his back with his arm in a sling: the stretcher case, off his

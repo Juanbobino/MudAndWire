@@ -20,6 +20,8 @@ const STOPS := 2
 const TAKES_COVER := 0.85
 ## How much harder a man in cover is to hit.
 const COVER_HIT := 0.3
+## How far back from a trunk a man kneels, so that it stands before him.
+const BEHIND_TRUNK := 13.0
 ## Room a man lying down needs, along and across his way.
 const ELBOW_ROOM := Vector2(26.0, 13.0)
 
@@ -199,7 +201,7 @@ func plan_cover(from: Vector2, to: Vector2, id: int, most := STOPS, taken: Array
 		if off > REACH:
 			continue
 		# Behind the trunk, from where the enemy is.
-		candidates.append([p - Vector2(dir * 7.0, 0.0), along, off, "prone" if t.kind == "log" else "kneel"])
+		candidates.append([p - Vector2(dir * (7.0 if t.kind == "log" else BEHIND_TRUNK), 0.0), along, off, "prone" if t.kind == "log" else "kneel"])
 	var stops: Array = []
 	for k in most:
 		var best = null
