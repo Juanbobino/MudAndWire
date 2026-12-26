@@ -53,9 +53,9 @@ static func _material(colour: Color) -> StandardMaterial3D:
 	return NightDim.register(m)
 
 
-func _mesh(mesh: Mesh, colour: Color, at: Vector3, basis := Basis()) -> MeshInstance3D:
+func _mesh(mesh: PrimitiveMesh, colour: Color, at: Vector3, basis := Basis()) -> MeshInstance3D:
 	var node := MeshInstance3D.new()
-	node.mesh = mesh
+	node.mesh = NightDim.painted(mesh)
 	node.material_override = _material(colour)
 	node.transform = Transform3D(basis, at)
 	add_child(node)
@@ -153,17 +153,17 @@ func _dugout(t: int) -> Node3D:
 	# ground the whole way and never hangs out over the open trench.
 	var bank_top := top_h + 4.5 * S
 	piece.call(Vector3(23, (bank_top - floor_h) / S, 28), place.call(-1.5, 0), (bank_top + floor_h) / 2.0, Color("#5a4a39"))
-	piece.call(Vector3(23, 1.2, 24), place.call(-1.5, 0), bank_top + 0.4 * S, Color("#5e6355"), -0.06)
+	piece.call(Vector3(23, 1.2, 24), place.call(-1.5, 0), bank_top + 0.4 * S, Color("#54503f"), -0.06)
 	# Sandbags over the iron, rounded like the ones on the parapets.
 	for row in 3:
 		for k in 4:
 			var bag := SphereMesh.new()
 			bag.radius = 0.5
 			bag.height = 1.0
-			bag.radial_segments = 8
-			bag.rings = 4
+			bag.radial_segments = 12
+			bag.rings = 6
 			var at: Vector2 = place.call(-9.0 + row * 6.5, -9.5 + k * 6.2 + (row % 2) * 2.5)
-			var m := _mesh(bag, Color("#7d6a4c") if (row + k) % 2 else Color("#6b5a3f"),
+			var m := _mesh(bag, Color("#86734f") if (row + k) % 2 else Color("#736241"),
 				TrenchTerrain.world(at.x, at.y, bank_top + 2.4 * S), basis.scaled_local(Vector3(6.4, 3.6, 8.6) * S))
 			m.reparent(node)
 	# The doorway, from the trench floor up to the lintel.
@@ -171,7 +171,7 @@ func _dugout(t: int) -> Node3D:
 	var door_at: Vector2 = place.call(7.0, 0)
 	piece.call(Vector3(1.0, door_h / S, 13), door_at, floor_h + door_h / 2.0, Color("#231e19"))
 	for side in [-1, 1]:
-		piece.call(Vector3(3, door_h / S, 3), place.call(8.0, side * 8.0), floor_h + door_h / 2.0, Color("#967552"))
+		piece.call(Vector3(3, door_h / S, 3), place.call(8.0, side * 8.0), floor_h + door_h / 2.0, Color("#80674a"))
 	piece.call(Vector3(4, 3, 20), place.call(8.0, 0), floor_h + door_h, Color("#7c5f42"))
 	# Steps down, and a blanket half drawn across the door.
 	for k in 3:
@@ -190,14 +190,14 @@ func _crate() -> Node3D:
 		mesh.size = size * S
 		var m := _mesh(mesh, colour, at * S)
 		m.reparent(node, false)
-	part.call(Vector3(13.5, 6.8, 9.8), Vector3(0, 3.4, 0), Color("#74502f"))
-	part.call(Vector3(13.9, 0.9, 10.2), Vector3(0, 7.1, 0), Color("#987046"))
+	part.call(Vector3(13.5, 6.8, 9.8), Vector3(0, 3.4, 0), Color("#7a6040"))
+	part.call(Vector3(13.9, 0.9, 10.2), Vector3(0, 7.1, 0), Color("#94784f"))
 	for x in [-4.5, 0.0, 4.5]:
-		part.call(Vector3(0.35, 0.3, 10.0), Vector3(x + 2.2, 7.6, 0), Color("#5e4027"))
+		part.call(Vector3(0.35, 0.3, 10.0), Vector3(x + 2.2, 7.6, 0), Color("#66502f"))
 	for x in [-6.8, 6.8]:
-		part.call(Vector3(0.7, 7.0, 10.3), Vector3(x, 3.5, 0), Color("#523620"))
-	part.call(Vector3(13.8, 1.0, 10.1), Vector3(0, 1.2, 0), Color("#523620"))
-	part.call(Vector3(13.8, 1.0, 10.1), Vector3(0, 5.6, 0), Color("#523620"))
+		part.call(Vector3(0.7, 7.0, 10.3), Vector3(x, 3.5, 0), Color("#57432c"))
+	part.call(Vector3(13.8, 1.0, 10.1), Vector3(0, 1.2, 0), Color("#57432c"))
+	part.call(Vector3(13.8, 1.0, 10.1), Vector3(0, 5.6, 0), Color("#57432c"))
 	part.call(Vector3(3.0, 1.2, 0.6), Vector3(0, 4.0, 5.1), Color("#3f2a19"))
 	return node
 
@@ -212,7 +212,7 @@ func _label(p: Vector2) -> Label3D:
 	label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 	label.no_depth_test = true
 	label.position = _at(p, 0.3)
-	add_child(label)
+	add_child(MapLabel.dress(label))
 	return label
 
 

@@ -313,6 +313,7 @@ func _update_ground_tint() -> void:
 	# Lightning lifts the night's shading off the ground for its instant.
 	tint = tint.lerp(Color(0.92, 0.95, 1.0), atmosphere.lightning * 0.7)
 	_ground_material.set_shader_parameter("tint", Vector3(tint.r, tint.g, tint.b))
+	NightDim.apply(tint)
 	_update_water()
 
 
@@ -336,7 +337,7 @@ func _process(delta: float) -> void:
 		return
 	var light := _light_colour()
 	rear.crew.light = light
-	NightDim.apply(NightDim.tint_for(Game.scene_light()).lerp(Color.WHITE, atmosphere.lightning * 0.8))
+	MapLabel.fit_all(get_tree(), rig.zoom)
 	var alive := {}
 	machine_guns.held.clear()
 	var loads := carried_men()
@@ -447,7 +448,6 @@ func _update_sector_labels() -> void:
 		for spec in [["YOUR SECTOR", Vector2(80, 30), Color("#b9e4ef")], ["ENEMY SECTOR", Vector2(890, 30), Color("#f0c1b4")]]:
 			var label := Label3D.new()
 			label.text = spec[0]
-			label.font = UiTheme.bold()
 			label.font_size = 44
 			label.pixel_size = 0.011
 			label.outline_size = 12
@@ -456,7 +456,7 @@ func _update_sector_labels() -> void:
 			label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 			label.no_depth_test = true
 			label.position = TrenchTerrain.world(spec[1].x, spec[1].y, _ground(spec[1]) + 1.0 * S)
-			add_child(label)
+			add_child(MapLabel.dress(label))
 			_sector_labels.append(label)
 	for label in _sector_labels:
 		label.visible = training
@@ -503,8 +503,7 @@ static func trench_hud_data(t: int) -> Dictionary:
 
 func _make_hud_label(colour: Color) -> Label3D:
 	var label := Label3D.new()
-	label.font = UiTheme.bold()
-	label.font_size = 28
+	label.font_size = 36
 	label.pixel_size = 0.010
 	label.outline_size = 10
 	label.modulate = colour
@@ -513,7 +512,7 @@ func _make_hud_label(colour: Color) -> Label3D:
 	label.no_depth_test = true
 	label.render_priority = 2
 	label.visible = false
-	add_child(label)
+	add_child(MapLabel.dress(label))
 	return label
 
 
@@ -522,21 +521,21 @@ func _make_op_marker() -> Node3D:
 	var post_mesh := BoxMesh.new()
 	post_mesh.size = Vector3(4.0, 12.0, 4.0) * S
 	var post := MeshInstance3D.new()
-	post.mesh = post_mesh
+	post.mesh = NightDim.painted(post_mesh)
 	var pm := StandardMaterial3D.new()
 	pm.albedo_color = Color("#6b5a3c")
 	pm.roughness = 1.0
-	post.material_override = pm
+	post.material_override = NightDim.register(pm)
 	post.position = Vector3(0.0, 6.0 * S, 0.0)
 	root.add_child(post)
 	var hood_mesh := BoxMesh.new()
 	hood_mesh.size = Vector3(12.0, 5.0, 6.0) * S
 	var hood := MeshInstance3D.new()
-	hood.mesh = hood_mesh
+	hood.mesh = NightDim.painted(hood_mesh)
 	var hm := StandardMaterial3D.new()
 	hm.albedo_color = Color("#b7a078")
 	hm.roughness = 1.0
-	hood.material_override = hm
+	hood.material_override = NightDim.register(hm)
 	hood.position = Vector3(0.0, 12.5 * S, 0.0)
 	root.add_child(hood)
 	root.visible = false

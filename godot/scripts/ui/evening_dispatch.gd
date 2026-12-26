@@ -19,8 +19,11 @@ func open() -> void:
 	title("Day %d at dusk" % G.dayCount, 30)
 	heading(long_date(G.dayCount))
 	for line in Game.command.evening_dispatch():
-		heading(line[0], null, 14)
-		para(line[1])
+		var entry := VBoxContainer.new()
+		entry.add_theme_constant_override("separation", 3)
+		body.add_child(entry)
+		kicker(str(line[0]).to_upper(), entry).add_theme_color_override("font_color", UiTheme.PAPER_RULE)
+		para(line[1], entry)
 	paper_button("CARRY ON", _close)
 	visible = true
 	G.running = false

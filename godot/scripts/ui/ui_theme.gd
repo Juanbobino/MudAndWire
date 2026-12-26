@@ -158,12 +158,15 @@ static func _states(button: Button, normal: StyleBoxFlat, hover: StyleBoxFlat, t
 
 
 ## Styles a button like one of the original's:
-## "primary" (Begin battle), "small" (Pause in the header), "order" (the orders
+## "go" (Begin battle), "primary", "small" (Pause in the header), "order" (the orders
 ## panel), "order_on" (an open order tab), "close" (Esc), "paper" (on paper).
 static func style(button: Button, kind: String) -> Button:
 	match kind:
 		"primary":
 			_states(button, box(PRIMARY, PRIMARY_BORDER, 4, 16, 10), box(PRIMARY.lightened(0.12), PRIMARY_BORDER, 4, 16, 10), TEXT, 14)
+		"go":
+			# The one thing to press on a page.
+			_states(button, box(Color("#6b6136"), GOLD, 4, 18, 10), box(Color("#7b7040"), GOLD, 4, 18, 10), Color("#fbf3da"), 14, bold())
 		"small":
 			var c := Color(52 / 255.0, 56 / 255.0, 42 / 255.0, 0.8)
 			_states(button, box(c, Color("#747455"), 4, 8, 3), box(c.lightened(0.15), Color("#747455"), 4, 8, 3), TEXT, 11)
@@ -247,10 +250,64 @@ static func build() -> Theme:
 	theme.set_color("font_pressed_color", "Button", ORDER_TEXT)
 	theme.set_color("font_hover_pressed_color", "Button", ORDER_TEXT)
 	theme.set_color("font_disabled_color", "Button", Color(ORDER_TEXT, 0.4))
+	_style_controls(theme)
 	theme.set_stylebox("panel", "TooltipPanel", box(Color("#20231c"), ORDERS_BORDER, 3, 8, 5))
 	theme.set_color("font_color", "TooltipLabel", ORDERS_TEXT)
 	theme.set_font_size("font_size", "TooltipLabel", 12)
 	return theme
+
+
+## Sliders, tick boxes and scroll bars in the panels' own colours.
+static func _style_controls(theme: Theme) -> void:
+	for kind in ["HSlider", "VSlider"]:
+		var groove := box(Color("#171914"), CHIP_BORDER, 3, 0, 3)
+		var filled := box(GOLD.darkened(0.25), GOLD.darkened(0.25), 3, 0, 3)
+		theme.set_stylebox("slider", kind, groove)
+		theme.set_stylebox("grabber_area", kind, filled)
+		theme.set_stylebox("grabber_area_highlight", kind, filled)
+		theme.set_icon("grabber", kind, _picture(16, _knob.bind(GOLD)))
+		theme.set_icon("grabber_highlight", kind, _picture(16, _knob.bind(GOLD.lightened(0.25))))
+	for kind in ["VScrollBar", "HScrollBar"]:
+		theme.set_stylebox("scroll", kind, box(Color(0, 0, 0, 0.25), Color(0, 0, 0, 0), 4, 4, 4, 0))
+		theme.set_stylebox("grabber", kind, box(Color("#6d6a50"), Color(0, 0, 0, 0), 4, 4, 4, 0))
+		theme.set_stylebox("grabber_highlight", kind, box(Color("#8a8562"), Color(0, 0, 0, 0), 4, 4, 4, 0))
+		theme.set_stylebox("grabber_pressed", kind, box(GOLD, Color(0, 0, 0, 0), 4, 4, 4, 0))
+	theme.set_icon("unchecked", "CheckBox", _picture(16, _tick_box.bind(false)))
+	theme.set_icon("checked", "CheckBox", _picture(16, _tick_box.bind(true)))
+	# The tick says it is on; the row itself stays quiet.
+	for state in ["normal", "pressed"]:
+		theme.set_stylebox(state, "CheckBox", box(Color(0, 0, 0, 0), Color(0, 0, 0, 0), 3, 4, 4))
+	for state in ["hover", "hover_pressed"]:
+		theme.set_stylebox(state, "CheckBox", box(Color(1, 1, 1, 0.05), Color(0, 0, 0, 0), 3, 4, 4))
+	theme.set_font_size("font_size", "CheckBox", 14)
+
+
+## A small square picture, smoothed: `paint` gives the colour at a point.
+static func _picture(size: int, paint: Callable) -> ImageTexture:
+	var image := Image.create(size * 4, size * 4, false, Image.FORMAT_RGBA8)
+	for y in size * 4:
+		for x in size * 4:
+			image.set_pixel(x, y, paint.call(Vector2(x + 0.5, y + 0.5) / 4.0))
+	image.resize(size, size, Image.INTERPOLATE_LANCZOS)
+	return ImageTexture.create_from_image(image)
+
+
+static func _knob(p: Vector2, colour: Color) -> Color:
+	var r := p.distance_to(Vector2(8, 8))
+	return colour if r < 5.6 else (Color("#171914") if r < 7.2 else Color(Color("#171914"), 0.0))
+
+
+static func _tick_box(p: Vector2, on: bool) -> Color:
+	var edge := maxf(absf(p.x - 8.0), absf(p.y - 8.0))
+	if edge > 7.0:
+		return Color(GOLD, 0.0)
+	if edge > 5.8:
+		return GOLD if on else ORDER_BORDER
+	if on:
+		for part in [[Vector2(4.2, 8.2), Vector2(7.0, 11.0)], [Vector2(7.0, 11.0), Vector2(11.8, 5.0)]]:
+			if p.distance_to(Geometry2D.get_closest_point_to_segment(p, part[0], part[1])) < 1.0:
+				return Color("#fbf3da")
+	return Color("#171914")
 
 
 static func heading(text: String, size := 13) -> Label:

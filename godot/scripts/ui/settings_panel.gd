@@ -16,7 +16,7 @@ var _colours: OptionButton
 
 func _ready() -> void:
 	UserSettings.ensure_loaded()
-	custom_minimum_size = Vector2(460, 0)
+	custom_minimum_size = Vector2(474, 0)
 	visible = false
 	var outer := VBoxContainer.new()
 	add_child(outer)
@@ -37,7 +37,11 @@ func _ready() -> void:
 	_box = VBoxContainer.new()
 	_box.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	_box.add_theme_constant_override("separation", 8)
-	scroll.add_child(_box)
+	var clear := MarginContainer.new()
+	clear.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	clear.add_theme_constant_override("margin_right", 14)
+	scroll.add_child(clear)
+	clear.add_child(_box)
 
 	_box.add_child(UiTheme.heading("Sound", 12))
 	_slider("Ambient sound", "ambientVolume")

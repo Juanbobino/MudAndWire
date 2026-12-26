@@ -9,8 +9,10 @@ const CLOTH_SIZE := Vector2(1.25, 0.7)
 
 const CLOTH_SHADER := """
 shader_type spatial;
-render_mode cull_disabled, specular_disabled;
-uniform vec4 cloth : source_color;
+render_mode unshaded, cull_disabled;
+uniform vec4 cloth;
+// The light of the hour on the ground (NightDim.tint).
+uniform vec4 tint = vec4(1.0);
 uniform float wind = 1.0;
 uniform float phase = 0.0;
 // The wind's strength now (0 calm, 1 a hard gust) and its clock, which runs
@@ -30,9 +32,8 @@ void vertex() {
 
 void fragment() {
 	float edge = step(0.06, UV.y) * step(UV.y, 0.94) * step(UV.x, 0.97);
-	vec3 shade = cloth.rgb * (0.78 + 0.22 * fold);
-	ALBEDO = mix(vec3(0.15, 0.137, 0.118), shade, edge);
-	ROUGHNESS = 1.0;
+	vec3 shade = cloth.rgb * (0.68 + 0.2 * fold);
+	ALBEDO = mix(vec3(0.15, 0.137, 0.118), shade, edge) * tint.rgb;
 }
 """
 
@@ -55,23 +56,23 @@ func _init(t: int) -> void:
 	pole_mesh.bottom_radius = 0.06
 	pole_mesh.height = POLE_HEIGHT
 	pole_mesh.radial_segments = 8
-	pole.mesh = pole_mesh
+	pole.mesh = NightDim.painted(pole_mesh)
 	var wood := StandardMaterial3D.new()
 	wood.albedo_color = Color("#816b50")
 	wood.roughness = 0.9
-	pole.material_override = wood
+	pole.material_override = NightDim.register(wood)
 	pole.position.y = POLE_HEIGHT * 0.5
 	add_child(pole)
 	var finial := MeshInstance3D.new()
 	var knob := SphereMesh.new()
 	knob.radius = 0.09
 	knob.height = 0.18
-	finial.mesh = knob
+	finial.mesh = NightDim.painted(knob)
 	var brass := StandardMaterial3D.new()
 	brass.albedo_color = Color("#c9a96a")
 	brass.metallic = 0.6
 	brass.roughness = 0.4
-	finial.material_override = brass
+	finial.material_override = NightDim.register(brass)
 	finial.position.y = POLE_HEIGHT + 0.06
 	add_child(finial)
 	var base := MeshInstance3D.new()
@@ -79,11 +80,11 @@ func _init(t: int) -> void:
 	mound.top_radius = 0.16
 	mound.bottom_radius = 0.3
 	mound.height = 0.16
-	base.mesh = mound
+	base.mesh = NightDim.painted(mound)
 	var earth := StandardMaterial3D.new()
 	earth.albedo_color = Color("#4a3c2c")
 	earth.roughness = 1.0
-	base.material_override = earth
+	base.material_override = NightDim.register(earth)
 	base.position.y = 0.06
 	add_child(base)
 	_cloth = MeshInstance3D.new()
@@ -112,3 +113,4 @@ func configure(friendly: bool, wind: int) -> void:
 func blow(gust: float, clock: float) -> void:
 	_material.set_shader_parameter("gust", gust)
 	_material.set_shader_parameter("clock", clock)
+	_material.set_shader_parameter("tint", NightDim.tint)

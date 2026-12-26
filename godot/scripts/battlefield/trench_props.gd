@@ -24,8 +24,8 @@ const HUG := 0.35 * LIFT
 const BAG := Vector3(9.0, 2.8 / 0.6157, 5.6)
 
 const COLOURS := {
-	"bag": Color("#7d6a4c"), "bag_dark": Color("#665639"), "bag_light": Color("#8f7b58"),
-	"wood": Color("#7a5a3a"), "wood_light": Color("#a07a4e"), "ladder": Color("#9c7b50"), "rung": Color("#b8935f"), "wood_dark": Color("#4a3622"),
+	"bag": Color("#86734f"), "bag_dark": Color("#736241"), "bag_light": Color("#957f59"),
+	"wood": Color("#6f593c"), "wood_light": Color("#84694a"), "ladder": Color("#8e724d"), "rung": Color("#a08259"), "wood_dark": Color("#43341f"),
 }
 
 ## Boards and sacking after a shell: caked in the earth they lie in.
@@ -73,18 +73,22 @@ static func _mesh(kind: String) -> Mesh:
 		var sphere := SphereMesh.new()
 		sphere.radius = 0.5
 		sphere.height = 1.0
-		sphere.radial_segments = 8
-		sphere.rings = 4
-		return sphere
+		sphere.radial_segments = 12
+		sphere.rings = 6
+		return NightDim.painted(sphere)
 	var box := BoxMesh.new()
 	box.size = Vector3.ONE
-	return box
+	return NightDim.painted(box)
 
 
 ## One piece from its centre and its three edge vectors (full lengths, world).
 func _put(kind: String, colour: Color, centre: Vector3, x: Vector3, y: Vector3, z: Vector3) -> void:
 	if not _parts.has(kind):
 		_parts[kind] = []
+	# The pieces are alike front and back; edges given left-handed would turn
+	# them inside out, showing their far sides.
+	if x.cross(y).dot(z) < 0.0:
+		z = -z
 	_parts[kind].append([Transform3D(Basis(x, y, z), centre), colour])
 
 
@@ -416,6 +420,33 @@ func _planks(t: int, y: float, length: float, sign: float, count: int) -> void:
 	_put("box", _vary("wood_dark", 0.06), (foot + head) * 0.5 + start + thick * 0.9, X.normalized() * 1.5 * S, thick, post * 1.06)
 
 
+## The boarded fire step at row y: a board set on edge against its riser and
+## two laid flat along the top, for the men to stand on.
+func _step_boards(t: int, y: float, length: float) -> void:
+	var at := y + length * 0.5
+	var ledge := TrenchTerrain.STEP_OFFSET
+	if TrenchTerrain.in_breach(TrenchTerrain.across(t, at, ledge).p, 1.0):
+		return
+	var line: Dictionary = TrenchTerrain.across(t, at, 0.0)
+	var along := Vector2(sin(line.angle), cos(line.angle))
+	var X := Vector3(along.x, 0.0, along.y) * length * 0.97 * S
+	var point := func(o: float, h: float) -> Vector3:
+		var p: Vector2 = TrenchTerrain.across(t, at, o).p
+		return Vector3(p.x * S, h, p.y * S)
+	var top := -INF
+	for o in [ledge - 2.0, ledge, ledge + 1.0]:
+		top = maxf(top, TrenchTerrain.relief_at(TrenchTerrain.across(t, at, o).p) * LIFT)
+	top += 0.3 * S
+	for k in 2:
+		var a: Vector3 = point.call(ledge - 3.6 + k * 2.6, top)
+		var b: Vector3 = point.call(ledge - 1.2 + k * 2.6, top)
+		_put("box", _vary("wood_light", 0.08), (a + b) * 0.5, X, Vector3.UP * 0.7 * S, b - a)
+	var foot := TrenchTerrain.relief_at(line.p) * LIFT
+	var face: Vector3 = point.call(ledge - 3.7, (top + foot) * 0.5)
+	var out: Vector3 = (point.call(ledge - 2.9, top) - point.call(ledge - 3.7, top))
+	_put("box", _vary("wood", 0.08).darkened(0.22), face, X, Vector3.UP * (top - foot), out)
+
+
 ## Duckboards along the floor, two runners under close slats, and boards
 ## facing the fire step where there is one.
 func _landings(t: int) -> void:
@@ -443,5 +474,5 @@ func _landings(t: int) -> void:
 		if not TrenchTerrain.is_open(y2) and TrenchTerrain.facing(t) != 0:
 			var riser := TrenchTerrain.relief_at(TrenchTerrain.across(t, y2, TrenchTerrain.STEP_OFFSET).p)
 			if riser > -11.0 and riser < -4.0:
-				_planks(t, y2, 7.0, 1.0, 2)
+				_step_boards(t, y2, 7.0)
 		y2 += 7.0

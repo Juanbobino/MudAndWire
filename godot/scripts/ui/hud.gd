@@ -414,7 +414,12 @@ func _process(delta: float) -> void:
 		tutorial.observe(self)
 	_toast_time = maxf(0.0, _toast_time - delta)
 	toast_panel.modulate.a = clampf(_toast_time / 0.3, 0.0, 1.0)
-	toast_panel.position = Vector2((size.x - toast_panel.size.x) / 2.0, 60)
+	# Under whichever bar stands there already.
+	var top := 60.0
+	for bar: Control in [raid_panel, prisoner_panel, aim_hint, tour, recenter_hint]:
+		if bar.visible:
+			top = maxf(top, bar.position.y + bar.size.y + 8.0)
+	toast_panel.position = Vector2((size.x - toast_panel.size.x) / 2.0, top)
 
 
 ## Shown after the view has been off the battle for a moment: which key brings it back.

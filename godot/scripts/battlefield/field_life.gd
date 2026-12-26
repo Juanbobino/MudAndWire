@@ -59,15 +59,16 @@ static func _bird(kind: String) -> Texture2D:
 	if _textures.has(kind):
 		return _textures[kind]
 	var rows: Array = {
-		"sit": ["..##...", ".####..", "######.", ".#####.", "..####.", "..#.#.."],
+		"sit": ["..###......", ".##o##.....", "bb#####....", "...#####...", "...#o####..", "....#oo###.", ".....#ooo##", "......#####", "......b.b.##", ".....bb.bb.."].map(func(r): return r.rpad(12, ".")),
 		"up": ["#.......#", ".#.....#.", "..#####..", "...###...", "....#...."],
 		"down": [".........", "...###...", "..#####..", ".#.....#.", "#.......#"],
 	}[kind]
 	var image := Image.create(rows[0].length(), rows.size(), false, Image.FORMAT_RGBA8)
 	for y in rows.size():
 		for x in rows[y].length():
-			if rows[y][x] == "#":
-				image.set_pixel(x, y, INK)
+			# Black plumage with a grey sheen; slate beak and legs.
+			if rows[y][x] != ".":
+				image.set_pixel(x, y, {"#": INK, "o": Color("#3b3d40"), "b": Color("#5b574c")}[rows[y][x]])
 	var texture := ImageTexture.create_from_image(image)
 	_textures[kind] = texture
 	return texture
@@ -176,6 +177,9 @@ func _step_crows(dt: float, tint: Color) -> void:
 		node.modulate = tint
 		if c.state == "sit":
 			node.texture = _bird("sit")
+			# Finer than in flight, his feet on the wood.
+			node.pixel_size = S * 0.8
+			node.offset.y = 3.0
 			node.position = c.perch.at
 			c.until -= dt
 			c.turn -= dt
@@ -198,6 +202,8 @@ func _step_crows(dt: float, tint: Color) -> void:
 			# Wings beating, gliding the last stretch in.
 			var beat := int(_clock * 9.0) % 2 if t < 0.8 else 0
 			node.texture = _bird("up" if beat == 0 else "down")
+			node.pixel_size = S * 1.3
+			node.offset.y = 0.0
 			if t >= 1.0:
 				c.state = "sit"
 				c.perch = c.to

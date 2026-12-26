@@ -473,13 +473,16 @@ static func _trench_art(top: float, bottom: float, with_sap: bool) -> Dictionary
 					elif kind < 0.8:
 						out.rev.append("<path d=\"%s\" stroke=\"#7a6444\" stroke-width=\"2.4\"/><path d=\"%s\" stroke=\"#4b3b28\" stroke-width=\"2.4\" stroke-dasharray=\"1.2 1.2\"/>" % [dd, dd])
 					else:
-						out.rev.append("<path d=\"%s\" stroke=\"#6c716e\" stroke-width=\"2.4\"/><path d=\"%s\" stroke=\"#3f4442\" stroke-width=\"2.4\" stroke-dasharray=\"1 1.6\"/>" % [dd, dd])
+						out.rev.append("<path d=\"%s\" stroke=\"#655c4d\" stroke-width=\"2.4\"/><path d=\"%s\" stroke=\"#3d362c\" stroke-width=\"2.4\" stroke-dasharray=\"1 1.6\"/>" % [dd, dd])
 				s += len + 8 + R.next() * 40
 		# The fire-step, on the parapet side of the fire trenches.
 		if l.main:
 			var side: float = side_of.call(l, S[S.size() / 2])
-			out.parapet.append("<path d=\"%s\"/>" % offset_line(S, 20.5, side))
-			out.parados.append("<path d=\"%s\"/>" % offset_line(S, 19, -side))
+			# The trodden crests stop short of the connections, whose tall end
+			# walls would otherwise show them as pale patches.
+			var bank_mask: String = mask_junctions.call("bank-mouth-%d" % index, joining, 62.0)
+			out.parapet.append("<path d=\"%s\"%s/>" % [offset_line(S, 20.5, side), bank_mask])
+			out.parados.append("<path d=\"%s\"%s/>" % [offset_line(S, 19, -side), bank_mask])
 			out.step.append("<path d=\"%s\"%s/>" % [offset_line(S, 8, side), wall_mask])
 			out.shadow.append("<path d=\"%s\"%s/>" % [offset_line(S, 10, side), wall_mask])
 		# Duckboards with missing runs and puddles.
@@ -552,7 +555,7 @@ static func _trench_art(top: float, bottom: float, with_sap: bool) -> Dictionary
 				elif kind == 1:
 					out.props.append("<g transform=\"translate(%s %s) rotate(%d)\"><rect x=\"-3.2\" y=\"-2.2\" width=\"6.4\" height=\"4.4\" fill=\"#5f6036\" stroke=\"#262719\" stroke-width=\".7\"/><path d=\"M-3.2 -.6H3.2\" stroke=\"#8a8b55\" stroke-width=\".7\"/></g>" % [f1(x), f1(y), rot])
 				else:
-					out.props.append("<g transform=\"translate(%s %s)\" fill=\"none\" stroke=\"#7e8785\" stroke-width=\".7\"><circle r=\"3\"/><circle r=\"2.2\" cx=\".5\"/><circle r=\"2.6\" cx=\"-.3\" cy=\".4\"/></g>" % [f1(x), f1(y)])
+					out.props.append("<g transform=\"translate(%s %s)\" fill=\"none\" stroke=\"#6f6858\" stroke-width=\".7\"><circle r=\"3\"/><circle r=\"2.2\" cx=\".5\"/><circle r=\"2.6\" cx=\"-.3\" cy=\".4\"/></g>" % [f1(x), f1(y)])
 
 	# The way out: the supply trench shallows, steps up, and becomes a duckwalk.
 	var ex := {}

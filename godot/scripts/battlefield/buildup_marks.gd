@@ -6,7 +6,7 @@ extends Node3D
 ## stake marks each spot. Nothing shows until someone has gone to look.
 
 const S := TrenchTerrain.S
-const INK := Color("#e0a264")
+const INK := Color("#f3b87c")
 const OUTLINE := Color("#1b130c")
 
 var _labels: Array[Label3D] = []
@@ -21,14 +21,14 @@ func refresh(light: Color, delta: float) -> void:
 	for i in marks.size():
 		if i >= _labels.size():
 			var label := Label3D.new()
-			label.font_size = 34
+			label.font_size = 40
 			label.pixel_size = 0.011
-			label.outline_size = 10
+			label.outline_size = 12
 			label.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 			label.no_depth_test = true
 			label.render_priority = 3
 			label.outline_render_priority = 2
-			add_child(label)
+			add_child(MapLabel.dress(label))
 			_labels.append(label)
 		var label := _labels[i]
 		var mark: Dictionary = marks[i]
@@ -38,6 +38,6 @@ func refresh(light: Color, delta: float) -> void:
 		label.position = TrenchTerrain.world(p.x, p.y, TrenchTerrain.relief_at(p) * TrenchTerrain.LIFT + 1.0)
 		var beat := 0.82 + 0.18 * sin(_pulse * 2.4 + i)
 		label.modulate = Color(INK * light.lerp(Color.WHITE, 0.55), beat)
-		label.outline_modulate = Color(OUTLINE, 0.75)
+		label.outline_modulate = Color(OUTLINE, 0.95)
 	for i in range(marks.size(), _labels.size()):
 		_labels[i].visible = false

@@ -1453,7 +1453,6 @@ func _update_status(s: Dictionary) -> void:
 		_status.render_priority = 2
 		_status.outline_render_priority = 1
 		# Eleven map units below the feet (y 28 from the centre).
-		_status.offset = Vector2(0, -11.0 * S / _status.pixel_size)
-		add_child(_status)
+		add_child(MapLabel.dress(_status, 11.0))
 	_status.visible = true
 	_status.text = "MG crew" if s.role == "mg" else "%d/10 · %d%% morale" % [s.rounds, roundi(Game.soldier_morale(s))]

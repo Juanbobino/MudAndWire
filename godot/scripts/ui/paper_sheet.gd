@@ -22,11 +22,13 @@ func _init(width := 760.0, pad := 36.0) -> void:
 	add_child(_scroll)
 	var centre := MarginContainer.new()
 	centre.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	centre.size_flags_vertical = Control.SIZE_EXPAND_FILL
 	centre.add_theme_constant_override("margin_top", 16)
 	centre.add_theme_constant_override("margin_bottom", 16)
 	_scroll.add_child(centre)
 	var row := HBoxContainer.new()
 	row.alignment = BoxContainer.ALIGNMENT_CENTER
+	row.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	centre.add_child(row)
 	paper = PanelContainer.new()
 	paper.custom_minimum_size = Vector2(width, 0)

@@ -14,12 +14,71 @@ var _load: Button
 var _message: Label
 
 
-## Behind the menu: dark, like the battlefield at night, rather than the empty scene.
-const BACKDROP := Color("#171914")
+## Behind the menu: the front at last light, in the battlefield's own browns.
+## A low glow over the far trenches, broken trees and the wire before them.
+const SKY := Color("#15171a")
+const GLOW := Color("#4d3826")
+const RIDGE := Color("#241d17")
+const NEAR := Color("#12110d")
 
 
 func _draw() -> void:
-	draw_rect(Rect2(Vector2.ZERO, size), BACKDROP)
+	var line := size.y * 0.72
+	draw_polygon(PackedVector2Array([Vector2.ZERO, Vector2(size.x, 0), Vector2(size.x, line), Vector2(0, line)]),
+		PackedColorArray([SKY, SKY, GLOW, GLOW]))
+	draw_rect(Rect2(0, line - 1.0, size.x, size.y - line + 1.0), GLOW)
+	var random := RandomNumberGenerator.new()
+	random.seed = 1916
+	_ridge(random, line, 14.0, RIDGE)
+	for i in 9:
+		_stump(random, Vector2(size.x * (i + random.randf_range(0.2, 0.8)) / 9.0, line + 8.0), size.y * random.randf_range(0.05, 0.13), RIDGE)
+	var front := size.y * 0.86
+	_ridge(random, front, 20.0, NEAR)
+	for i in 4:
+		_stump(random, Vector2(size.x * [0.05, 0.17, 0.85, 0.95][i], front + 12.0), size.y * random.randf_range(0.16, 0.3), NEAR)
+	_wire(random, front - 4.0)
+
+
+## Broken ground from one side of the window to the other, filled to the foot.
+func _ridge(random: RandomNumberGenerator, y: float, rough: float, colour: Color) -> void:
+	var step := 22.0
+	var a := Vector2(0, y)
+	while a.x < size.x:
+		var b := Vector2(a.x + step, y + random.randf_range(-rough, rough))
+		draw_colored_polygon(PackedVector2Array([a, b, Vector2(b.x, size.y + 1.0), Vector2(a.x, size.y + 1.0)]), colour)
+		a = b
+
+
+## A shelled tree: a tapering trunk, snapped off, with a limb or two left.
+func _stump(random: RandomNumberGenerator, foot: Vector2, high: float, colour: Color) -> void:
+	var lean := random.randf_range(-0.12, 0.12) * high
+	var wide := high * 0.07 + 2.0
+	var top := foot + Vector2(lean, -high)
+	draw_colored_polygon(PackedVector2Array([foot + Vector2(-wide, 0), top + Vector2(-wide * 0.5, 4), top + Vector2(-wide * 0.1, -wide),
+		top + Vector2(wide * 0.5, 2), foot + Vector2(wide, 0)]), colour)
+	for k in random.randi_range(1, 3):
+		var from := foot.lerp(top, random.randf_range(0.45, 0.85))
+		var way := -1.0 if random.randf() < 0.5 else 1.0
+		draw_line(from, from + Vector2(way * high * random.randf_range(0.12, 0.26), -high * random.randf_range(0.08, 0.2)), colour, wide * 0.6)
+
+
+## Leaning pickets with wire looped between them.
+func _wire(random: RandomNumberGenerator, y: float) -> void:
+	var last := Vector2.INF
+	var x := -20.0
+	while x < size.x + 80.0:
+		var foot := Vector2(x, y + 16.0)
+		var head := foot + Vector2(random.randf_range(-8, 8), -random.randf_range(38, 52))
+		draw_line(foot, head, NEAR, 3.0)
+		if last != Vector2.INF:
+			for drop: float in [8.0, 20.0]:
+				var points := PackedVector2Array()
+				for k in 13:
+					var f := k / 12.0
+					points.append(last.lerp(head, f) + Vector2(0, drop + 12.0 * sin(PI * f)))
+				draw_polyline(points, NEAR, 1.4, true)
+		last = head
+		x += random.randf_range(62, 96)
 
 
 ## The original's difficulty descriptions (newGameSetupMarkup).
@@ -63,16 +122,16 @@ func _ready() -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
 	box.add_child(row)
-	row.add_child(UiTheme.make_button("Begin battle", "primary", func(): begin.emit(mode, difficulty)))
-	var training := UiTheme.make_button("Play Tutorial", "primary", func(): training_requested.emit())
+	row.add_child(UiTheme.make_button("Begin battle", "go", func(): begin.emit(mode, difficulty)))
+	var training := UiTheme.make_button("Play Tutorial", "order", func(): training_requested.emit())
 	training.tooltip_text = "A guided practice battle, one lesson at a time"
 	row.add_child(training)
-	var settings := UiTheme.make_button("Settings", "primary", func(): settings_requested.emit())
+	var settings := UiTheme.make_button("Settings", "order", func(): settings_requested.emit())
 	settings.tooltip_text = "Settings · %s" % UserSettings.key_label("settings")
 	row.add_child(settings)
 	_saved = UiTheme.text_label("", 14, UiTheme.SOFT)
 	box.add_child(_saved)
-	_load = UiTheme.make_button("Load saved game", "primary", func(): load_requested.emit())
+	_load = UiTheme.make_button("Load saved game", "order", func(): load_requested.emit())
 	_load.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	box.add_child(_load)
 	_message = UiTheme.text_label("", 14, UiTheme.SOFT)
@@ -112,7 +171,7 @@ func set_message(text: String) -> void:
 	_message.visible = text != ""
 
 
-## A fieldset with a gold legend and two columns of choices.
+## A fieldset with a gold legend and its choices side by side.
 func _choice(title: String, field: String, options: Array) -> Control:
 	var frame := PanelContainer.new()
 	var b := UiTheme.box(Color(0, 0, 0, 0), UiTheme.FIELDSET, 0, 10, 10)
@@ -122,7 +181,7 @@ func _choice(title: String, field: String, options: Array) -> Control:
 	var box := VBoxContainer.new()
 	frame.add_child(box)
 	var grid := GridContainer.new()
-	grid.columns = 2
+	grid.columns = 3 if options.size() == 3 else 2
 	grid.add_theme_constant_override("h_separation", 8)
 	grid.add_theme_constant_override("v_separation", 8)
 	box.add_child(grid)

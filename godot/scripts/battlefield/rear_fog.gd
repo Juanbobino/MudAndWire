@@ -132,7 +132,9 @@ func refresh(light: Color, delta: float) -> void:
 	_show_rumours(light)
 	var last: float = Config.XS[Config.XS.size() - 1]
 	var start: float = Config.XS[clampi(front, 0, Config.XS.size() - 1)] + BEHIND
-	var right: float = last + 320.0
+	# To the very edges of the ground, so it never ends in a straight line.
+	var field := TrenchTerrain.REGION
+	var right: float = field.end.x
 	# Dimmed with the day's light, so it does not glow at dusk or by night.
 	var tint := Color(0.55, 0.53, 0.47) * light * RearFog.dimming()
 	# A flare overhead lights up the ground under it (Game.flare_light_at).
@@ -146,8 +148,8 @@ func refresh(light: Color, delta: float) -> void:
 	for i in _layers.size():
 		var node := _layers[i]
 		var spec: Array = LAYERS[i]
-		node.position = TrenchTerrain.world((start + right) / 2.0, 260.0, spec[0])
-		node.scale = Vector3((right - start) * S, 1.0, 900.0 * S)
+		node.position = TrenchTerrain.world((start + right) / 2.0, field.get_center().y, spec[0])
+		node.scale = Vector3((right - start) * S, 1.0, field.size.y * S)
 		var m: ShaderMaterial = node.material_override
 		m.set_shader_parameter("tint", Vector3(tint.r, tint.g, tint.b))
 		m.set_shader_parameter("density", float(spec[1]) * _shown)
@@ -179,7 +181,7 @@ func _show_rumours(light: Color) -> void:
 			label.no_depth_test = true
 			label.render_priority = 3
 			label.outline_render_priority = 2
-			add_child(label)
+			add_child(MapLabel.dress(label))
 			_rumour_labels.append(label)
 		var label := _rumour_labels[shown]
 		shown += 1
