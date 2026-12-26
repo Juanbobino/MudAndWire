@@ -379,9 +379,10 @@ static func _trench_art(top: float, bottom: float, with_sap: bool) -> Dictionary
 	for i in cp.size():
 		var p := pts(cp[i])
 		var front := 2 if i % 2 == 0 else 3
-		if with_sap:
-			p.pop_back()
-			p[-1] = Vector2(Game.trench_x_at(front, p[-1].y), p[-1].y)
+		# It ends in the middle of the trench it joins; the original ran on
+		# along that trench, laying a second row of boards over the first.
+		p.pop_back()
+		p[-1] = Vector2(Game.trench_x_at(front, p[-1].y), p[-1].y)
 		conns.append({"pts": p, "main": false, "front": front, "sap": false})
 	if with_sap:
 		for route in link_paths(2):
@@ -402,7 +403,7 @@ static func _trench_art(top: float, bottom: float, with_sap: bool) -> Dictionary
 		var nx: float = -q.ty
 		return 1.0 if (nx > 0) == (l.t < 3) else -1.0
 	var out := {}
-	for k in ["parapet", "parados", "bank", "shadow", "floor", "step", "rev", "rails", "boards", "puddles", "ladders", "props", "edge"]:
+	for k in ["parapet", "parados", "bank", "shadow", "floor", "under", "underConn", "step", "rev", "rails", "boards", "puddles", "ladders", "props", "edge"]:
 		out[k] = PackedStringArray()
 	var bags_by := {}
 	var bag_key: Variant = 0
@@ -417,6 +418,7 @@ static func _trench_art(top: float, bottom: float, with_sap: bool) -> Dictionary
 		if not bags_by.has(bag_key):
 			bags_by[bag_key] = PackedStringArray()
 		bags_by[bag_key].append("<use href=\"#tb\" transform=\"translate(%s %s) rotate(%s) scale(%s)\" color=\"%s\"/>" % [f1(x), f1(y), f0(ang), f2(sc), color])
+	var main_floors: Array = lines.map(func(l): return l.pts)
 	var junction_masks := PackedStringArray()
 	var mask_junctions := func(id: String, paths: Array, width: float) -> String:
 		if paths.is_empty():
@@ -433,23 +435,25 @@ static func _trench_art(top: float, bottom: float, with_sap: bool) -> Dictionary
 		var L := length(l.pts)
 		bag_key = "sap" if l.sap else (l.t if l.main else near_t.call(l.pts[0].x))
 		var joining: Array = []
-		if with_sap:
-			if l.main and (l.t == 2 or l.t == 3):
-				for c in conns:
-					if c.sap or c.front == l.t:
-						joining.append(c.pts)
-			elif l.sap:
-				joining = [lines[2].pts, lines[3].pts]
-			elif not l.main:
-				joining = [lines[l.front].pts]
+		# Where trenches meet, neither draws its walls or boards across the other.
+		if l.main:
+			for c in conns:
+				joining.append(c.pts)
+			if l.t == 0:
+				joining.append_array(exit_floors)
+		else:
+			joining = main_floors
 		var wall_mask: String = mask_junctions.call("wall-mouth-%d" % index, joining, 28.0)
 		var rail_mask: String = "" if l.main else mask_junctions.call("board-mouth-%d" % index, joining, 12.0)
 		out.bank.append("<path d=\"%s\"/>" % d)
 		out.floor.append("<path d=\"%s\"/>" % d)
+		out["under" if l.main else "underConn"].append("<path d=\"%s\"/>" % d)
 		var S := sample(l.pts, 2)
 		var others: Array = floors.filter(func(f): return not is_same(f, l.pts))
 		# Walls: dark edges, and revetment panels in places.
-		for sgn in [1.0, -1.0]:
+		# (The connections have plain earth walls: seen from the side, lines and
+		# panels painted along them would be stretched down the tall far wall.)
+		for sgn in ([1.0, -1.0] if l.main else []):
 			out.edge.append("<path d=\"%s\"%s/>" % [offset_line(S, 12.6, sgn), wall_mask])
 			var s := R.next() * 30
 			while s < L:
@@ -555,7 +559,6 @@ static func _trench_art(top: float, bottom: float, with_sap: bool) -> Dictionary
 	for k in ["bank", "floor", "stairs", "walkBand", "walkRails", "walkBoards"]:
 		ex[k] = PackedStringArray()
 	bag_key = 0
-	var main_floors: Array = lines.map(func(l): return l.pts)
 	for p in exit_paths:
 		for q in sample(p, 1.5, 0, EXIT):
 			var u := maxf(0.0, (q.s - 22) / (EXIT - 22))
@@ -614,7 +617,10 @@ static func _trench_art(top: float, bottom: float, with_sap: bool) -> Dictionary
 		"<g fill=\"#5a4a3b\">", "".join(ex.bank), "</g>",
 		"<g fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\"><g stroke=\"#5f4f3c\" stroke-width=\"15\" stroke-opacity=\".8\">", "".join(ex.walkBand), "</g><g stroke=\"#2e241b\" stroke-width=\"1.3\">", "".join(ex.walkRails), "</g></g>", "".join(ex.walkBoards),
 		"<g fill=\"none\" stroke-linejoin=\"round\" stroke-linecap=\"round\">",
-		"<g stroke=\"#241b14\" stroke-width=\"27.5\">", "".join(out.floor), "</g>",
+		# The foot of the walls: a deep shadow in the fire trenches; in the
+		# connections, whose far wall is seen in full, only a shade darker.
+		"<g stroke=\"#463829\" stroke-width=\"29\">", "".join(out.underConn), "</g>",
+		"<g stroke=\"#241b14\" stroke-width=\"27.5\">", "".join(out.under), "</g>",
 		"<g stroke=\"#3d3127\" stroke-width=\"24\">", "".join(out.floor), "</g>",
 		"</g>",
 		"".join(exit_floor_under), "".join(ex.floor),

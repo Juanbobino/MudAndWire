@@ -209,21 +209,26 @@ func _ladders(t: int) -> void:
 		var head: Dictionary = TrenchTerrain.across(t, y, crest + 0.5)
 		var along := Vector2(sin(head.angle), cos(head.angle)) # down the trench line
 		var high := _ground_under(head.p, along) + 1.2 * LIFT
+		# The foot stands where the ladder clears the wall; where the lip bulges,
+		# its head reaches a little higher over the parapet instead.
 		var foot: Dictionary = {}
 		var low := 0.0
+		var reach := INF
 		for k in range(0, 9):
-			var o := crest - 7.0 - k * 0.5
-			foot = TrenchTerrain.across(t, y, o)
-			low = _ground_under(foot.p, along) + 0.2 * LIFT
-			var clear := true
-			for j in range(1, 16):
+			var spot := TrenchTerrain.across(t, y, crest - 7.0 - k * 0.5)
+			var base := _ground_under(spot.p, along) + 0.2 * LIFT
+			var top := high
+			for j in range(4, 16):
 				var f := j / 16.0
-				var need := _ground_under(foot.p.lerp(head.p, f), along) + HUG
-				if lerpf(low, high, f) < need:
-					clear = false
-					break
-			if clear:
+				var need := _ground_under(spot.p.lerp(head.p, f), along) + HUG
+				top = maxf(top, (need - base * (1.0 - f)) / f)
+			if top < reach - 0.01:
+				reach = top
+				foot = spot
+				low = base
+			if top <= high:
 				break
+		high = reach
 		ladders["%d:%d" % [t, int(y)]] = {"foot": foot.p, "low": low, "head": head.p, "high": high}
 		var a := TrenchTerrain.world(foot.p.x, foot.p.y, low)
 		var b := TrenchTerrain.world(head.p.x, head.p.y, high)

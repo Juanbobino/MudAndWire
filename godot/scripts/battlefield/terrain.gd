@@ -16,8 +16,9 @@ const S := 0.05
 const REGION := MapArt.REGION
 ## Grid spacing, in map units.
 const STEP := 5.0
-## The original's relief canvas resolution, in pixels per map unit.
-const RELIEF_SCALE := 0.5
+## The relief picture's pixels to each grid step, a power of two: each grid
+## point is the middle of its own square of them.
+const RELIEF_PIXELS := 4
 ## Map-unit heights to world heights (see above).
 const LIFT := S / 0.6156615
 const RAMPS: Array[String] = ["M65 470L22 470 0 480 -36 480", "M65 80L22 80 0 90 -36 90"]
@@ -262,7 +263,8 @@ static func map_point(p: Vector3) -> Vector2:
 
 ## The relief strokes as an SVG document (depthRelief's canvas).
 static func relief_document(sap: bool) -> String:
-	var R := REGION
+	# One square of pixels round every grid point, the outermost included.
+	var R := Rect2(REGION.position - Vector2.ONE * STEP / 2.0, REGION.size + Vector2.ONE * STEP)
 	var lines: Array = []
 	for d in Config.TRENCH_PATHS:
 		var p := MapArt.pts(d)
@@ -308,7 +310,7 @@ static func relief_document(sap: bool) -> String:
 			circles.append("<circle cx=\"%s\" cy=\"%s\" r=\"12\" fill=\"rgb(%d,0,0)\"/>" % [MapArt.f1(q.x), MapArt.f1(q.y), roundi(255 * amount)])
 	return "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"%s %s %s %s\" width=\"%d\" height=\"%d\"><rect x=\"%s\" y=\"%s\" width=\"%s\" height=\"%s\" fill=\"#000\"/><g fill=\"none\" stroke-linejoin=\"round\" stroke-linecap=\"round\">%s</g>%s</svg>" % [
 		MapArt.n(R.position.x), MapArt.n(R.position.y), MapArt.n(R.size.x), MapArt.n(R.size.y),
-		ceili(R.size.x * RELIEF_SCALE), ceili(R.size.y * RELIEF_SCALE),
+		roundi(R.size.x / STEP) * RELIEF_PIXELS, roundi(R.size.y / STEP) * RELIEF_PIXELS,
 		MapArt.n(R.position.x), MapArt.n(R.position.y), MapArt.n(R.size.x), MapArt.n(R.size.y), "".join(strokes), "".join(circles)]
 
 
@@ -319,16 +321,18 @@ static func build_relief(sap: bool) -> void:
 	built_dig = Game.raids.sap_drawn()
 	var image := Image.new()
 	image.load_svg_from_string(relief_document(sap), 1.0)
-	var w := image.get_width()
-	var h := image.get_height()
+	# Each grid point takes the mean of the ground around it, so that slanting
+	# walls run straight instead of in steps from point to point.
+	image.convert(Image.FORMAT_RGBA8)
+	image.clear_mipmaps()
+	for i in int(log(RELIEF_PIXELS) / log(2.0)):
+		image.shrink_x2()
 	nx = ceili(REGION.size.x / STEP) + 1
 	ny = ceili(REGION.size.y / STEP) + 1
 	heights.resize(nx * ny)
 	for j in ny:
 		for i in nx:
-			var u := mini(w - 1, roundi(i * STEP * RELIEF_SCALE))
-			var v := mini(h - 1, roundi(j * STEP * RELIEF_SCALE))
-			var c := image.get_pixel(u, v)
+			var c := image.get_pixel(i, j)
 			heights[j * nx + i] = -c.r * 15.0 + c.g * 4.5
 	_add_lumps()
 
