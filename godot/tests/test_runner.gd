@@ -43,6 +43,8 @@ func _ready() -> void:
 		_test_relief_orders,
 		_test_relief_panel,
 		_test_colonel,
+		_test_flooding,
+		_test_real_effects,
 		_test_gun_crews,
 		_test_sleep_orders,
 		_test_hidden_offensive,
@@ -832,6 +834,52 @@ func _test_relief_panel() -> void:
 	G.moves.clear()
 	check("no riflemen free to take over" in said.call(), "the panel says why a relief is refused")
 	panel.queue_free()
+
+
+## Rain floods the trenches, drains keep them drier, and water costs the men.
+func _test_flooding() -> void:
+	var G := _quiet_game()
+	var A := Game.artillery
+	G.trenches[1].drain = true
+	G.weather = "Heavy rain"
+	for i in 400:
+		A.ground_step(1.0)
+	check(G.trenches[2].water >= Artillery.FLOODED and G.trenches[1].water < Artillery.FLOODED, "long rain floods a trench; drainage keeps it below that")
+	check(G.mud > 40.0, "the field turns to mud")
+	check(G.trenches[2].cond < 100.0, "standing water slumps the walls")
+	check(G.feed.any(func(f): return "is flooding" in f.text), "the flood is reported")
+	var wet: float = G.trenches[2].water
+	G.weather = "Clear"
+	for i in 200:
+		A.ground_step(1.0)
+	check(G.trenches[2].water < wet and wet - G.trenches[2].water < 65.0 and G.mud < 60.0, "dry weather empties it slowly")
+
+
+## Conversations, equipment and the enemy's morale have real effects.
+func _test_real_effects() -> void:
+	var G := _quiet_game()
+	var men: Array = Game.in_t(2, 0).filter(func(s): return s.role == "line")
+	var s: Dictionary = men[0]
+	var plain := Game.combat.weight(s)
+	s.tourTrust = 1
+	check(Game.combat.weight(s) > plain, "a man well spoken to fights better")
+	s.tourTrust = -1
+	check(Game.combat.weight(s) < plain, "a man spoken to harshly fights worse")
+	s.tourTrust = 0
+	s.mentorId = men[1].id
+	check(Game.combat.weight(s) > plain, "a mentor beside him steadies him")
+	G.sides[0].equipment = 60.0
+	G.supplyRuns.append({"kind": "stores", "deliveryId": -5, "progress": 0.99, "duration": 1.0, "path": [],
+		"stores": {"rations": 1.0, "ammo": 0, "rifleRounds": 0, "mgReserve": 0, "grenades": 0, "maskFilters": 0}})
+	Game.command.advance_supply_runs(1.0)
+	check(is_equal_approx(G.sides[0].equipment, 70.0), "a stores wagon makes good worn equipment")
+	G.sides[1].morale = 20.0
+	Game.combat._enemy_spirit(G.sides[1])
+	check(G.spiritStage == 2 and Game.combat.enemy_spirit() == "wavering", "the sentries report the enemy wavering")
+	check(G.tour == null, "this is a classic tour")
+	G.sides[1].morale = 0.0
+	run_for(3.0, func(): return G.result != "")
+	check(G.won and "breaks" in G.result, "an enemy whose morale is gone breaks in Classic too")
 
 
 ## The colonel's face follows the standing.
@@ -2428,6 +2476,7 @@ func _test_kept_in_sight() -> void:
 	a.pos = at_cover
 	near(unseen.kept_in_sight(man, 0.0, 0.1), 0.0, "one nobody saw drop stays unseen")
 	# Creeping bent low, he goes down without straightening up first.
+	check(view._get_down("red", {"walk": false}, "", 0.01) == "", "a man standing still simply stands")
 	view._get_down("red", {"walk": true}, "stoop", 0.01)
 	check(view._get_down("red", {"walk": false}, "kneel", 0.01).begins_with("down/red/kneel_low/"), "a creeping man kneels from his stoop")
 	view._get_down("red", {"walk": true}, "", 1.0)

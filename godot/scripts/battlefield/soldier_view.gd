@@ -636,7 +636,7 @@ func _get_down(colour: String, pose: Dictionary, pose_frame: String, delta: floa
 		low = maxf(0.0, low - delta / float(UP_TIME[low_kind]))
 	var way := low_kind + ("_low" if bent else "")
 	if low <= 0.0:
-		return "" if pose_frame != low_kind or pose.walk else "down/%s/%s/0" % [colour, way]
+		return "" if low_kind == "" or pose_frame != low_kind or pose.walk else "down/%s/%s/0" % [colour, way]
 	return "down/%s/%s/%d" % [colour, way, roundi(low * (DOWN_FRAMES - 1))]
 
 

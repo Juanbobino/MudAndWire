@@ -35,13 +35,13 @@ FRAMES = {
              "walk": ([566, 75, 239, 334], [-7.846, -17.0, 24.329, 34.0]),
              "injured": ([541, 615, 248, 185], [-10.391, -1.832, 25.246, 18.832]),
              "ready": ([1429, 113, 275, 296], [-10.289, -13.132, 27.994, 30.132]),
-             "hip": -1.3, "boot": (37, 35, 14), "hem": 45,
+             "hip": -1.3, "boot": (37, 35, 14), "hem": 45, "neck": 18, "belly": 3, "lean": 9,
              "seat": {"at": (5, 3), "hem": 46, "legs": (22, 30), "elbow": (15.5, 34.0), "mouth": (23, 14), "neck": 17}},
     "red": {"stand": ([166, 56, 196, 366], [-3.119, -17.0, 18.208, 34.0]),
             "walk": ([576, 56, 209, 366], [-6.231, -17.0, 19.415, 34.0]),
             "injured": ([526, 586, 252, 200], [-10.876, -1.579, 23.41, 18.579]),
             "ready": ([1445, 94, 228, 328], [-7.903, -13.47, 21.18, 30.47]),
-            "hip": -0.7, "boot": (30, 29, 28), "hem": 53,
+            "hip": -0.7, "boot": (30, 29, 28), "hem": 53, "neck": 21, "belly": 2, "lean": 5,
             "seat": {"at": (0, 3), "hem": 48, "legs": (20, 39), "elbow": (17.5, 40.0), "mouth": (28, 17), "neck": 20}},
 }
 CARD, CARD_EDGE, CARD_RED = (236, 230, 210), (60, 54, 44), (170, 40, 34)
@@ -85,7 +85,7 @@ def ease_frame(sheet, team, spec):
     vb, m = spec["walk"]
     k = (vb[3] / 4) / m[3]
     march, box = march_frame(sheet, team, vb, m)
-    c = Canvas(march.width + 4, march.height, (-box[0] * k + 2, -box[1] * k), k)
+    c = Canvas(march.width + 4 + spec["lean"], march.height, (-box[0] * k + 2 + spec["lean"], -box[1] * k), k)
     # The body down to the hem of the tunic, and the legs from there on.
     hem = PAD_TOP + spec["hem"]
     body = march.crop((0, 0, march.width, hem))
@@ -99,8 +99,15 @@ def ease_frame(sheet, team, spec):
             body.putpixel((x, y), (0, 0, 0, 0))
     # The butt of the rifle is no part of his hips: measure low on the tunic.
     shift = round(middle(body, hem - 2) - middle(legs, 3))
-    c.img.alpha_composite(legs, (2 + shift, hem))
-    c.img.alpha_composite(body, (2, 0))
+    # On the march he leans forward; standing still his back is straight: each
+    # row above the belt goes back a little further, the head most of all.
+    belt, neck = hem - 7, PAD_TOP + spec["neck"]
+    upright = Image.new("RGBA", (c.img.width, hem), (0, 0, 0, 0))
+    for y in range(hem):
+        back = 0 if y >= belt else round(spec["belly"] + (spec["lean"] - spec["belly"]) * min(1.0, (belt - y) / (belt - neck)))
+        upright.alpha_composite(body.crop((0, y, body.width, y + 1)), (spec["lean"] + 2 - back, y))
+    c.img.alpha_composite(legs, (spec["lean"] + 2 + shift, hem))
+    c.img.alpha_composite(upright, (0, 0))
     # His weight stands over his own shadow.
     c.origin = (c.origin[0] - 0.9 * k, c.origin[1])
     return c

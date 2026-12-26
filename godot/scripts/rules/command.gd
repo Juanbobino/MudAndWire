@@ -276,8 +276,15 @@ func advance_supply_runs(dt: float) -> void:
 			G.trenches[0].grenadeStock += v.grenades
 			s.mgReserve += v.mgReserve
 			s.gasMasks = minf(100.0, s.gasMasks + v.maskFilters)
-			Game.msg("The supply party reaches the rear line. Received: %s." % supply_contents(v))
+			var worn: float = s.equipment
+			s.equipment = minf(100.0, worn + WAGON_EQUIPMENT)
+			Game.msg("The supply party reaches the rear line. Received: %s.%s" % [supply_contents(v),
+				" Spare fittings bring the equipment up to %d%%." % roundi(s.equipment) if s.equipment > worn else ""])
 	G.supplyRuns = G.supplyRuns.filter(func(r): return r.progress < 1)
+
+
+## Equipment a stores wagon makes good: it wears 1.5 a day.
+const WAGON_EQUIPMENT := 10.0
 
 
 ## Ports receiveReinforcements(): new men take open billets; the rest wait.

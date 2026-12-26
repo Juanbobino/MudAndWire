@@ -97,6 +97,10 @@ func moral_loss(amount: float, side := 0) -> float:
 
 
 ## Ports weight(): a soldier's fighting value.
+const TRUST_WEIGHT := 0.05
+const MENTOR_WEIGHT := 1.1
+
+
 func weight(s: Dictionary) -> float:
 	if s.wounded:
 		return 0.0
@@ -112,6 +116,12 @@ func weight(s: Dictionary) -> float:
 		w *= 0.85
 	if veteran(s):
 		w *= 1.1
+	# How his captain has spoken to him, and an old hand at his side.
+	w *= 1.0 + TRUST_WEIGHT * float(s.get("tourTrust", 0))
+	if s.get("mentorId") != null:
+		var mentor = Game.by_id(s.mentorId)
+		if mentor != null and mentor.alive and not mentor.wounded and mentor.t == s.t:
+			w *= MENTOR_WEIGHT
 	if s.role == "work":
 		w *= 0.5
 	return w
@@ -2127,6 +2137,7 @@ func sim_step(step: float) -> void:
 			p.morale += 1
 		if e.morale < 75:
 			e.morale += 1
+	_enemy_spirit(e)
 	ai(step)
 	Game.purge_dead()
 	if G.result != "" or G.assault.any(func(a): return a != null and a.engaged):
@@ -2135,10 +2146,32 @@ func sim_step(step: float) -> void:
 		Game.finish("Morale collapses. Your company will not hold the line any longer.", false)
 	elif not G.men.any(func(s): return s.alive and s.side == 0 and not s.wounded) and p.reserve < 6:
 		Game.finish("There is no one left fit to hold the line.", false)
-	elif G.tour != null and e.morale <= 0:
+	elif not Sandbox.active() and e.morale <= 0:
 		Game.finish("The enemy company breaks and abandons its trenches. The sector is yours.", true)
-	elif G.tour != null and not G.men.any(func(s): return s.alive and s.side == 1) and e.reserve <= 0:
+	elif not Sandbox.active() and not G.men.any(func(s): return s.alive and s.side == 1) and e.reserve <= 0:
 		Game.finish("The enemy has no one left to hold the line. The sector is yours.", true)
+
+
+## The enemy's morale as our sentries read it: a word each time it sinks a
+## stage, so the captain knows when they are near breaking.
+const SPIRIT := [[45.0, "shaken"], [25.0, "wavering"], [10.0, "close to breaking"]]
+
+
+func enemy_spirit() -> String:
+	var word := "steady"
+	for stage in SPIRIT:
+		if G.sides[1].morale <= stage[0]:
+			word = stage[1]
+	return word
+
+
+func _enemy_spirit(e: Dictionary) -> void:
+	var stage := SPIRIT.filter(func(x): return e.morale <= x[0]).size()
+	if stage > int(G.get("spiritStage", 0)):
+		Game.msg(["The enemy is shaken: their fire is ragged and stretchers pass behind the parapet all day.",
+			"The enemy is wavering. Shouting is heard in their trench at night, and men have been seen walking to the rear.",
+			"The enemy company is close to breaking. One more hard blow and they will abandon the sector."][stage - 1])
+	G.spiritStage = stage
 
 
 ## Riflemen at a rear stock refill their pouches, one round every 2 s (supplyReadinessStep).

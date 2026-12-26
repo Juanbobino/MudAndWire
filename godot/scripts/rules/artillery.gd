@@ -21,6 +21,9 @@ const SCATTER := {
 }
 ## The share of rain that comes as a thunderstorm.
 const STORM_CHANCE := 0.35
+## Water in a trench (0-100) at which it is muddy, and flooded.
+const MUDDY := 30.0
+const FLOODED := 65.0
 const WIRE_RADIUS := 22.0
 const WIRE_CHANCE := 0.78
 const WIRE_DAMAGE := 85.0
@@ -537,7 +540,33 @@ func enemy_gas_check(step: float) -> void:
 
 # ---------- weather (simulation.js) ----------
 
+## Rain fills the trenches and turns the field to mud; dry weather and drains
+## empty them again (weatherGround of friendly-raids.js).
+func ground_step(step: float) -> void:
+	var rain: bool = Game.is_rain()
+	G.mud = clampf(float(G.get("mud", 0.0)) + (0.15 if rain else -0.08) * step, 0.0, 100.0)
+	for t in 6:
+		var T: Dictionary = G.trenches[t]
+		var own: bool = Game.owner(t) == 0
+		if rain:
+			# Third-level duckboards and a sump each keep out much of it.
+			T.water = minf(100.0, T.water + 0.17 * (0.6 if T.upgrade >= 3 else 1.0) * (0.6 if T.drain else 1.0) * step)
+		else:
+			T.water = maxf(0.0, T.water - (0.09 if T.drain else (0.05 if own else 0.08)) * step)
+		if T.water >= FLOODED and T.cond > 30.0:
+			T.cond = maxf(30.0, T.cond - 0.008 * step)
+		var level := 2 if T.water >= FLOODED else (1 if T.water >= MUDDY else 0)
+		var before := int(T.get("waterNote", 0))
+		if own and level > before:
+			Game.msg(("Your %s is flooding. The men stand in water, every move through it is slow and the walls are slumping. Dig drainage to carry it off." if level == 2 \
+				else "Your %s is turning to mud. Men tire faster there and rest badly. Drainage would keep it drier.") % Game.tn(t))
+		elif own and level == 0 and before > 0:
+			Game.msg("Your %s has dried out." % Game.tn(t))
+		T.waterNote = level
+
+
 func _weather_step(dt: float) -> void:
+	ground_step(dt)
 	G.weatherLeft = maxf(0.0, G.weatherLeft - dt)
 	if Game.is_rain() and G.weatherLeft == 0:
 		G.weather = "Clear"

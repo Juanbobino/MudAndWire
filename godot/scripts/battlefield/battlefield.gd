@@ -58,6 +58,7 @@ var _dragging := false
 var _pressed := false
 var _soldier_layer: Node3D
 var _ground_material: ShaderMaterial
+var _water := PackedFloat32Array()
 ## The trees, stumps, bushes and grass (Landscape).
 var landscape: LandscapeView
 ## Crows, passing flocks and wind-blown scraps.
@@ -298,6 +299,18 @@ func _update_ground_tint() -> void:
 	# Lightning lifts the night's shading off the ground for its instant.
 	tint = tint.lerp(Color(0.92, 0.95, 1.0), atmosphere.lightning * 0.7)
 	_ground_material.set_shader_parameter("tint", Vector3(tint.r, tint.g, tint.b))
+	_update_water()
+
+
+## Water standing in the trenches: it rises and falls smoothly on the floor.
+func _update_water() -> void:
+	var deep := PackedFloat32Array()
+	for T in Game.G.get("trenches", []):
+		deep.append(float(T.water) / 100.0)
+	if deep.size() == Config.XS.size() and deep != _water:
+		_water = deep
+		_ground_material.set_shader_parameter("water", deep)
+		_ground_material.set_shader_parameter("line_x", PackedFloat32Array(Config.XS))
 
 
 func _ground(p: Vector2) -> float:

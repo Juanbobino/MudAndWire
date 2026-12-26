@@ -38,6 +38,13 @@ uniform float lift = 0.0812;
 uniform vec4 breach_at[64];
 uniform vec4 breach_how[64];
 uniform int breach_count = 0;
+// Water standing in the trenches, 0-1 for each line, and where the lines run;
+// the connections between two lines stand as deep as their neighbours.
+uniform float water[6];
+uniform float line_x[6];
+varying float depth;
+// How high the water stands over the trench floor here.
+varying float stand;
 // How strongly slopes catch the light or fall into shadow.
 uniform float shade_gain = 1.9;
 varying vec2 map;
@@ -108,6 +115,21 @@ void vertex() {
 		h = high;
 		slope = high_grad;
 	}
+	depth = -1.0;
+	stand = 0.0;
+	if (COLOR.a < 0.01) {
+		float w = water[0];
+		for (int i = 0; i < 5; i++) {
+			w = mix(w, water[i + 1], smoothstep(0.35, 0.65, (map.x - line_x[i]) / (line_x[i + 1] - line_x[i])));
+		}
+		float level = -15.0 + (w - 0.15) * 6.5;
+		depth = level - h;
+		stand = level + 15.0;
+		if (depth > 0.0) {
+			h = level;
+			slope = vec2(0.0);
+		}
+	}
 	VERTEX.y = h * lift;
 	// Light from the upper left of the field, as the original's relief.
 	vec2 g = slope * shade_gain;
@@ -122,7 +144,17 @@ void fragment() {
 	// Light and shadow over every bank, bump and shell hole, in bands of a
 	// painter's few tones rather than a smooth 3D gradient.
 	float l = floor(shade * 12.0 + 0.5) / 12.0;
-	ALBEDO = c * l * tint;
+	c *= l;
+	if (depth > 0.0) {
+		// Shallow it is mud with the boards showing through; deeper, grey water
+		// with a few slow glints.
+		vec3 wet = mix(vec3(0.20, 0.155, 0.11), vec3(0.235, 0.225, 0.185), smoothstep(1.2, 3.2, stand));
+		float swell = sin(map.y * 0.13 + map.x * 0.31 + TIME * 0.35) + sin(map.y * 0.047 - map.x * 0.22 - TIME * 0.21)
+			+ sin(map.y * 0.71 - map.x * 0.08 + TIME * 0.5);
+		wet += (step(2.1, swell) * 0.09 + step(1.0, swell) * 0.03) * smoothstep(0.8, 2.6, depth);
+		c = mix(c, wet, clamp(0.35 + stand * 0.2, 0.0, 0.95));
+	}
+	ALBEDO = c * tint;
 }
 "
 

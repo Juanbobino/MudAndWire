@@ -707,20 +707,6 @@ static func mg_emplacements() -> String:
 	return "".join(out)
 
 
-static func water_svg() -> String:
-	var out := PackedStringArray()
-	for t in Game.G.trenches.size():
-		var w: float = Game.G.trenches[t].get("water", 0.0)
-		if w < 30:
-			continue
-		var flooded := w >= 65
-		var d: String = Config.TRENCH_PATHS[t]
-		out.append("<g opacity=\"%s\"><path d=\"%s\" fill=\"none\" stroke=\"%s\" stroke-width=\"21\" stroke-linejoin=\"bevel\"/>%s</g>" % [
-			f2(minf(0.85, (w - 15) / 100.0)), d, "#4a6470" if flooded else "#5a4a38",
-			"<path d=\"%s\" fill=\"none\" stroke=\"#9dbcc7\" stroke-width=\"2\" stroke-dasharray=\"6 22\" stroke-linejoin=\"bevel\"/>" % d if flooded else ""])
-	return "".join(out)
-
-
 # ---------- communication trenches: saps, damage and consolidation ----------
 
 static func sap_bag(x: float, y: float, rotation := 0.0, tone := "#a8916a") -> String:
@@ -1060,7 +1046,7 @@ static func ground_key() -> String:
 	var parts := [central_sap_built(), G.F, G.craters.size(), G.craters.back().seed if not G.craters.is_empty() else 0, Game.raids.sap_drawn()]
 	parts.append(G.craters.reduce(func(sum, c): return sum + TrenchTerrain.mend_stage(c), 0.0))
 	for T in G.trenches:
-		parts.append("%d/%d/%d/%d/%d/%s" % [T.upgrade, int(T.dugout), floori(T.get("water", 0.0) / 5.0), floori(T.consol), int(T.get("captured", false)),
+		parts.append("%d/%d/%d/%d/%s" % [T.upgrade, int(T.dugout), floori(T.consol), int(T.get("captured", false)),
 			",".join(T.wireSections.map(func(v): return str(floori(v))))])
 	for i in G.links.size():
 		parts.append("%d:%d" % [floori(route_hp(i, "top")), floori(route_hp(i, "bottom"))])
@@ -1210,7 +1196,7 @@ static func ground_document(scale := 1.0, with_earth := false) -> String:
 		field_scars(R),
 		craters(true),
 		"<g mask=\"url(#trench-condition-mask)\"><g>", a.body, "</g></g>",
-		trench_upgrade_art(), mg_emplacements(), water_svg(), link_svg(), rifle_crate_alcoves(), craters(false),
+		trench_upgrade_art(), mg_emplacements(), link_svg(), rifle_crate_alcoves(), craters(false),
 		landscape_art(),
 		wire_svg(b),
 		rear_art(), gun_wrecks(),

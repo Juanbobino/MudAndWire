@@ -693,8 +693,8 @@ func _overview() -> void:
 	_card(grid, "Machine-gun ammunition", "%d reserve rounds" % side.mgReserve, "urgent" if gun_trouble else ("warning" if side.mgReserve <= 0 else "healthy"),
 		"%d rounds loaded at friendly guns. Five rounds per burst; each gun needs its own ammunition." % loaded, trend("mgReserve", side.mgReserve, "reserve rounds"))
 	_card(grid, "Artillery", "%d/%d shells" % [side.shells, side.shellCapacity], "healthy" if side.shells else "warning",
-		"%s. Automatic shell wagon in %ds. Work munitions held separately · %d. Equipment %d%% · degraded equipment widens shell dispersion." % [
-			"Reloading · %ds" % ceili(side.gunReload) if side.gunReload > 0 else "Gun ready", ceili(Game.artillery.SHELL_INTERVAL - G.shellSupply), floori(side.ammo), roundi(side.equipment)],
+		"%s. Automatic shell wagon in %ds. Work munitions held separately · %d. Equipment %d%% · worn equipment widens shell dispersion; each stores wagon brings spare fittings (+%d%%)." % [
+			"Reloading · %ds" % ceili(side.gunReload) if side.gunReload > 0 else "Gun ready", ceili(Game.artillery.SHELL_INTERVAL - G.shellSupply), floori(side.ammo), roundi(side.equipment), roundi(Command.WAGON_EQUIPMENT)],
 		trend("shells", side.shells, "shells"))
 	_card(grid, "Gas-mask readiness", "%d%% serviceable" % roundi(side.gasMasks), "urgent" if side.gasMasks <= 0 else ("warning" if side.gasMasks < 100 else "healthy"),
 		"Shared company issue. Serviceable masks can prevent gas exposure from causing casualties. Hospital inspection restores condition, and supply requests include replacement filters.",
