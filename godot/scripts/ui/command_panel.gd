@@ -660,8 +660,8 @@ func _build_company() -> void:
 		for t in range(G.F):
 			var plan := D.rotation_plan(t + 1, t)
 			_button("Relieve the %s from the %s · %d %s" % [Game.tn(t + 1), Game.tn(t), plan.pairs.size(), "pair" if plan.pairs.size() == 1 else "pairs"],
-				func(): D.start_rotation(t + 1, t), plan.reason,
-				"Tired men walk back; fresh men with 10 rounds, 40 morale and fatigue under 70 take their billets.")
+				func(): D.order_relief(t + 1, t), "" if plan.wait else plan.reason,
+				"Tired men walk back; fresh men with morale of 40 and fatigue under 70 take their places." + (" It will wait: %s." % plan.reason if plan.wait else ""))
 	_heading("Wounded")
 	_live_label(func():
 		var lines: Array = []

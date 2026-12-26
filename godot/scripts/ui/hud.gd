@@ -13,7 +13,9 @@ signal recenter_requested
 signal aim_requested(kind: String)
 
 var status: Label
-## Standing with Battalion and the order in hand, under the status line.
+## The colonel's face: his temper is your standing with Battalion.
+var colonel: ColonelFace
+## The order in hand, beside his face.
 var order_line: Label
 ## "Press H to recenter", shown when the view has wandered off the battle.
 var recenter_hint: PanelContainer
@@ -81,7 +83,10 @@ func _ready() -> void:
 	live.add_child(status)
 	_order_chip = _chip(Color(40 / 255.0, 26 / 255.0, 20 / 255.0, 0.82), Color("#8a5a40"), 4, 9, 5)
 	add_child(_order_chip)
-	_order_chip.position = Vector2(14, 48)
+	_order_chip.position = Vector2(76, 62)
+	colonel = ColonelFace.new()
+	add_child(colonel)
+	colonel.position = Vector2(14, 48)
 	order_line = UiTheme.text_label("", 11, Color("#f0c9a8"), null, false)
 	_order_chip.add_child(order_line)
 	recenter_hint = _chip(Color(23 / 255.0, 25 / 255.0, 20 / 255.0, 0.88), Color("#c5ac66"), 5, 14, 8)
@@ -370,6 +375,7 @@ func _process(delta: float) -> void:
 	if order_line.text != order_text:
 		order_line.text = order_text
 		_order_chip.reset_size()
+	_order_chip.visible = order_text != ""
 	pause_button.text = "Pause" if on else "Resume"
 	sandbox_button.visible = Sandbox.active()
 	if not sandbox_button.visible:

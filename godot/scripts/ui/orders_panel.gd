@@ -177,12 +177,14 @@ func _refresh_selection(men: Array) -> void:
 	var line: Array = men.filter(func(s): return Duties.on_duty(s))
 	var one_line := not line.is_empty() and line.all(func(s): return s.t == line[0].t)
 	var move_ready: bool = G.running and one_line
-	var rotate_ready: bool = G.running and t >= 0 and t <= G.F and G.get("rotation") == null
+	if status == "" and G.get("reliefOrder") != null:
+		_state.text = "Relief waiting. It sets off %s." % Game.duties.relief_when()
+		_state.visible = true
 	var night := Game.is_night()
 	var fc_key := {}
 	if tab == "assault" and front and G.F < 5:
 		fc_key = Game.combat.forecast(men.filter(func(s): return Duties.on_duty(s) and Game.soldier_morale(s) > 20))
-	var key := str(["sel", tab, t, front, night, move_ready, rotate_ready, G.running, Game.artillery.flare_blocker(),
+	var key := str(["sel", tab, t, front, night, move_ready, _rotate_key(men, t) if tab == "rotate" else "", G.running, Game.artillery.flare_blocker(),
 		G.get("attackPace"), Game.combat.pace_advice().text if tab == "assault" and front and G.F < 5 else "",
 		Game.combat.attack_blocker() if front else "", fc_key, _more_key(men, t), Game.move_destinations(),
 		men.map(func(s): return [Game.duties.rest_description(s) if Duties.rest_role(s) else "", s.get("sleepOrder")])])
@@ -196,14 +198,16 @@ func _refresh_selection(men: Array) -> void:
 		flare.tooltip_text = flare_why if flare_why != "" else "1 work munition · 45s reload · %s" % UserSettings.key_label("flare")
 	_nav_button("Move", func(): _toggle("move"), not move_ready, tab == "move")
 	_nav_button("Assault", func(): _toggle("assault"), false, tab == "assault")
-	var rotate := _nav_button("Rotate", func(): command_requested.emit("company"), not rotate_ready)
-	rotate.tooltip_text = "Review an exchange with an adjacent friendly line"
+	var rotate := _nav_button("Rotate", func(): _toggle("rotate"), false, tab == "rotate")
+	rotate.tooltip_text = "Swap tired men with fresh ones from the next trench"
 	_nav_button("More", func(): _toggle("more"), false, tab == "more" or tab == "raid" or tab == "work")
 	match tab:
 		"move":
 			_move_section(men, t, move_ready)
 		"assault":
 			_assault_section(men, t)
+		"rotate":
+			_rotate_section(men, t)
 		"raid":
 			_raid_section(men)
 		"work":
@@ -276,6 +280,76 @@ func _move_section(men: Array, t: int, ready: bool) -> void:
 		var room: int = Config.CAP - Game.command.deployment_occupancy(to)
 		var why := "Route cut" if state == "cut" else ("Full" if room <= 0 else ("Damaged route" if state == "damaged" else "Route open"))
 		_button("%s · %s · %d places" % [Game.tn(to).capitalize(), why, maxi(0, room)], func(): Game.order_move(to), not ready or state == "cut", row)
+
+
+func _rotate_key(men: Array, t: int) -> Array:
+	var out: Array = [Game.G.get("reliefOrder"), Game.duties.relief_when()]
+	for c in _rotate_choices(t):
+		var plan: Dictionary = Game.duties.rotation_plan(c.from, c.to, men.map(func(s): return s.id))
+		out.append([plan.reason, plan.unfit, plan.remaining, plan.pairs.map(func(p): return [p.out.id, p.incoming.id, roundi(p.out.fat), roundi(p.incoming.fat)])])
+	return out
+
+
+## The exchanges open to men of a trench: back to the one behind, or up to the
+## one in front.
+static func _rotate_choices(t: int) -> Array:
+	var out: Array = []
+	if t >= 1 and t <= Game.G.F:
+		out.append({"from": t, "to": t - 1, "back": true})
+	if t >= 0 and t < Game.G.F:
+		out.append({"from": t + 1, "to": t, "back": false})
+	return out
+
+
+static func _average_fatigue(men: Array) -> int:
+	return roundi(men.reduce(func(sum, s): return sum + s.fat, 0.0) / maxi(1, men.size()))
+
+
+## Swapping men with the next trench: who goes, who comes, and what stops it.
+func _rotate_section(men: Array, t: int) -> void:
+	var D := Game.duties
+	if Game.G.get("reliefOrder") != null:
+		_para("A relief of the %s is waiting. It sets off %s." % [Game.tn(Game.G.reliefOrder.from), D.relief_when()], true)
+		_button("Cancel waiting relief", D.cancel_relief, false, _row())
+		return
+	if t < 0:
+		_para("Select men of one trench first: click its flag to take them all.")
+		return
+	var choices := _rotate_choices(t)
+	if choices.is_empty():
+		_para("You hold only one trench. There is nobody behind it to change with.")
+		return
+	if not men.any(func(s): return Duties.on_duty(s)):
+		_para("None of these men is free. Machine gunners are relieved at their gun; workers when their job is done.")
+		return
+	var ids: Array = men.filter(func(s): return Duties.on_duty(s)).map(func(s): return s.id)
+	for c in choices:
+		var plan: Dictionary = D.rotation_plan(c.from, c.to, ids)
+		var other: String = Game.tn(c.to if c.back else c.from)
+		var n: int = plan.pairs.size()
+		_para(("Send them back to rest in the %s" if c.back else "Send them up to relieve the %s") % other, true)
+		if plan.reason != "" and not plan.wait:
+			_para(plan.reason)
+			continue
+		var out: Array = plan.pairs.map(func(p): return p.out)
+		var fresh: Array = plan.pairs.map(func(p): return p.incoming)
+		if n == 0:
+			_para("Nobody can change places yet: %s." % plan.reason)
+			_button("Relieve the %s when they arrive" % Game.tn(c.from), func(): D.order_relief(c.from, c.to, ids), false, _row())
+			continue
+		var text := "%d %s back (fatigue %d%%), %d %s up (fatigue %d%%)." % [n, "man goes" if n == 1 else "men go", _average_fatigue(out),
+			n, "man comes" if n == 1 else "men come", _average_fatigue(fresh)]
+		if plan.remaining > 0:
+			text += " %d more would like relief, but there is nobody fit to replace them%s." % [plan.remaining,
+				": " + plan.unfit if plan.unfit != "" else ""]
+		_para(text)
+		if plan.wait:
+			_para("It will wait and start by itself: %s." % plan.reason, false, true)
+		elif not Game.G.running:
+			_para("It starts when the battle resumes.", false, true)
+		_button("Swap %d %s with the %s" % [n, "man" if n == 1 else "men", other], func():
+			D.order_relief(c.from, c.to, ids), false, _row())
+	_para("Tired men go first. A replacement needs fatigue under 70% and morale of 40 or more; he fills his pouches from the trench stock.", false, true)
 
 
 func _assault_section(men: Array, t: int) -> void:

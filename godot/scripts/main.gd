@@ -12,7 +12,7 @@ extends Node
 ##     [--scripted] [--day=N] [--journal=PAGE] [--guide=morale|rations] [--scene]
 ##     [--closing=article|memorial|record] [--settings] [--training]
 ##     [--sandbox] [--press=ID,ID] (sandbox buttons, see Sandbox.ACTIONS)
-##     [--smoke] [--remark] [--briefing] [--object=hq|hospital|cannon] [--tab=TAB] [--speed-menu] [--paused]
+##     [--smoke] [--remark] [--briefing] [--object=hq|hospital|cannon] [--standing=0-100] [--tab=TAB] [--speed-menu] [--paused]
 ## starts a battle (or stays on the start screen with --menu), waits, saves a
 ## screenshot and quits.
 
@@ -415,6 +415,8 @@ func _parse_capture_args() -> void:
 		for r in Game.G.rumours:
 			r.at = Game.G.seconds - 600.0
 	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--standing="):
+			Game.G.standing = float(arg.trim_prefix("--standing="))
 		if arg.begins_with("--order="):
 			# A binding battalion order in hand.
 			Game.G.standing = 38.0

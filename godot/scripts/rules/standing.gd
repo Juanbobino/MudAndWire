@@ -288,13 +288,26 @@ func left_text(o: Dictionary) -> String:
 
 ## The HUD line: standing and the order in hand.
 func hud_text() -> String:
-	var text := "STANDING %d" % roundi(value())
 	var o = order()
 	if o == null:
-		return text
+		return ""
 	if o.status == "dispatched":
-		return text + " · NEW ORDER: %s · acknowledge at the officers' tent" % o.title
-	return text + " · ORDER: %s · %s left" % [o.title, left_text(o)]
+		return "NEW ORDER: %s · acknowledge at the officers' tent" % o.title
+	return "ORDER: %s · %s left" % [o.title, left_text(o)]
+
+
+## The colonel's temper, from delighted (0) to furious (4): his face on the screen.
+const MOODS := [
+	[75.0, "The colonel is delighted with you"], [58.0, "The colonel is pleased with you"],
+	[42.0, "The colonel is watching you"], [WARN, "The colonel is disappointed in you"], [-1.0, "The colonel is furious with you"],
+]
+
+
+func mood() -> int:
+	for i in MOODS.size():
+		if value() > MOODS[i][0]:
+			return i
+	return MOODS.size() - 1
 
 
 # ---------- the final grade ----------

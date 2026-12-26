@@ -48,7 +48,7 @@ const LESSONS := [
 		"answer": "Warnings first: hungry men, empty rifles, damaged masks and tired garrisons. The journal pauses the line while you read; closing it restores the previous speed.",
 		"feedback": "Keep that habit. A company can look perfectly respectable from above while being one meal from an argument."},
 	{"id": "relief", "title": "Relieve the front line",
-		"text": "Select a soldier or friendly flag, then choose Rotate. The relief plan exchanges available riflemen with men in an adjacent line who carry ten rounds, have at least 40 morale and fatigue below 70. It can swap men even when both lines are full; unmatched men remain. Press {deployment} for Troop Deployment: choosing a formation automatically moves fit men toward its percentage shares. Opening either plan spends nothing.",
+		"text": "Select a soldier or friendly flag, then choose Rotate. The panel says who goes back, who comes up and why anyone must stay. A replacement needs fatigue below 70 and at least 40 morale; he fills his pouches from the trench stock. If something is in the way, order it anyway: the relief waits and sets off by itself. It can swap men even when both lines are full. Press {deployment} for Troop Deployment: choosing a formation automatically moves fit men toward its percentage shares. Opening either plan spends nothing.",
 		"goal": "Open Rotate or Troop Deployment to inspect a plan. Confirming movement is optional.",
 		"line": "A man left at the front indefinitely becomes part of the trench. We prefer to rotate him before the maps start including him.",
 		"question": "Does a relief spend ammunition?",
@@ -299,6 +299,8 @@ func observe(hud: Hud) -> void:
 		_seen.journal = true
 		if lesson().id == "hospital":
 			_seen.careRead = true
+	if hud.orders.visible and hud.orders.tab == "rotate":
+		_seen.reliefRead = true
 	if hud.command_panel.visible:
 		if hud.command_panel.tab == "company":
 			_seen.reliefRead = true

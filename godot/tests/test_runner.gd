@@ -40,6 +40,9 @@ func _ready() -> void:
 		_test_rest,
 		_test_hospital,
 		_test_rotation,
+		_test_relief_orders,
+		_test_relief_panel,
+		_test_colonel,
 		_test_gun_crews,
 		_test_sleep_orders,
 		_test_hidden_offensive,
@@ -712,10 +715,87 @@ func _test_rotation() -> void:
 	var out_ids: Array = plan.pairs.map(func(p): return p.out.id)
 	var in_ids: Array = plan.pairs.map(func(p): return p.incoming.id)
 	check(D.start_rotation(2, 1), "the rotation starts")
-	check(D.rotation_plan(2, 1).reason == "A rotation is already underway.", "one rotation at a time")
+	check(D.rotation_plan(2, 1).wait, "one rotation at a time")
 	run_for(90.0, func(): return G.rotation == null)
 	check(G.rotation == null, "the relief completes")
 	check(out_ids.all(func(id): return Game.by_id(id).t == 1) and in_ids.all(func(id): return Game.by_id(id).t == 2), "the parties exchange lines")
+
+
+## A relief explains itself, takes men short of rounds, and waits its turn.
+func _test_relief_orders() -> void:
+	var G := _quiet_game()
+	var D := Game.duties
+	for x in Game.in_t(1, 0):
+		x.rounds = 8
+	var stock: int = G.trenches[1].rifleStock
+	var plan := D.rotation_plan(2, 1)
+	check(plan.reason == "" and plan.pairs.size() == 3, "men short of a few rounds can still relieve the front")
+	var one: int = plan.pairs[0].out.id
+	check(D.rotation_plan(2, 1, [one]).pairs.size() == 1, "a single chosen man can be relieved")
+	# Men on the move hold it up: the order waits and starts by itself.
+	G.moves.append({"side": 0, "ids": [], "stub": true})
+	check(D.rotation_plan(2, 1).wait, "men on the move only delay a relief")
+	check(D.order_relief(2, 1, [one]) and G.reliefOrder != null and G.rotation == null, "the ordered relief waits")
+	D._relief_order_step()
+	check(G.rotation == null, "it stays waiting while they move")
+	G.moves.clear()
+	D._relief_order_step()
+	check(G.reliefOrder == null and G.rotation != null and G.rotation.trips.size() == 2, "then it sets off by itself")
+	check(G.rotation != null and G.trenches[1].rifleStock == stock - 2, "the replacement fills his pouches from the stock")
+	run_for(90.0, func(): return G.rotation == null)
+	check(Game.by_id(one).t == 1, "the chosen man is back in support")
+	for x in Game.in_t(1, 0):
+		x.fat = 90.0
+	var tired := D.rotation_plan(2, 1)
+	check(not tired.wait and "too tired" in tired.reason, "a refusal says what is wrong with the replacements")
+	check(not D.order_relief(2, 1) and G.reliefOrder == null, "a relief nobody can carry out is refused")
+	G.running = false
+	for x in Game.in_t(1, 0):
+		x.fat = 10.0
+	check(D.order_relief(2, 1) and G.reliefOrder != null, "a relief can be ordered while paused")
+	D.cancel_relief()
+	check(G.reliefOrder == null, "a waiting relief can be cancelled")
+
+
+## What the Rotate section says when a relief is held up, waiting or refused.
+func _test_relief_panel() -> void:
+	var G := _quiet_game()
+	var panel := OrdersPanel.new(CompanyRemarks.new())
+	add_child(panel)
+	var said := func() -> String:
+		panel.tab = "rotate"
+		panel._key = ""
+		panel.refresh()
+		var words: Array = []
+		for n in panel._body.find_children("*", "", true, false):
+			if not n.is_queued_for_deletion() and (n is Label or n is Button):
+				words.append(n.text)
+		return " | ".join(words)
+	Game.select_trench(2)
+	check("Swap 3 men with the second line" in said.call(), "the panel offers the exchange")
+	G.moves.append({"side": 0, "ids": [], "stub": true})
+	check("wait and start by itself: men are still moving" in said.call(), "the panel says why it would wait")
+	Game.duties.order_relief(2, 1)
+	Game.select_trench(2)
+	check("Cancel waiting relief" in said.call(), "a waiting relief can be cancelled there")
+	Game.duties.cancel_relief()
+	for x in Game.in_t(1, 0):
+		x.role = "work"
+	check("change places yet" in said.call(), "nobody free yet: the panel says so")
+	G.moves.clear()
+	check("no riflemen free to take over" in said.call(), "the panel says why a relief is refused")
+	panel.queue_free()
+
+
+## The colonel's face follows the standing.
+func _test_colonel() -> void:
+	var G := _quiet_game()
+	var moods: Array = []
+	for v in [100.0, 65.0, 50.0, 35.0, 25.0, 5.0]:
+		G.standing = v
+		moods.append(Game.standing.mood())
+	check(moods == [0, 1, 2, 3, 4, 4], "his face goes from delighted to furious as standing falls")
+	check(ColonelFace.SHEET.get_width() == int(ColonelFace.FACE.x) * Standing.MOODS.size(), "there is a face for every mood")
 
 
 func _test_gun_crews() -> void:

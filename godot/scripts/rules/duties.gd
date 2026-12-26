@@ -26,6 +26,8 @@ const WORKS := {
 	"mgRebuild": {"name": "Rebuild machine gun", "men": 2, "ammo": 8, "rations": 2, "dur": 150.0,
 		"note": "Restores a wrecked emplacement. It comes back empty and needs a crew."},
 }
+## Rounds a man must be able to carry forward to relieve another.
+const RELIEF_ROUNDS := 5
 const WORK_ORDER: Array[String] = ["repair", "upgrade", "wire", "dugout", "op", "drain", "mgBuild", "mgRebuild"]
 const GUN_LIMIT := 3
 ## Share of a shell hole one man fills in a second: a selected party digging
@@ -53,6 +55,7 @@ func init_state() -> void:
 	G.restOrders = []
 	G.restSerial = 0
 	G.rotation = null
+	G.reliefOrder = null
 	G.restChoiceClock = 0.0
 	G.rescues = []
 	G.hospitalRuns = []
@@ -85,6 +88,7 @@ func step(dt: float) -> void:
 	process_trench_projects()
 	advance_hospital_runs(dt)
 	advance_rotation(dt)
+	_relief_order_step()
 	rescue_step(dt)
 	run_rest_orders()
 
@@ -926,51 +930,134 @@ func order_rest() -> int:
 	return n
 
 
-# ---------- rotations (casualties-and-rotation.js) ----------
-
-## Ports rotationPlan(): tired men of one line swap with fresh men of the next.
-func rotation_plan(from: int, to: int) -> Dictionary:
-	var plan := {"pairs": [], "from": from, "to": to, "remaining": 0, "reason": ""}
-	var outgoing: Array = Game.in_t(from, 0).filter(func(s): return (s.role == "line" or rest_role(s)) and not s.wounded)
+## Who would change places if the forward trench `from` were relieved by the
+## trench `to` behind it, and if nobody can, why. With `ids`, only those men of
+## either trench take part. `wait` marks a reason that passes by itself.
+func rotation_plan(from: int, to: int, ids: Array = []) -> Dictionary:
+	var plan := {"pairs": [], "from": from, "to": to, "remaining": 0, "reason": "", "wait": false, "unfit": ""}
+	if from < 0 or from > G.F or to < 0 or to > G.F or absi(to - from) != 1:
+		plan.reason = "There is no trench of ours next to this one to change with."
+		return plan
+	var outgoing := _relief_party(from, ids)
 	outgoing.sort_custom(func(a, b):
-		if a.rounds != b.rounds:
-			return a.rounds < b.rounds
+		if a.fat != b.fat:
+			return a.fat > b.fat
 		if Game.soldier_morale(a) != Game.soldier_morale(b):
 			return Game.soldier_morale(a) < Game.soldier_morale(b)
-		return a.fat > b.fat)
-	var why := ""
-	if G.rotation != null:
-		why = "A rotation is already underway."
-	elif from < 0 or from > G.F or to < 0 or to > G.F or absi(to - from) != 1:
-		why = "There is no adjacent friendly line available."
-	elif G.attackPending or G.assault.any(func(a): return a != null) or G.raid != null:
-		why = "Wait until the current attack or raid ends."
-	elif G.moves.any(func(m): return m.side == 0):
-		why = "Wait for existing trench movements to finish."
-	elif Game.link_state(mini(from, to)) == "cut":
-		why = "The connection is cut. Repair it before rotating."
-	elif Game.in_t(from, 0).size() > Config.CAP or Game.in_t(to, 0).size() > Config.CAP:
-		why = "Resolve surplus men before rotating these lines."
-	if why == "":
-		var fresh: Array = Game.in_t(to, 0).filter(func(s):
-			return (s.role == "line" or rest_role(s)) and not s.wounded and s.rounds == 10 and s.fat < 70 and Game.soldier_morale(s) >= 40)
-		fresh.sort_custom(func(a, b):
-			return Game.soldier_morale(a) > Game.soldier_morale(b) or (Game.soldier_morale(a) == Game.soldier_morale(b) and a.fat < b.fat))
-		for i in mini(outgoing.size(), fresh.size()):
-			plan.pairs.append({"out": outgoing[i], "incoming": fresh[i]})
-		if plan.pairs.is_empty():
-			why = "There are no available riflemen in this line to relieve." if outgoing.is_empty() \
-				else "No fit replacements are ready in the other line. Replacements need 10 rounds, at least 40 morale and fatigue below 70."
-	plan.reason = why
+		return a.rounds < b.rounds)
+	var resting := _relief_party(to, ids)
+	var stock: int = G.trenches[to].rifleStock
+	var fresh: Array = resting.filter(func(s): return relief_fault(s, stock) == "")
+	fresh.sort_custom(func(a, b):
+		return Game.soldier_morale(a) > Game.soldier_morale(b) or (Game.soldier_morale(a) == Game.soldier_morale(b) and a.fat < b.fat))
+	for i in mini(outgoing.size(), fresh.size()):
+		plan.pairs.append({"out": outgoing[i], "incoming": fresh[i]})
 	plan.remaining = maxi(0, outgoing.size() - plan.pairs.size())
+	var faults := {}
+	for s in resting:
+		var fault := relief_fault(s, stock)
+		if fault != "":
+			faults[fault] = int(faults.get(fault, 0)) + 1
+	plan.unfit = ", ".join(faults.keys().map(func(f): return "%d %s" % [faults[f], f]))
+	if Game.link_state(mini(from, to)) == "cut":
+		plan.reason = "The communication trench between them is cut. Repair it first."
+	elif plan.pairs.is_empty() and (G.rotation != null or G.moves.any(func(m): return m.side == 0)):
+		# The men now walking may be the ones to take part.
+		plan.reason = _relief_wait()
+		plan.wait = true
+	elif outgoing.is_empty():
+		plan.reason = "The %s has no riflemen free to be relieved." % Game.tn(from)
+	elif resting.is_empty():
+		plan.reason = "The %s has no riflemen free to take over." % Game.tn(to)
+	elif fresh.is_empty():
+		plan.reason = "Nobody in the %s is fit to take over: %s." % [Game.tn(to), plan.unfit]
+	else:
+		plan.reason = _relief_wait()
+		plan.wait = plan.reason != ""
 	return plan
 
 
+func _relief_party(t: int, ids: Array) -> Array:
+	var free: Array = Game.in_t(t, 0).filter(func(s): return on_duty(s))
+	var chosen := free.filter(func(s): return s.id in ids)
+	return free if chosen.is_empty() else chosen
+
+
+## Why a man cannot take over a forward trench, or "". Missing rounds are drawn
+## from his trench's stock as he sets off.
+func relief_fault(s: Dictionary, stock: int) -> String:
+	if s.fat >= 70:
+		return "too tired"
+	if Game.soldier_morale(s) < 40:
+		return "too shaken"
+	if s.rounds + stock < RELIEF_ROUNDS:
+		return "without ammunition"
+	return ""
+
+
+## What holds up every relief for the moment, or "".
+func _relief_wait() -> String:
+	if G.rotation != null:
+		return "another relief is still on its way"
+	if G.raid != null:
+		return "the raid is still out"
+	if G.attackPending or G.assault.any(func(a): return a != null):
+		return "there is fighting"
+	if G.moves.any(func(m): return m.side == 0):
+		return "men are still moving between trenches"
+	return ""
+
+
+## Orders a relief. It starts at once, or waits for whatever holds it up.
+func order_relief(from: int, to: int, ids: Array = []) -> bool:
+	var plan := rotation_plan(from, to, ids)
+	if plan.reason != "" and not plan.wait:
+		Game.toast(plan.reason)
+		return false
+	if G.running and not plan.wait:
+		G.reliefOrder = null
+		return start_rotation(from, to, ids)
+	G.reliefOrder = {"from": from, "to": to, "ids": ids.duplicate()}
+	# A formation still sending men about would hold the relief up for ever.
+	G.deploymentAuto = false
+	Game.set_selection([])
+	Game.msg("Relief of the %s ordered. It sets off by itself %s." % [Game.tn(from), relief_when()])
+	Game.toast("Relief ordered · it starts by itself")
+	return true
+
+
+## When the waiting relief will start, in words.
+func relief_when() -> String:
+	var why := _relief_wait()
+	return "when the battle resumes" if why == "" else "as soon as it can: " + why
+
+
+func cancel_relief() -> void:
+	if G.get("reliefOrder") != null:
+		G.reliefOrder = null
+		Game.msg("The waiting relief is cancelled.")
+
+
+func _relief_order_step() -> void:
+	var o = G.get("reliefOrder")
+	if o == null or not G.running or _relief_wait() != "":
+		return
+	G.reliefOrder = null
+	var ids: Array = o.ids.filter(func(id):
+		var s = Game.by_id(id)
+		return s != null and s.alive and on_duty(s) and (s.t == o.from or s.t == o.to))
+	var plan := rotation_plan(o.from, o.to, ids)
+	if plan.reason != "" or (ids.is_empty() and not o.ids.is_empty()):
+		Game.msg("The waiting relief of the %s is called off. %s" % [Game.tn(o.from), plan.reason if plan.reason != "" else "The men chosen are no longer free."])
+		return
+	start_rotation(o.from, o.to, ids)
+
+
 ## Ports startRotation().
-func start_rotation(from: int, to: int) -> bool:
-	var plan := rotation_plan(from, to)
-	if not G.running or plan.pairs.is_empty():
-		Game.toast(plan.reason if plan.reason != "" else "Resume the battle to order a rotation.")
+func start_rotation(from: int, to: int, ids: Array = []) -> bool:
+	var plan := rotation_plan(from, to, ids)
+	if not G.running or plan.reason != "" or plan.pairs.is_empty():
+		Game.toast("The relief must wait: %s." % plan.reason if plan.wait else (plan.reason if plan.reason != "" else "Resume the battle to order a rotation."))
 		return false
 	var trips: Array = []
 	for pair in plan.pairs:
@@ -981,6 +1068,9 @@ func start_rotation(from: int, to: int) -> bool:
 		var rear = Game.ensure_waiting_spot(pair.incoming)
 		if front == null or rear == null:
 			continue
+		var drawn := clampi(10 - int(pair.incoming.rounds), 0, int(G.trenches[to].rifleStock))
+		pair.incoming.rounds += drawn
+		G.trenches[to].rifleStock -= drawn
 		front = front.duplicate()
 		rear = rear.duplicate()
 		for leg in [[pair.out, rear], [pair.incoming, front]]:
