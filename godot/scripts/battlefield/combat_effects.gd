@@ -91,7 +91,7 @@ func _ready() -> void:
 	_clod_material = StandardMaterial3D.new()
 	_clod_material.albedo_color = Color(0.24, 0.19, 0.14)
 	_clod_material.roughness = 1.0
-	_spark_material = _unshaded(Color(1.0, 0.82, 0.4, 1.0), true)
+	_spark_material = _unshaded(Color(0.95, 0.5, 0.14, 1.0), true)
 	var soft := _soft_texture()
 	for m in [_flash_material, _dust_material, _smoke_material, _puff_material, _bag_material]:
 		m.albedo_texture = soft
@@ -294,6 +294,35 @@ func cannon_blast(at: Vector3, map_at: Vector2) -> void:
 		_light_age[n] = -0.1
 
 
+## A machine gun going up: a flash, sparks and earth thrown wide, dirty smoke
+## and the dust of its sandbags.
+func gun_blast(at: Vector3, map_at: Vector2) -> void:
+	_flashes.append({"at": at, "x": map_at.x, "y": map_at.y, "age": 0.0, "mg": false, "big": true})
+	for i in 16:
+		var v := Vector3(randf_range(-1.0, 1.0), randf_range(0.5, 1.6), randf_range(-0.7, 0.7)).normalized()
+		_bits.append({"p": at, "v": v * randf_range(3.0, 6.5), "age": 0.0, "life": randf_range(0.25, 0.5), "spark": true})
+	for i in 18:
+		var v := Vector3(randf_range(-2.2, 2.2), randf_range(2.6, 5.4), randf_range(-1.4, 1.4))
+		_bits.append({"p": at - Vector3(0.0, 0.4, 0.0), "v": v, "age": 0.0, "life": randf_range(0.7, 1.1), "spark": false, "size": randf_range(0.05, 0.13)})
+	for i in 5:
+		var off := Vector3(randf_range(-0.6, 0.6), randf_range(-0.2, 0.3), randf_range(-0.3, 0.3))
+		_puffs.append({"p": at + off, "age": 0.0, "life": randf_range(1.6, 2.6), "size": randf_range(0.8, 1.2), "seed": randf(), "dark": true})
+	for i in 3:
+		_puffs.append({"p": at + Vector3(randf_range(-0.8, 0.8), -0.4, randf_range(-0.3, 0.3)), "age": 0.0, "life": 1.1, "size": 0.9, "seed": randf(), "bag": true})
+	if Game.night_strength() > 0.12 and not top_view:
+		var n := _next_light
+		_next_light = (_next_light + 1) % NIGHT_LIGHTS
+		_lights[n].position = at + Vector3(0, 0.4, 0)
+		_light_age[n] = -0.15
+
+
+## Something heavy coming down in the mud.
+func thud(at: Vector3) -> void:
+	_puffs.append({"p": at, "age": 0.0, "life": 0.7, "size": 0.45, "seed": randf(), "bag": true})
+	for i in 3:
+		_bits.append({"p": at, "v": Vector3(randf_range(-1.0, 1.0), randf_range(1.2, 2.2), randf_range(-0.6, 0.6)), "age": 0.0, "life": 0.45, "spark": false, "size": randf_range(0.04, 0.08)})
+
+
 ## Smoke at the muzzle and, at night, a moment's light on the ground.
 func _fired_from(at: Vector3, mg: bool, heading: Vector2) -> void:
 	var ahead := Vector3(heading.x, 0.0, heading.y) * S * 3.0
@@ -309,6 +338,7 @@ func _fired_from(at: Vector3, mg: bool, heading: Vector2) -> void:
 func _draw_puffs(step: float) -> void:
 	var n := 0
 	var bags := 0
+	var darks := 0
 	var wind: float = Game.G.get("wind", 1)
 	for f in _puffs:
 		f.age += step
@@ -316,18 +346,23 @@ func _draw_puffs(step: float) -> void:
 			continue
 		var t: float = f.age / f.life
 		var bag: bool = f.get("bag", false)
-		var node := _take("bagpuff", bags, _quad, _bag_material) if bag else _take("puff", n, _quad, _puff_material)
+		var dark: bool = f.get("dark", false)
+		var node := _take("bagpuff", bags, _quad, _bag_material) if bag else (
+			_take("darkpuff", darks, _quad, _smoke_material) if dark else _take("puff", n, _quad, _puff_material))
 		var drift := Vector3(wind * PUFF_DRIFT * f.age * S, PUFF_RISE * f.age + 0.1, (f.seed - 0.5) * f.age * S * 4.0)
 		node.position = f.p + drift
 		node.scale = Vector3.ONE * (f.size * (0.5 + t * 1.6))
 		node.transparency = 0.25 + t * 0.75
 		if bag:
 			bags += 1
+		elif dark:
+			darks += 1
 		else:
 			n += 1
 	_puffs = _puffs.filter(func(f): return f.age <= f.life)
 	_hide_from("puff", n)
 	_hide_from("bagpuff", bags)
+	_hide_from("darkpuff", darks)
 
 
 ## A round striking at a map point from `heading` (a sniper's at a sentry).
@@ -374,7 +409,7 @@ func _draw_bits(step: float) -> void:
 			var axis: Vector3 = b.v * 0.03
 			var side := axis.cross(Vector3.UP).normalized() if absf(axis.normalized().y) < 0.95 else Vector3.RIGHT
 			var up := side.cross(axis).normalized()
-			node.transform = Transform3D(Basis(axis, up * 0.04, side * 0.04), b.p)
+			node.transform = Transform3D(Basis(axis, up * 0.025, side * 0.025), b.p)
 			node.transparency = b.age / b.life
 			sparks += 1
 		else:

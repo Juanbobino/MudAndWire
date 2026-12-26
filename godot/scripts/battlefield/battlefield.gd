@@ -126,6 +126,7 @@ func _ready() -> void:
 	add_child(ground_mist)
 	machine_guns = MachineGuns.new()
 	machine_guns.ground = _ground
+	machine_guns.effects = effects
 	add_child(machine_guns)
 	_aim_ring = _ring(AIM_COLOURS.he)
 	_target_ring = _ring(AIM_COLOURS.he)
@@ -184,6 +185,7 @@ func rebuild() -> void:
 		child.queue_free()
 	soldiers.clear()
 	effects.reset()
+	machine_guns.reset()
 	ordnance.reset()
 	set_aim("")
 	rig.reset_focus()
@@ -271,6 +273,7 @@ func _update_ground(delta: float) -> void:
 	# Damaged or repaired connections change the shape of the ground too.
 	_sink_holes()
 	_show_trees()
+	landscape.stand_trees()
 	var svg := MapArt.ground_document(GROUND_SCALE_WEB if OS.has_feature("web") else GROUND_SCALE)
 	_ground_image = Image.new()
 	var image := _ground_image
@@ -314,6 +317,7 @@ func _update_ground_tint() -> void:
 	tint = tint.lerp(Color(0.92, 0.95, 1.0), atmosphere.lightning * 0.7)
 	_ground_material.set_shader_parameter("tint", Vector3(tint.r, tint.g, tint.b))
 	NightDim.apply(tint)
+	landscape.light(tint)
 	_update_water()
 
 
@@ -426,7 +430,7 @@ func _process(delta: float) -> void:
 		flags[t].configure(Game.owner(t) == 0, Game.G.wind)
 		flags[t].blow(AtmosphereOverlay.gust, AtmosphereOverlay.wind_clock)
 	rear.refresh(rig.view == "top")
-	machine_guns.refresh(light, rig.view == "top")
+	machine_guns.refresh(light, rig.view == "top", pace)
 	rear_fog.refresh(light, delta)
 	buildup_marks.refresh(light, delta)
 	ground_mist.refresh(light)

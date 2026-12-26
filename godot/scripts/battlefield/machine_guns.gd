@@ -38,7 +38,27 @@ const NUDGE := 0.06
 ## How far the chosen gun's glow reaches beyond its outline, in picture texels.
 const GLOW_TEXELS := 12
 
+## The gun blown apart. It comes to bits that turn over in the air and come
+## down as the wreck has them: each [its part of the gun's picture, its middle
+## where it lands, degrees turned by then, height squashed to, how high it is
+## thrown, seconds in the air]. Gun and wreck are drawn in the same frame, so
+## both are in the picture's own texels, y down.
+const PIECES := [
+	[Rect2(76, 66, 188, 89), Vector2(178, 132), 0.0, 0.5, 22.0, 0.45],
+	[Rect2(0, 66, 76, 90), Vector2(44, 126), -450.0, 1.0, 90.0, 0.7],
+	[Rect2(36, 0, 123, 66), Vector2(104, 54), -342.0, 1.0, 150.0, 0.85],
+	[Rect2(159, 0, 177, 66), Vector2(222, 100), 380.0, 1.0, 210.0, 1.0],
+]
+## When the last piece is down and the wreck lies there.
+const BLAST_TIME := 1.0
+
 var ground: Callable
+var effects: CombatEffects
+## The blasts under way, "T:I" to {node, parts, age}; and the guns last seen
+## whole, so only one lost before our eyes goes up.
+var _blasts := {}
+var _whole := {}
+static var _piece_art: Array[Texture2D] = []
 var _sprites: Dictionary = {}
 var _texture: AtlasTexture
 
@@ -195,11 +215,75 @@ func _glowing(side: int) -> Texture2D:
 	return _glow_textures[side]
 
 
+## Nothing is left in the air when a battle begins.
+func reset() -> void:
+	for key in _blasts:
+		_blasts[key].node.queue_free()
+	_blasts.clear()
+	_whole.clear()
+
+
+## The gun's picture cut into its pieces, each with the figures' dark edge.
+static func _pieces() -> Array[Texture2D]:
+	if _piece_art.is_empty():
+		for piece in PIECES:
+			var cut := AtlasTexture.new()
+			cut.atlas = load(SHEET)
+			cut.region = Rect2(REGION.position.floor() + piece[0].position, piece[0].size)
+			_piece_art.append(SoldierView.outlined(cut, WIDTH / REGION.size.x))
+	return _piece_art
+
+
+func _blow_up(key: String, t: int, index: int, d: float) -> void:
+	var node := Node3D.new()
+	# Stretched to stand as tall as the gun, and turned the way it faced.
+	node.scale = Vector3(d, 1.0 / cos(deg_to_rad(52.0)), 1.0)
+	node.position = feet_world(t, index) + _nudge()
+	add_child(node)
+	var parts: Array[Sprite3D] = []
+	for i in PIECES.size():
+		var s := Sprite3D.new()
+		s.texture = _pieces()[i]
+		s.pixel_size = S * WIDTH / REGION.size.x
+		s.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
+		s.shaded = false
+		s.double_sided = true
+		s.alpha_cut = SpriteBase3D.ALPHA_CUT_OPAQUE_PREPASS
+		s.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+		node.add_child(s)
+		parts.append(s)
+	_blasts[key] = {"node": node, "parts": parts, "age": 0.0, "down": 0}
+	if effects != null:
+		effects.gun_blast(node.position + Vector3(0.0, 0.5, 0.0), stand_point(t, index))
+
+
+## The pieces on their way through the air. Done once the last is down.
+func _step_blast(blast: Dictionary, light: Color, step: float) -> bool:
+	blast.age += step
+	var texel := S * WIDTH / REGION.size.x
+	for i in PIECES.size():
+		var piece: Array = PIECES[i]
+		var u := clampf(blast.age / float(piece[5]), 0.0, 1.0)
+		var from: Vector2 = piece[0].get_center()
+		var at := from.lerp(piece[1], u) - Vector2(0.0, float(piece[4]) * 4.0 * u * (1.0 - u))
+		# From the picture's frame to its feet: the foot of the tripod's middle.
+		var s: Sprite3D = blast.parts[i]
+		s.position = Vector3((at.x * WIDTH / REGION.size.x + LEFT - FEET.x) * S, (REGION.size.y - at.y) * texel, i * 0.004)
+		s.rotation.z = -deg_to_rad(float(piece[2]) * u)
+		s.scale.y = lerpf(1.0, piece[3], u)
+		s.modulate = light
+		if u >= 1.0 and not blast.down & (1 << i):
+			blast.down |= 1 << i
+			if effects != null:
+				effects.thud(blast.node.to_global(Vector3(s.position.x, 0.0, 0.0)))
+	return blast.age >= BLAST_TIME
+
+
 func highlight(kind: String) -> void:
 	_lit = kind if kind.begins_with("mg:") else ""
 
 
-func refresh(light: Color, top_view := false) -> void:
+func refresh(light: Color, top_view := false, step := 0.0) -> void:
 	if Game.G.is_empty():
 		return
 	var seen := {}
@@ -211,12 +295,29 @@ func refresh(light: Color, top_view := false) -> void:
 				continue
 			var key := "%d:%d" % [t, gun.index]
 			seen[key] = true
+			if not gun.mgDestroyed:
+				_whole[key] = true
+				if _blasts.has(key):
+					_blasts[key].node.queue_free()
+					_blasts.erase(key)
+			elif _whole.has(key):
+				_whole.erase(key)
+				if not top_view:
+					_blow_up(key, t, gun.index, Game.combat.gun_position(t, gun.index).direction)
 			var s: Sprite3D = _sprites.get(key)
 			if s == null:
 				s = _sprite()
 				_sprites[key] = s
+			if _blasts.has(key):
+				# The wreck lies there once its pieces are down.
+				s.visible = _step_blast(_blasts[key], light, step)
+				if not s.visible:
+					continue
+				_blasts[key].node.queue_free()
+				_blasts.erase(key)
 			var gp: Dictionary = Game.combat.gun_position(t, gun.index)
 			var d: float = gp.direction
+			s.visible = true
 			if top_view:
 				s.billboard = BaseMaterial3D.BILLBOARD_ENABLED
 				s.scale = Vector3.ONE
@@ -248,5 +349,9 @@ func refresh(light: Color, top_view := false) -> void:
 				s.texture = _glowing(by) if lit else SoldierView.outlined(_art(by), WIDTH / REGION.size.x)
 	for key in _sprites.keys():
 		if not seen.has(key):
+			_whole.erase(key)
+			if _blasts.has(key):
+				_blasts[key].node.queue_free()
+				_blasts.erase(key)
 			_sprites[key].queue_free()
 			_sprites.erase(key)

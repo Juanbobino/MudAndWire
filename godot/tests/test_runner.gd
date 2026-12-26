@@ -277,6 +277,9 @@ func _test_terrain() -> void:
 	var colours: PackedColorArray = mesh.surface_get_arrays(0)[Mesh.ARRAY_COLOR]
 	var land := TrenchTerrain.nx * TrenchTerrain.ny
 	check(colours.size() > land and colours[land].r == 0.0 and colours[land - 1].r == 1.0, "the trenches carry their own sheet of water")
+	var by_trench := {"x": Config.XS[0] - 30.0, "y": 40.0, "kind": "tree", "h": 85.0, "lean": 0.1, "seed": 117}
+	var in_open := {"x": -300.0, "y": 40.0, "kind": "tree", "h": 85.0, "lean": 0.1, "seed": 117}
+	check(MapArt.tree_overhangs(by_trench) and not MapArt.tree_overhangs(in_open), "a tree over a trench is stood up, one in the open is painted")
 	check(image.load_svg_from_string(MapArt.trees_document(), 1.0) == OK and image.get_width() == 1900, "the trees are drawn apart for the water")
 
 
@@ -363,11 +366,16 @@ func _test_trench_capture() -> void:
 	var guns := MachineGuns.new()
 	add_child(guns)
 	guns.refresh(Color.WHITE)
-	check(guns._sprites["3:0"].get_meta("by") == MachineGuns.WRECKED, "a destroyed gun lies there as a wreck")
+	check(guns._sprites["3:0"].get_meta("by") == MachineGuns.WRECKED and guns._blasts.is_empty(), "a gun destroyed before we looked lies there as a wreck")
 	G.trenches[3].mgDestroyed = false
 	guns.refresh(Color.WHITE)
 	check(guns._sprites["3:0"].get_meta("by") == -1, "a rebuilt gun stands there whole again")
 	G.trenches[3].mgDestroyed = true
+	guns.refresh(Color.WHITE, false, 0.1)
+	check(guns._blasts.has("3:0") and not guns._sprites["3:0"].visible, "a gun destroyed in sight is blown apart")
+	for i in 11:
+		guns.refresh(Color.WHITE, false, 0.1)
+	check(guns._blasts.is_empty() and guns._sprites["3:0"].visible and guns._sprites["3:0"].get_meta("by") == MachineGuns.WRECKED, "its pieces come down as the wreck")
 	guns.queue_free()
 	check(G.assault[0] == null and G.sides[0].cool.attack > 0, "the assault ends and the company rests")
 	check(G.men.filter(func(x): return x.side == 0 and x.t == 3 and x.role == "line").size() == ids.size(), "the attackers hold the captured line")

@@ -6,6 +6,8 @@ extends Node
 ##     [--select=TRENCH] [--move=TRENCH] [--speed=INDEX] [--menu]
 ##     [--attack] [--enemy-attack=SECONDS] [--when-firing]
 ##     [--hour=H] [--rain] [--flare] [--guns] [--shell=he|smoke|gas]
+##     [--trench-trees] (whole trees leaning over our supply trench)
+##     [--gun-blast=SECONDS] (our front gun blown up so long before the picture)
 ##     [--when-shelling] [--at-burst] [--burst-delay=SECONDS]
 ##     [--duties] [--command=stores|works|company|intel|battalion]
 ##     [--buildup] [--order=capture|raid|recon|hold|wire|op] [--raid=scout|wire|mg|wiring|listen|sap|recover] [--enemy-raid=wire|bomb|snatch] [--grounded]
@@ -314,6 +316,11 @@ func _parse_capture_args() -> void:
 			_save_walk_strip(arg.get_slice("=", 1))
 		if arg == "--casualties":
 			_stage_casualties()
+		if arg == "--trench-trees":
+			# Whole trees right up against our supply trench, and one near the camp.
+			for at in [[-30.0, 40.0, 85.0], [-34.0, 190.0, 70.0], [34.0, 330.0, 90.0]]:
+				Game.landscape.trees().append({"x": Config.XS[0] + at[0], "y": at[1], "kind": "tree", "h": at[2], "lean": 0.1, "seed": 77 + int(at[1])})
+			battlefield.rebuild()
 		if arg == "--wreckage":
 			_stage_wreckage()
 		if arg.begins_with("--fall-strip="):
@@ -573,6 +580,10 @@ func _parse_capture_args() -> void:
 			battlefield.rig.zoom = 0.22
 			battlefield.rig.focus = TrenchTerrain.world(at.x, at.y)
 			battlefield.rig._apply()
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--gun-blast="):
+			Game.combat.destroy_gun(2)
+			await get_tree().create_timer(float(arg.get_slice("=", 1))).timeout
 	if "--when-shelling" in OS.get_cmdline_user_args():
 		var waited := 0.0
 		while Game.G.shells.is_empty() and waited < 20.0:

@@ -1426,6 +1426,28 @@ static func tree_shown(t: Dictionary) -> bool:
 	return not CAMP.any(func(c): return top.distance_to(c) < 75.0 or Vector2(t.x, t.y).distance_to(c) < 75.0)
 
 
+## Whether a tree reaches over a trench or its banks. Painted on the ground it
+## would sag down the walls with it, so LandscapeView stands it up instead.
+static func tree_overhangs(t: Dictionary) -> bool:
+	if t.kind == "log" or not tree_shown(t):
+		return false
+	var top: float = tree_art(t).top
+	var reach: float = float(t.h) * 0.4 if t.kind == "tree" else (float(t.h) if t.kind == "bush" else 9.0)
+	var foot := TrenchTerrain.whole_relief_at(Vector2(t.x, t.y))
+	for up in 7:
+		for side in [-1.0, -0.5, 0.0, 0.5, 1.0]:
+			var p := upright_point(t.x, t.y, top * up / 6.0) + Vector2(side * reach, 0.0)
+			if absf(TrenchTerrain.whole_relief_at(p) - foot) > 2.5:
+				return true
+	return false
+
+
+## A tree's art in two: the shadow at its foot (drawn first), and the rest.
+static func tree_parts(art: String) -> PackedStringArray:
+	var cut := art.find("/>") + 2
+	return [art.substr(0, cut), art.substr(cut)]
+
+
 ## Every tree, stump, log and bush, back to front, standing to the camera.
 static func landscape_art() -> String:
 	return "" if Game.landscape == null else grass_art() + trees_art()
@@ -1451,6 +1473,9 @@ static func trees_art() -> String:
 		if t.kind == "log" or not tree_shown(t):
 			continue
 		var drawn: Dictionary = tree_art(t)
+		if tree_overhangs(t):
+			# Only its shadow lies on the ground; LandscapeView stands it up.
+			drawn = {"art": tree_parts(drawn.art)[0]}
 		out.append("<g transform=\"translate(%s %s)%s\" shape-rendering=\"crispEdges\">%s</g>" % [n(t.x), n(t.y), upright_at(0, 0), drawn.art])
 	return "".join(out)
 
