@@ -360,6 +360,15 @@ func _test_trench_capture() -> void:
 	check(G.F == 3, "an empty enemy trench is taken after the wave reaches it")
 	check(G.trenches[3].captured and G.trenches[3].consol < 5.0, "the captured trench must be consolidated")
 	check(G.trenches[3].mgDestroyed, "the enemy gun is wrecked in the capture")
+	var guns := MachineGuns.new()
+	add_child(guns)
+	guns.refresh(Color.WHITE)
+	check(guns._sprites["3:0"].get_meta("by") == MachineGuns.WRECKED, "a destroyed gun lies there as a wreck")
+	G.trenches[3].mgDestroyed = false
+	guns.refresh(Color.WHITE)
+	check(guns._sprites["3:0"].get_meta("by") == -1, "a rebuilt gun stands there whole again")
+	G.trenches[3].mgDestroyed = true
+	guns.queue_free()
 	check(G.assault[0] == null and G.sides[0].cool.attack > 0, "the assault ends and the company rests")
 	check(G.men.filter(func(x): return x.side == 0 and x.t == 3 and x.role == "line").size() == ids.size(), "the attackers hold the captured line")
 

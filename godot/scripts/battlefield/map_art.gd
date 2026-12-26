@@ -1165,15 +1165,16 @@ static func rear_art() -> String:
 	])
 
 
-## Destroyed machine-gun emplacements we know of (mwGunWreck).
+## The scorched earth round destroyed machine guns we know of (mwGunWreck); the
+## wreck itself is a sprite (MachineGuns).
 static func gun_wrecks() -> String:
 	var out := PackedStringArray()
 	for t in 6:
 		for gun in Game.combat.guns(t):
 			if not gun.mgDestroyed or not (Game.owner(t) == 0 or gun.get("mgObserved", false)):
 				continue
-			var p: Dictionary = Game.combat.gun_position(t, gun.index)
-			out.append("<g transform=\"translate(%s %s)\"><ellipse rx=\"19\" ry=\"9\" fill=\"#27251f\"/><path d=\"M-14 5L-4 -7 8 3M-7 5L8 -6 17 -3M1 2L5 11M-10 3L-16 -6\" stroke=\"#211f1b\" stroke-width=\"4\"/><path d=\"M-11 2L-4 -4M4 0L13 -4\" stroke=\"#777266\" stroke-width=\"1.5\"/></g>" % [f2(p.x), f2(p.y)])
+			var p := MachineGuns.stand_point(t, gun.index)
+			out.append("<g transform=\"translate(%s %s)\" fill=\"#1d1914\"><ellipse rx=\"21\" ry=\"13\" opacity=\".22\"/><ellipse cx=\"2\" cy=\"1\" rx=\"15\" ry=\"9\" opacity=\".3\"/><ellipse cx=\"3\" cy=\"1\" rx=\"9\" ry=\"5\" opacity=\".35\"/></g>" % [f2(p.x), f2(p.y)])
 	return "".join(out)
 
 

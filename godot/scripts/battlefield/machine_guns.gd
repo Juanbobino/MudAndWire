@@ -2,11 +2,15 @@ class_name MachineGuns
 extends Node3D
 ## The machine guns in their emplacements (machineGunSvg in the original): the
 ## water-cooled gun sprite standing upright at each gun position, facing the
-## enemy, dimmed while our gun has no crew. Wrecked guns are part of the ground
-## picture (MapArt.gun_wrecks).
+## enemy, dimmed while our gun has no crew. A destroyed gun lies there as a
+## wreck until it is rebuilt, on ground scorched by MapArt.gun_wrecks.
 
 const S := TrenchTerrain.S
 const SHEET := "res://assets/sprites/machine-gun.png"
+## The gun knocked out (tools/make_gun_wreck_sprite.py), at the same scale.
+const WRECK := preload("res://assets/sprites/machine-gun-wreck.png")
+## `by` for a wreck, beside -1 (nobody at the grips) and the two sides.
+const WRECKED := -2
 ## The sprite's viewBox in the original (216 201 1344 621), on the sheet drawn at 1/4.
 const REGION := Rect2(54.0, 50.25, 336.0, 155.25)
 ## Drawn 38 map units wide at x -12…26, y -10…7.558 from the gun position.
@@ -139,6 +143,8 @@ const SKIN: Array[Color] = [Color("#efd0b3"), Color("#efd0b3")]
 
 ## The gun's picture: alone, or with the gunner's fists round its grips.
 func _art(side: int) -> Texture2D:
+	if side == WRECKED:
+		return WRECK
 	if side < 0:
 		return _texture
 	if not _held_textures.has(side):
@@ -201,7 +207,7 @@ func refresh(light: Color, top_view := false) -> void:
 	for t in 6:
 		for gun in Game.combat.guns(t):
 			# Guns in the enemy's fogged rear are not seen until scouted.
-			if gun.mgDestroyed or RearFog.hides(t):
+			if RearFog.hides(t):
 				continue
 			var key := "%d:%d" % [t, gun.index]
 			seen[key] = true
@@ -223,15 +229,19 @@ func refresh(light: Color, top_view := false) -> void:
 				s.no_depth_test = false
 				s.render_priority = 0
 				s.position = feet_world(t, gun.index) + _nudge()
+			var wrecked: bool = gun.mgDestroyed
 			# Offset of the sprite's centre from the tripod's feet, in sprite pixels (y up).
 			var centre := Vector2(LEFT + WIDTH / 2.0, TOP + HEIGHT / 2.0) - FEET
+			if wrecked:
+				# Its lowest edge lies where the feet stood.
+				centre.y = -WRECK.get_height() * per_pixel / 2.0
 			s.offset = Vector2(centre.x * d, -centre.y) / per_pixel
 			s.flip_h = d < 0
-			var crewed: bool = Game.owner(t) == 1 or not Game.combat.gun_crew(t, gun.index).is_empty()
+			var crewed: bool = wrecked or Game.owner(t) == 1 or not Game.combat.gun_crew(t, gun.index).is_empty()
 			s.modulate = Color(light, 1.0 if crewed else 0.78)
 			# The chosen gun glows round its outline like a chosen soldier.
 			var lit := key == _lit.substr(3)
-			var by: int = held.get(key, -1)
+			var by: int = WRECKED if wrecked else int(held.get(key, -1))
 			if s.get_meta("lit", false) != lit or s.get_meta("by", -1) != by:
 				s.set_meta("lit", lit)
 				s.set_meta("by", by)

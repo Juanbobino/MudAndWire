@@ -787,6 +787,8 @@ func _stage_wreckage() -> void:
 	G.nextShell = 100000.0
 	for hit in [[2, 180.0, 0.0], [2, 330.0, 14.0], [2, 385.0, -26.0], [1, 200.0, 4.0], [1, 340.0, -10.0], [1, 360.0, 6.0], [0, 260.0, 0.0]]:
 		Game.artillery.add_crater(Game.trench_x_at(hit[0], hit[1]) + hit[2], hit[1])
+	for t in [1, 2, 3]:
+		Game.combat.destroy_gun(t)
 	for hit in [[1, "top", 100.0], [1, "bottom", 60.0], [0, "top", 45.0], [0, "bottom", 100.0]]:
 		Game.artillery.damage_route(hit[0], hit[1], hit[2])
 		var at := Combat.route_point(Game.connection_travel_points(hit[0], hit[0] + 1, hit[1]), 0.53)
