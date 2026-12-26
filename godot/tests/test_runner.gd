@@ -36,7 +36,7 @@ func _ready() -> void:
 		_test_artillery,
 		_test_sound,
 		_test_supplies,
-		_test_works,
+		_test_works, _test_cigarette,
 		_test_rest,
 		_test_hospital,
 		_test_rotation,
@@ -596,6 +596,35 @@ func _test_works() -> void:
 	check(D.start_trench_work("mgBuild", 1), "a gun nest is started")
 	run_for(260.0, func(): return G.trenches[1].project == null)
 	check(Game.combat.guns(1).size() == 2, "the second line has a new emplacement")
+
+
+## The cigarette stays on the man's lips and its lit end on the cigarette,
+## whichever way he faces and whether or not he is selected.
+func _test_cigarette() -> void:
+	var G := _quiet_game()
+	var s: Dictionary = Game.in_t(1, 0).filter(func(x): return x.role == "line")[0]
+	Game.life.set_idle(s, "smoke", 600.0)
+	var view := SoldierView.new(s.id)
+	add_child(view)
+	var at := {}
+	for flip in [false, true]:
+		for chosen in [true, false]:
+			view.set_selected(chosen)
+			for i in 10:
+				G.seconds += 0.37
+				view.refresh(s, {"x": 0.0, "y": 0.0, "walk": false, "flip": flip}, 0.37, Color.WHITE)
+				var image := view.sprite.texture.get_image()
+				var lit: Array = []
+				for y in image.get_height():
+					for x in image.get_width():
+						if image.get_pixel(x, y).is_equal_approx(SoldierView.LIT[1]):
+							lit.append(Vector2i(x, y))
+				if i == 0:
+					check(lit.size() == 1, "one lit end")
+					check(range(1, SoldierView.PAPER + 1).all(func(k): return image.get_pixel(lit[0].x - 1 - k, lit[0].y).v > 0.9), "on the end of the paper")
+				at[[flip, lit[0], view.sprite.offset]] = true
+	check(at.size() == 2, "it never moves while he stands still, selected or not")
+	view.free()
 
 
 func _test_rest() -> void:

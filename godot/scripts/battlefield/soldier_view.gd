@@ -5,7 +5,7 @@ extends Node3D
 ## The sprite always faces the camera, like the original's upright figures.
 
 const S := TrenchTerrain.S
-## The smoke cue (activitySvg): puffs rise from the cigarette in five steps over
+## The smoke cue (activitySvg): puffs rise from the cigarette over
 ## 2.8 s, staggered. Positions in map units from the soldier's centre, up negative.
 const PUFFS := [[6.0, -15.0, 2.2, 0.0], [9.0, -20.0, 2.8, 0.8], [12.0, -26.0, 3.2, 1.6]]
 const PUFF_CYCLE := 2.8
@@ -70,6 +70,11 @@ var _gait_distance := 0.0
 var _gait_dir := Vector2(1, 0)
 var _gait_last := Vector2.INF
 var _smoke: Node3D
+## True while he is drawn with a cigarette in his mouth, and where its lit end
+## is, from the middle of his picture (its pixels, y up, as he faces right).
+var _smoking := false
+var _wants_smoke := false
+var _tip := Vector2.ZERO
 ## The little stove and its steam, the sleeper's z, the sentry's periscope.
 var _cues: Node3D
 var _cue_clock := 0.0
@@ -928,70 +933,78 @@ static func _cue_sprite(colour: Color, size: float) -> Sprite3D:
 func _build_smoke() -> void:
 	_smoke = Node3D.new()
 	add_child(_smoke)
-	_smoke.add_child(_cue_sprite(Color("#d8c9a0"), 2.0))
-	_smoke.add_child(_cue_sprite(Color("#e78b45"), 1.6))
 	for p in PUFFS:
 		_smoke.add_child(_cue_sprite(Color("#e1ded5"), p[2] * 0.9))
 
 
-## Places the cigarette at the man's mouth, wherever his pose puts it, and
-## the puffs rising from it; offsets are in each cue sprite's own pixels.
-func _update_smoke(on: bool, flip: bool, delta: float, light: Color) -> void:
-	var mouth = mouth_world() if on else null
-	if mouth == null:
-		if _smoke != null:
-			_smoke.visible = false
+## The cigarette, painted into the soldier's own picture so that it can never
+## part from his lips, nor its lit end from the paper.
+const PAPER := 4
+const LIT: Array[Color] = [Color("#e0602a"), Color("#ff8a3c")]
+static var _smokers: Dictionary = {}
+
+
+## Frame f (as from frame()) of a man with a cigarette in his mouth, with "tip":
+## its lit end from the middle of the picture. A frame without a face is unchanged.
+static func smoker_frame(key: String, f: Dictionary) -> Dictionary:
+	if _smokers.has(key):
+		return _smokers[key]
+	var source: Image = f.texture.get_image()
+	if source.is_compressed():
+		source.decompress()
+	source.convert(Image.FORMAT_RGBA8)
+	var mouth := _find_mouth(source)
+	if mouth.x < 0:
+		_smokers[key] = f
+		return f
+	var w := source.get_width()
+	var h := source.get_height()
+	# (One pixel of shaded cheek lies between his lips and the paper.)
+	var start := mouth.x + 2
+	var end := start + PAPER + LIT.size()
+	var more := maxi(0, end - w)
+	var image := Image.create(w + more, h, false, Image.FORMAT_RGBA8)
+	image.blit_rect(source, Rect2i(0, 0, w, h), Vector2i.ZERO)
+	for i in PAPER:
+		image.set_pixel(start + i, mouth.y, Color("#efe6cf"))
+	for i in LIT.size():
+		image.set_pixel(start + PAPER + i, mouth.y, LIT[i])
+	var drawn := f.duplicate()
+	drawn.texture = ImageTexture.create_from_image(image)
+	drawn.offset = f.offset + Vector2(more / 2.0, 0.0)
+	drawn.tip = Vector2(end - 0.5 - (w + more) / 2.0, h / 2.0 - (mouth.y + 0.5))
+	_smokers[key] = drawn
+	return drawn
+
+
+## The smoke rising from the lit end of his cigarette.
+func _update_smoke(flip: bool, delta: float, light: Color) -> void:
+	if _smoke != null:
+		_smoke.visible = _smoking and visible
+	if not _smoking or not visible:
 		return
 	if _smoke == null:
 		_build_smoke()
-	_smoke.visible = true
-	_smoke.global_position = mouth
 	_smoke_clock += delta
 	var dir := -1.0 if flip else 1.0
-	var parts := _smoke.get_children()
-	# The cigarette's paper, then its lit tip a little further out.
-	var places := [[0.6, 0.2], [2.0, 0.0]]
-	for i in 2:
-		var s: Sprite3D = parts[i]
-		var scale := s.pixel_size / S
-		s.offset = Vector2(places[i][0] * dir, places[i][1]) / scale
-		s.modulate = s.get_meta("colour") * light
+	var tip := sprite.offset + Vector2(_tip.x * dir, _tip.y)
+	_smoke.global_position = sprite.global_transform * Vector3(tip.x * sprite.pixel_size, tip.y * sprite.pixel_size, 0.0)
+	var puffs := _smoke.get_children()
 	for i in PUFFS.size():
-		var s: Sprite3D = parts[i + 2]
-		var p: Array = PUFFS[i]
-		var phase := floorf(fmod(_smoke_clock + p[3], PUFF_CYCLE) / PUFF_CYCLE * 5.0) / 5.0
+		var s: Sprite3D = puffs[i]
+		var phase := fmod(_smoke_clock + PUFFS[i][3], PUFF_CYCLE) / PUFF_CYCLE
 		var scale := s.pixel_size / S
-		# Measured from the tip: up and a little ahead as each puff rises.
-		s.offset = Vector2((2.5 + i * 1.2 + phase * 1.5) * dir, 1.5 + i * 2.5 + phase * 3.5) / scale
+		# Up and a little ahead as each puff rises, thinning as it goes.
+		s.offset = Vector2((i * 1.2 + phase * 1.5) * dir, 2.0 + i * 2.5 + phase * 3.5) / scale
 		var colour: Color = s.get_meta("colour") * light
-		colour.a = 0.68 * (1.0 - phase)
+		colour.a = 0.6 * minf(phase * 5.0, 1.0) * (1.0 - phase)
 		s.modulate = colour
 
 
-## The mouth of each frame, in texture pixels: low on his face, at its front. Found from the picture, so a man sitting,
-## kneeling or standing all get the cigarette in the right place.
-static var _mouths: Dictionary = {}
-
-
-func mouth_world() -> Variant:
-	var texture := sprite.texture
-	if texture == null or not visible:
-		return null
-	if not _mouths.has(_frame_key):
-		_mouths[_frame_key] = _find_mouth(texture.get_image())
-	var px: Vector2 = _mouths[_frame_key]
-	if px.x < 0.0:
-		return null
-	var size := Vector2(texture.get_width(), texture.get_height())
-	var u := px.x + 0.5
-	if sprite.flip_h:
-		u = size.x - u
-	var local := Vector3((sprite.offset.x + u - size.x / 2.0) * sprite.pixel_size,
-		(sprite.offset.y + size.y / 2.0 - (px.y + 0.5)) * sprite.pixel_size, 0.0)
-	return sprite.global_transform * local
-
-
-static func _find_mouth(image: Image) -> Vector2:
+## The mouth in a soldier's picture, in its pixels: low on his face, at its
+## front. Found from the picture, so a man sitting, kneeling or standing all
+## get the cigarette in the right place; (-1, -1) if no face shows.
+static func _find_mouth(image: Image) -> Vector2i:
 	# His face: the highest pale, warm pixels in the picture. Helmet, rifle
 	# and kit are all dark, so the first skin from the top is the face (the
 	# hands come lower, below a gap).
@@ -1006,8 +1019,7 @@ static func _find_mouth(image: Image) -> Vector2:
 			break
 		var row := false
 		for x in w:
-			var c := image.get_pixel(x, y)
-			if c.a > 0.5 and c.r > 0.7 and c.g > 0.58 and c.b > 0.42 and c.r - c.b > 0.06:
+			if _skin(image.get_pixel(x, y)):
 				row = true
 				if first < 0:
 					first = y
@@ -1017,10 +1029,17 @@ static func _find_mouth(image: Image) -> Vector2:
 		elif first >= 0 and y > last + 1:
 			break
 	if first < 0:
-		return Vector2(-1, -1)
+		return Vector2i(-1, -1)
 	# The mouth: low on the face, at its front.
 	var y := first + int((last - first) * 0.75)
-	return Vector2(front, y)
+	for x in range(front, -1, -1):
+		if _skin(image.get_pixel(x, y)):
+			return Vector2i(x, y)
+	return Vector2i(front, y)
+
+
+static func _skin(c: Color) -> bool:
+	return c.a > 0.5 and c.r > 0.7 and c.g > 0.58 and c.b > 0.42 and c.r - c.b > 0.06
 
 
 ## The periscope: a dark box on a pole, its glass catching the light.
@@ -1213,7 +1232,9 @@ func refresh(s: Dictionary, pose: Dictionary, delta: float, light: Color) -> voi
 		# Looking about: turning one way, then the other.
 		flip = flip != (int(Game.G.seconds / 1.7 + s.id * 0.61) % 3 == 1)
 	flip = _as_hit(s, key, struck != "", flip)
-	if key != _frame_key or flip != _flip or _selected != _shown_selected:
+	var idle = Game.life.visible_idle(s) if s.side == 0 and s.alive and s.role == "line" else null
+	var smoking: bool = idle != null and idle.kind == "smoke" and not pose.walk
+	if key != _frame_key or smoking != _wants_smoke or flip != _flip or _selected != _shown_selected:
 		_frame_key = key
 		_flip = flip
 		_shown_selected = _selected
@@ -1242,6 +1263,12 @@ func refresh(s: Dictionary, pose: Dictionary, delta: float, light: Color) -> voi
 		else:
 			f = frame(key)
 		var glow: Color = SELECT_COLOURS.get(UserSettings.colour_mode, SELECT_COLOURS.off) if _selected else Color(0, 0, 0, 0)
+		_wants_smoke = smoking
+		_smoking = false
+		if smoking:
+			f = smoker_frame(key, f)
+			_smoking = f.has("tip")
+			_tip = f.get("tip", Vector2.ZERO)
 		sprite.texture = outlined(f.texture, f.pixel_size / S, glow)
 		sprite.pixel_size = f.pixel_size
 		sprite.flip_h = flip
@@ -1252,8 +1279,7 @@ func refresh(s: Dictionary, pose: Dictionary, delta: float, light: Color) -> voi
 	sprite.position.y = -0.45 if pose.get("cover", false) and pose.walk else 0.0
 	_update_status(s)
 	_update_stripe(s)
-	var idle = Game.life.visible_idle(s) if s.side == 0 and s.alive and s.role == "line" else null
-	_update_smoke(idle != null and idle.kind == "smoke" and not pose.walk, flip, delta, light)
+	_update_smoke(flip, delta, light)
 	_update_cues(pose_frame if not pose.walk else "", flip, delta, light)
 
 
