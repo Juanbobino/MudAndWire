@@ -93,7 +93,7 @@ static func frame(key: String) -> Dictionary:
 	var kind := key.get_slice("-", 1)
 	var sheet_key := "gunner" if kind == "gunner" else ("march" if kind.begins_with("march") \
 		else ("idle" if kind == "ease" or kind == "cower" or kind == "guard" or kind.begins_with("cards") or kind.begins_with("climb") \
-			or kind.begins_with("letter") or kind.begins_with("clean") or kind.begins_with("brew") or kind.begins_with("doze") \
+			or kind.begins_with("letter") or kind.begins_with("clean") or kind.begins_with("brew") or kind.begins_with("doze") or kind.begins_with("smoke") \
 			else key.get_slice("-", 0)))
 	var sheet: String = Config.SOLDIER_SHEETS[sheet_key]
 	var vb: Array = Config.FRAME_VIEWBOX[key]
@@ -953,6 +953,15 @@ static func smoker_frame(key: String, f: Dictionary) -> Dictionary:
 	if source.is_compressed():
 		source.decompress()
 	source.convert(Image.FORMAT_RGBA8)
+	if key.contains("-smoke"):
+		# Drawn sitting with it in his hand: the lit end is in the picture.
+		var held := f.duplicate()
+		for y in source.get_height():
+			for x in source.get_width():
+				if source.get_pixel(x, y).is_equal_approx(LIT[1]):
+					held.tip = Vector2(x + 0.5 - source.get_width() / 2.0, source.get_height() / 2.0 - (y + 0.5))
+		_smokers[key] = held
+		return held
 	var mouth := _find_mouth(source)
 	if mouth.x < 0:
 		_smokers[key] = f
@@ -1113,21 +1122,14 @@ func _update_cues(kind: String, flip: bool, delta: float, light: Color) -> void:
 		parts[i].visible = false
 	match kind:
 		"brew":
-			# A Tommy cooker at his feet: a flickering flame under the tin, steam off it.
-			var flicker := 0.8 + 0.25 * sin(_cue_clock * 23.0 + soldier_id) * sin(_cue_clock * 7.0)
-			for i in 2:
-				var f: Sprite3D = parts[i]
-				f.visible = true
-				f.scale = Vector3.ONE * flicker
-				_cue_at(f, 9.8, 16.2 - i * 0.5, dir)
-				f.modulate = f.get_meta("colour")
+			# Steam off the tin of tea in his hands.
 			for i in 3:
 				var puff: Sprite3D = parts[2 + i]
 				var phase := fmod(_cue_clock * 0.45 + i / 3.0, 1.0)
 				puff.visible = true
-				_cue_at(puff, 9.6 + phase * 2.5 + sin(phase * 6.0 + i) * 0.8, 12.0 - phase * 13.0, dir)
+				_cue_at(puff, 5.4 + phase * 2.5 + sin(phase * 6.0 + i) * 0.8, 10.0 - phase * 12.0, dir)
 				var c: Color = puff.get_meta("colour") * light
-				c.a = 0.55 * (1.0 - phase)
+				c.a = 0.45 * minf(phase * 5.0, 1.0) * (1.0 - phase)
 				puff.modulate = c
 		"doze":
 			var z: Label3D = parts[5]
@@ -1219,6 +1221,10 @@ func refresh(s: Dictionary, pose: Dictionary, delta: float, light: Color) -> voi
 		# breathing, each man in his own time.
 		var beat: float = {"letter": 0.9, "clean": 0.6, "brew": 0.75, "doze": 2.2}[pose_frame]
 		key = "%s-%s%d" % [colour, pose_frame, int(Game.G.seconds / beat + s.id) % 2]
+	elif pose_frame == "smoke" and not pose.walk:
+		# The hand rests on his knee, and now and then goes up for a draw.
+		var phase := fmod(Game.G.seconds / 7.0 + s.id * 0.317, 1.0)
+		key = colour + "-smoke%d" % (2 if phase > 0.7 and phase < 0.93 else (1 if phase > 0.66 and phase < 0.97 else 0))
 	_track_gait(Vector2(pose.x, pose.y), pose.walk)
 	# Both sheets face right; the enemy is mirrored, and walkers turn to face their way.
 	var flip: bool = (s.side == 1) != bool(pose.flip)

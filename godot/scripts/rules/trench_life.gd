@@ -262,7 +262,9 @@ func sim_step(dt: float) -> void:
 			if roll < 0.035 and begin_chase(s):
 				continue
 			if roll < 0.4:
+				# Behind the front line most of them sit down to it.
 				set_idle(s, "smoke", Game.rnd(16, 32))
+				s.idle.sit = t < G.F and Game.rng.randf() < 0.65
 				continue
 			if roll < 0.52 and t == G.F and not Game.is_night():
 				begin_watch(s)

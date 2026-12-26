@@ -4,13 +4,14 @@ original sheets for men out of the fighting, and for climbing the ladders.
 
 - ease:    standing at ease in a rear trench, the rifle sloped on the shoulder
            (the march torso over the straight legs of the standing frame);
-- cards0-3: sitting on the trench floor playing cards (the sitting frame with
-           the sling taken off, a hand of cards held up and one laid down);
+- cards0-3: sitting on the trench floor playing cards (the walking body on the
+           sitting legs, a hand of cards held up and one laid down);
 - climb0-7: going up a trench ladder side-on, hands and feet on the rungs in
            turn, the rifle slung across the back;
 - climbgrip: at the ladder's foot, bent over it with hands on the top rungs;
 - letter0-1, clean0-1: sitting alone, writing home or cleaning his rifle;
 - brew0-1, doze0-1: sitting alone over a mess tin of tea, or asleep;
+- smoke0-2: sitting with a cigarette, the hand going up to his mouth;
 - guard:   hand to hand in a trench, crouched with the bayonet fixed;
 - cower:   pinned down, crouched against the trench wall, hands on the helmet.
 
@@ -26,7 +27,7 @@ import sys
 from PIL import Image
 
 sys.path.insert(0, "tools")
-from make_march_sprites import TEAMS, crop, remove_rifle, paint_segment, sloped_rifle, march_frame, opaque, INK  # noqa: E402
+from make_march_sprites import TEAMS, PAD_TOP, crop, remove_rifle, paint_segment, sloped_rifle, march_frame, opaque, INK  # noqa: E402
 
 SPRITES = "assets/sprites/"
 FRAMES = {
@@ -34,12 +35,14 @@ FRAMES = {
              "walk": ([566, 75, 239, 334], [-7.846, -17.0, 24.329, 34.0]),
              "injured": ([541, 615, 248, 185], [-10.391, -1.832, 25.246, 18.832]),
              "ready": ([1429, 113, 275, 296], [-10.289, -13.132, 27.994, 30.132]),
-             "hip": -1.3, "boot": (37, 35, 14), "chest": 0.0},
+             "hip": -1.3, "boot": (37, 35, 14), "hem": 45,
+             "seat": {"at": (5, 3), "hem": 46, "legs": (22, 30), "elbow": (15.5, 34.0), "mouth": (23, 14), "neck": 17}},
     "red": {"stand": ([166, 56, 196, 366], [-3.119, -17.0, 18.208, 34.0]),
             "walk": ([576, 56, 209, 366], [-6.231, -17.0, 19.415, 34.0]),
             "injured": ([526, 586, 252, 200], [-10.876, -1.579, 23.41, 18.579]),
             "ready": ([1445, 94, 228, 328], [-7.903, -13.47, 21.18, 30.47]),
-            "hip": -0.7, "boot": (30, 29, 28), "chest": 1.6},
+            "hip": -0.7, "boot": (30, 29, 28), "hem": 53,
+            "seat": {"at": (0, 3), "hem": 48, "legs": (20, 39), "elbow": (17.5, 40.0), "mouth": (28, 17), "neck": 20}},
 }
 CARD, CARD_EDGE, CARD_RED = (236, 230, 210), (60, 54, 44), (170, 40, 34)
 CLIMB_PHASES = 8
@@ -83,85 +86,94 @@ def ease_frame(sheet, team, spec):
     k = (vb[3] / 4) / m[3]
     march, box = march_frame(sheet, team, vb, m)
     c = Canvas(march.width + 4, march.height, (-box[0] * k + 2, -box[1] * k), k)
-    hip_row = round(c.px((0, 3.6))[1])
-    top = march.crop((0, 0, march.width, hip_row))
-    c.img.alpha_composite(top, (2, 0))
-    svb, sm = spec["stand"]
-    stand, _ = crop(sheet, svb)
-    legs = Image.new("RGBA", stand.size)
-    sk = (svb[3] / 4) / sm[3]
-    cut = round((3.6 - sm[1]) * sk)
-    legs.alpha_composite(stand.crop((0, cut, stand.width, stand.height)), (0, cut))
-    # The stand frame's legs sit under its body; line their middle up with the march hips.
-    c.paste(legs, svb, [sm[0] + 0.6, sm[1], sm[2], sm[3]])
+    # The body down to the hem of the tunic, and the legs from there on.
+    hem = PAD_TOP + spec["hem"]
+    body = march.crop((0, 0, march.width, hem))
+    stand, _ = crop(sheet, spec["stand"][0])
+    legs = stand.crop((0, spec["hem"], stand.width, stand.height))
+    middle = lambda img, y: (lambda xs: (min(xs) + max(xs)) / 2)([x for x in range(img.width) if opaque(img, x, y)])
+    # (A scrap of the hand that held the rifle is left beside his pouches.)
+    edge = max(x for x in range(body.width) if opaque(body, x, hem - 2)) + 1
+    for y in range(hem - 7, hem):
+        for x in range(edge + 1, body.width):
+            body.putpixel((x, y), (0, 0, 0, 0))
+    # The butt of the rifle is no part of his hips: measure low on the tunic.
+    shift = round(middle(body, hem - 2) - middle(legs, 3))
+    c.img.alpha_composite(legs, (2 + shift, hem))
+    c.img.alpha_composite(body, (2, 0))
+    # His weight stands over his own shadow.
+    c.origin = (c.origin[0] - 0.9 * k, c.origin[1])
     return c
 
 
-def strip_sling(img, team, face_rows):
-    """The sitting frame without the wounded man's sling and bandage: its pale
-    cloth becomes uniform, and the ink lines that edged it inside the body go
-    to shade."""
-    rows = range(face_rows, img.height - 6)
-    pale = lambda p: p[0] + p[1] + p[2] > sum(team["cloth"]) + 150
-    # A head bandage under the helmet goes back to bare forehead.
-    recolour(img, lambda p: pale(p) and p[0] - p[2] < 40, team["skin"], range(0, face_rows))
-    # Below the face everything pale is the sling, except the hand on the ground.
-    hand_x = 0
-    light = lambda p: pale(p)
-    spots = [(x, y) for y in rows for x in range(int(hand_x), img.width) if img.getpixel((x, y))[3] > 110 and light(img.getpixel((x, y)))]
-    if not spots:
-        return
-    x0, x1 = min(x for x, _ in spots) - 2, max(x for x, _ in spots) + 2
-    y0, y1 = min(y for _, y in spots) - 2, max(y for _, y in spots) + 2
-    inner = []
-    for y in range(max(face_rows, y0), min(img.height - 6, y1 + 1)):
-        for x in range(max(1, x0), min(img.width - 1, x1 + 1)):
-            p = img.getpixel((x, y))
-            if p[3] <= 110:
-                continue
-            if light(p) and x > hand_x:
-                img.putpixel((x, y), team["cloth"] + (255,))
-            elif sum(p[:3]) < sum(team["shade"]) - 10 and all(opaque(img, x + dx, y + dy) for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1))):
-                inner.append((x, y))
-    for x, y in inner:
-        img.putpixel((x, y), team["shade"] + (255,))
+def seated_body(sheet, team, spec):
+    """A sound man sitting upright on the trench floor: the walking frame's
+    body without the rifle, on the legs of the sitting one. Returns the
+    canvas and his joints in its pixels."""
+    seat = spec["seat"]
+    vb, m = spec["injured"]
+    base, _ = crop(sheet, vb)
+    k = (vb[3] / 4) / m[3]
+    c = Canvas(base.width + 10, base.height + 2, (-m[0] * k, -m[1] * k + 2), k)
+    c.paste(base, vb, m)
+    for y in range(c.img.height):
+        for x in range(c.img.width):
+            if x < seat["legs"][0] or y < seat["legs"][1]:
+                c.img.putpixel((x, y), (0, 0, 0, 0))
+    walk, _ = crop(sheet, spec["walk"][0])
+    body = Image.new("RGBA", (walk.width, walk.height + PAD_TOP), (0, 0, 0, 0))
+    body.alpha_composite(walk, (0, PAD_TOP))
+    torso, _ = remove_rifle(body, team)
+    hem = seat["hem"]
+    body = body.crop((0, PAD_TOP, body.width, PAD_TOP + hem))
+    for x in range(body.width):
+        if opaque(body, x, hem - 1):
+            body.putpixel((x, hem - 1), team["outline"] + (255,))
+    dx, dy = seat["at"]
+    c.img.alpha_composite(body, (dx, dy))
+    place = lambda p: (p[0] + dx, p[1] + dy)
+    return c, {"elbow": place(seat["elbow"]), "front": torso + dx, "mouth": place(seat["mouth"]), "neck": seat["neck"] + dy}
+
+
+def forearm(c, team, joints, hand, raised=False):
+    """The near forearm from the elbow to the hand. Raised, the sleeve the
+    drawing has across his belly is taken away first."""
+    elbow = joints["elbow"]
+    if raised:
+        for y in range(round(elbow[1]) - 4, round(elbow[1]) + 4):
+            for x in range(round(elbow[0]) + 3, joints["front"]):
+                if opaque(c.img, x, y):
+                    c.img.putpixel((x, y), team["cloth"] + (255,))
+        # An edge round the sleeve, so it shows against the tunic.
+        paint_segment(c.img, elbow, hand, 5.4, team["outline"])
+        paint_segment(c.img, elbow, (elbow[0] + 0.1, elbow[1] - 4), 3.4, team["cloth"])
+    paint_segment(c.img, elbow, hand, 3.4, team["cloth"], team["outline"])
+    paint_segment(c.img, (elbow[0], elbow[1] - .6), (hand[0], hand[1] - .6), 1.0, team["light"])
+
+
+def fist(c, team, hand):
+    paint_segment(c.img, (hand[0] - .4, hand[1]), (hand[0] + 1.2, hand[1] + .3), 2.8, team["skin"], team["outline"])
 
 
 def cards_frame(sheet, team, spec, step):
     """Sitting at cards: the hand held up, then a card played and laid down."""
-    vb, m = spec["injured"]
-    base, _ = crop(sheet, vb)
-    k = (vb[3] / 4) / m[3]
-    pad = 8
-    c = Canvas(base.width + pad, base.height + 2, (-m[0] * k, -m[1] * k + 2), k)
-    c.paste(base, vb, m)
-    strip_sling(c.img, team, round(c.px((0, 4.4))[1]))
-    # The near arm: shoulder at the chest, the hand of cards held in front.
-    dy = spec["chest"]
-    shoulder = c.px((-1.2, 4.6 + dy))
-    if step == 2:
-        hand = c.px((7.2, 10.6 + dy * 0.5))
-    elif step == 1:
-        hand = c.px((5.6, 6.6 + dy))
-    else:
-        hand = c.px((4.4, 5.4 + dy + (0.5 if step == 3 else 0.0)))
-    elbow = ((shoulder[0] + hand[0]) / 2 - 0.5, max(shoulder[1], hand[1]) + 2.6)
-    # The fan of cards above the hand.
+    c, joints = seated_body(sheet, team, spec)
+    ex, ey = joints["elbow"]
+    front = joints["front"]
+    hand = [(front + 4.0, ey - 7.0), (front + 5.0, ey - 5.5), (front + 8.0, ey - 0.5), (front + 4.0, ey - 6.0)][step]
     fan = [(-1.6, -24), (0.0, 0), (1.6, 24)] if step != 2 else [(0.0, 10)]
+    forearm(c, team, joints, hand, step != 2)
     for dx, tilt in fan:
         a = math.radians(tilt)
-        base_pt = (hand[0] + dx * 0.6, hand[1] - 0.6)
-        tip = (base_pt[0] + math.sin(a) * 3.6, base_pt[1] - math.cos(a) * 3.6)
+        base_pt = (hand[0] + 0.6 + dx * 0.6, hand[1] - 0.6)
+        tip = (base_pt[0] + math.sin(a) * 4.0, base_pt[1] - math.cos(a) * 4.0)
         paint_segment(c.img, base_pt, tip, 2.6, CARD, CARD_EDGE)
     if step != 2:
-        c.img.putpixel((round(hand[0]), round(hand[1] - 3)), CARD_RED + (255,))
-    paint_segment(c.img, shoulder, elbow, 3.4, team["cloth"], team["outline"])
-    paint_segment(c.img, elbow, hand, 3.0, team["cloth"], team["outline"])
-    paint_segment(c.img, (shoulder[0] + .5, shoulder[1] - .4), (elbow[0] + .5, elbow[1] - .4), 1.0, team["light"])
-    paint_segment(c.img, (hand[0] - .4, hand[1]), (hand[0] + 1.0, hand[1] + .3), 2.4, team["skin"], team["outline"])
+        c.img.putpixel((round(hand[0] + 0.6), round(hand[1] - 4)), CARD_RED + (255,))
+    fist(c, team, hand)
     # The card played lies face up on the floor beyond the feet.
     if step in (2, 3):
-        ground = c.px((11.0, 16.4))
+        ground = c.px((12.4, 16.4))
         paint_segment(c.img, (ground[0] - 1.5, ground[1]), (ground[0] + 1.5, ground[1]), 1.6, CARD, CARD_EDGE)
         c.img.putpixel((round(ground[0]), round(ground[1])), CARD_RED + (255,))
     return c
@@ -169,59 +181,78 @@ def cards_frame(sheet, team, spec, step):
 
 def seated_frame(sheet, team, spec, task, step):
     """Sitting alone on the trench floor in a quiet hour: writing a letter
-    home on his knee (task "letter"), or cleaning his rifle across his lap
-    with a rag (task "clean"). Two steps of the hand's work."""
-    vb, m = spec["injured"]
-    base, _ = crop(sheet, vb)
-    k = (vb[3] / 4) / m[3]
-    pad = 10
-    c = Canvas(base.width + pad, base.height + 2, (-m[0] * k, -m[1] * k + 2), k)
-    c.paste(base, vb, m)
-    strip_sling(c.img, team, round(c.px((0, 4.4))[1]))
-    dy = spec["chest"]
-    shoulder = c.px((-1.2, 4.6 + dy))
+    home on his knee, cleaning his rifle across his lap with a rag, over a
+    mess tin of tea, asleep, or having a smoke (three steps: the hand at
+    rest, on its way, and at his mouth)."""
+    c, joints = seated_body(sheet, team, spec)
+    ex, ey = joints["elbow"]
+    front = joints["front"]
     if task == "doze":
         # Asleep where he sits: the head nodded down on his chest (lower
-        # still as he breathes out), the arms folded on his knees.
-        head_rows = round(c.px((0, 4.4 + dy))[1])
-        head = c.img.crop((0, 0, c.img.width, head_rows))
-        c.img.paste((0, 0, 0, 0), (0, 0, c.img.width, head_rows))
-        drop = 2 + step
-        c.img.alpha_composite(head, (2, drop))
-        hand = c.px((5.0, 9.4 + dy * 0.5))
+        # still as he breathes out), his hands in his lap.
+        head = c.img.crop((0, 0, c.img.width, joints["neck"]))
+        c.img.paste((0, 0, 0, 0), (0, 0, c.img.width, joints["neck"]))
+        c.img.alpha_composite(head, (1, 2 + step))
+        hand = (front + 1.5, ey + 1.0)
+        forearm(c, team, joints, hand)
     elif task == "brew":
-        # A mess tin held over the little stove at his feet, given a stir.
-        tin = c.px((9.6, 12.6 + dy * 0.3))
-        paint_segment(c.img, (tin[0] - 1.6, tin[1]), (tin[0] + 1.6, tin[1]), 2.8, TIN, (40, 40, 36))
-        paint_segment(c.img, (tin[0] - 1.0, tin[1] - 1.2), (tin[0] + 1.0, tin[1] - 1.2), 0.8, (150, 140, 110))
-        hand = c.px((7.4 + step * 0.6, 11.2 + dy * 0.3 - step * 0.4))
+        # A mess tin of tea in his hands, given a stir.
+        hand = (front + 3.5, ey - 1.0)
+        forearm(c, team, joints, hand)
+        tin = (front + 7.0, ey - 2.0)
+        paint_segment(c.img, (tin[0] - 1.6, tin[1]), (tin[0] + 1.6, tin[1]), 3.0, TIN, (40, 40, 36))
+        paint_segment(c.img, (tin[0] - 1.6, tin[1] - 1.4), (tin[0] + 1.6, tin[1] - 1.4), 0.8, (150, 140, 110))
+        paint_segment(c.img, (tin[0] - 0.8 + step * 1.6, tin[1] - 5.0), (tin[0], tin[1] - 1.6), 0.9, RAG)
     elif task == "letter":
         # The sheet of paper on his knee, a few lines of writing on it.
-        pa, pb = c.px((4.6, 9.0 + dy * 0.5)), c.px((8.8, 9.0 + dy * 0.5))
-        paint_segment(c.img, pa, pb, 3.4, CARD, CARD_EDGE)
-        for i in range(2):
-            y = pa[1] - 0.6 + i * 1.2
-            c.img.putpixel((round(pa[0] + 1 + step), round(y)), INK_GREY + (255,))
-            c.img.putpixel((round(pa[0] + 2 + step), round(y)), INK_GREY + (255,))
-        hand = c.px((6.4 + step * 1.4, 8.2 + dy * 0.5))
-        pencil_tip = (hand[0] + 1.2, hand[1] + 1.4)
-        paint_segment(c.img, (hand[0] - 0.6, hand[1] - 2.2), pencil_tip, 1.0, PENCIL)
+        hand = (front + 3.0 + step * 2.0, ey - 2.0)
+        forearm(c, team, joints, hand)
+        pa, pb = (front + 5.0, ey - 0.8), (front + 11.0, ey - 2.4)
+        paint_segment(c.img, pa, pb, 2.6, CARD, CARD_EDGE)
+        for i in range(3):
+            c.img.putpixel((round(pa[0] + 2 + i * 2), round(pa[1] - 0.6 - i * 0.5)), INK_GREY + (255,))
+        paint_segment(c.img, (hand[0] + 0.4, hand[1] - 3.0), (hand[0] + 2.6, hand[1] + 0.6), 1.0, PENCIL)
+    elif task == "smoke":
+        if step == 0:
+            hand = (front + 5.5, ey - 2.0)
+            forearm(c, team, joints, hand)
+            end, up = (hand[0] + 5.0, hand[1] - 2.0), 0.0
+        elif step == 1:
+            hand = (front + 4.5, ey - 9.0)
+            forearm(c, team, joints, hand, True)
+            end = (hand[0] + 4.5, hand[1] - 2.5)
+        else:
+            mouth = joints["mouth"]
+            hand = (mouth[0] + 3.0, mouth[1] + 2.4)
+            forearm(c, team, joints, hand, True)
+            end = (mouth[0] + 6.5, mouth[1] + 0.1)
+        start = (hand[0] + 1.0, hand[1] - 1.0) if step < 2 else (joints["mouth"][0] + 1.0, joints["mouth"][1] + 0.1)
+        fist(c, team, hand)
+        paint_segment(c.img, start, end, 1.0, PAPER, team["outline"])
+        dot = (int(end[0]), int(end[1]))
+        for o in ((1, 0), (-1, 0), (0, 1), (0, -1), (2, 0), (1, 1), (1, -1)):
+            if not opaque(c.img, dot[0] + o[0], dot[1] + o[1]):
+                c.img.putpixel((dot[0] + o[0], dot[1] + o[1]), team["outline"] + (255,))
+        c.img.putpixel(dot, EMBER_DARK + (255,))
+        c.img.putpixel((dot[0] + 1, dot[1]), EMBER + (255,))
+        return c
     else:
         # The rifle across his lap, the rag worked along the barrel.
-        butt, muzzle = c.px((-3.6, 10.2 + dy * 0.5)), c.px((15.0, 6.4 + dy * 0.5))
-        paint_segment(c.img, butt, c.px((3.0, 8.9 + dy * 0.5)), 2.6, STOCK, (40, 30, 20))
-        paint_segment(c.img, c.px((3.0, 8.9 + dy * 0.5)), muzzle, 1.6, BARREL, (30, 30, 30))
-        f = 0.35 + step * 0.35
-        hand = (butt[0] + (muzzle[0] - butt[0]) * f, butt[1] + (muzzle[1] - butt[1]) * f - 0.8)
-        paint_segment(c.img, (hand[0] - 1.2, hand[1] + 0.8), (hand[0] + 1.2, hand[1] + 0.8), 2.2, RAG, CARD_EDGE)
-    elbow = ((shoulder[0] + hand[0]) / 2 - 0.5, max(shoulder[1], hand[1]) + 2.6)
-    paint_segment(c.img, shoulder, elbow, 3.4, team["cloth"], team["outline"])
-    paint_segment(c.img, elbow, hand, 3.0, team["cloth"], team["outline"])
-    paint_segment(c.img, (shoulder[0] + .5, shoulder[1] - .4), (elbow[0] + .5, elbow[1] - .4), 1.0, team["light"])
-    paint_segment(c.img, (hand[0] - .4, hand[1]), (hand[0] + 1.0, hand[1] + .3), 2.4, team["skin"], team["outline"])
+        butt, muzzle = (ex - 3.0, ey + 5.0), (front + 24.0, ey - 7.0)
+        along = lambda f: (butt[0] + (muzzle[0] - butt[0]) * f, butt[1] + (muzzle[1] - butt[1]) * f)
+        paint_segment(c.img, butt, along(0.55), 2.6, STOCK, (40, 30, 20))
+        paint_segment(c.img, along(0.55), muzzle, 1.4, BARREL, (30, 30, 30))
+        hand = along(0.46 + step * 0.16)
+        hand = (hand[0], hand[1] - 0.8)
+        forearm(c, team, joints, hand)
+        paint_segment(c.img, (hand[0] - 1.2, hand[1] + 1.2), (hand[0] + 1.6, hand[1] + 0.8), 2.4, RAG, CARD_EDGE)
+    fist(c, team, hand)
     return c
 
 
+# The game finds the cigarette's lit end by this colour (SoldierView.LIT).
+EMBER_DARK, EMBER = (224, 96, 42), (255, 138, 60)
+PAPER = (239, 230, 207)
 INK_GREY = (90, 86, 80)
 PENCIL = (60, 52, 40)
 STOCK = (122, 84, 48)
@@ -453,8 +484,8 @@ def main():
         frames.append(("%s-climbgrip" % team_key, climb_frame(sheet, team, spec, 0, grip=True)))
         frames.append(("%s-cower" % team_key, cower_frame(sheet, team, spec)))
         frames.append(("%s-guard" % team_key, bayonet_frame(sheet, team, spec)))
-        for task in ("letter", "clean", "brew", "doze"):
-            for i in range(2):
+        for task in ("letter", "clean", "brew", "doze", "smoke"):
+            for i in range(3 if task == "smoke" else 2):
                 frames.append(("%s-%s%d" % (team_key, task, i), seated_frame(sheet, team, spec, task, i)))
     width = sum(c.img.width for _, c in frames) + 2 * len(frames)
     height = max(c.img.height for _, c in frames)

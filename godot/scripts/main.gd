@@ -289,6 +289,7 @@ func _parse_capture_args() -> void:
 		Game.G.dayMinute = 720.0
 		for s in Game.in_t(1, 0).filter(func(x): return x.role == "line").slice(0, 3):
 			Game.life.set_idle(s, "smoke", 60.0)
+			s.idle.sit = "--sit" in args
 	if "--remark" in args:
 		var man: Dictionary = Game.in_t(Game.G.F, 0).filter(func(x): return x.role == "line")[0]
 		Game.set_selection([man.id])

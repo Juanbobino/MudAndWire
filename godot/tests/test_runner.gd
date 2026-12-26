@@ -624,6 +624,14 @@ func _test_cigarette() -> void:
 					check(range(1, SoldierView.PAPER + 1).all(func(k): return image.get_pixel(lit[0].x - 1 - k, lit[0].y).v > 0.9), "on the end of the paper")
 				at[[flip, lit[0], view.sprite.offset]] = true
 	check(at.size() == 2, "it never moves while he stands still, selected or not")
+	# Sitting down to it, his hand goes to his mouth and back.
+	var tips := {}
+	for i in 60:
+		G.seconds += 0.13
+		view.refresh(s, {"x": 0.0, "y": 0.0, "walk": false, "flip": false, "frame": "smoke"}, 0.13, Color.WHITE)
+		if view._smoking:
+			tips[view._tip] = true
+	check(tips.size() == 3 and view._smoking, "sitting, the smoke follows the cigarette in his hand")
 	view.free()
 
 

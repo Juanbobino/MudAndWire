@@ -807,6 +807,13 @@ func _presented(s: Dictionary, pose: Dictionary) -> Dictionary:
 	if idle != null and idle.kind in ["look", "letter", "clean", "brew", "doze"]:
 		var shown := pose.duplicate()
 		shown.frame = idle.kind
+		if idle.kind != "look":
+			shown.x -= TrenchTerrain.facing(s.t) * SAT_BACK
+		return shown
+	if idle != null and idle.kind == "smoke" and s.t < G.F and idle.get("sit", false):
+		var shown := pose.duplicate()
+		shown.frame = "smoke"
+		shown.x -= TrenchTerrain.facing(s.t) * SAT_BACK
 		return shown
 	if s.side == 0 and s.t < G.F and pose.get("frame", "") == "":
 		var shown := pose.duplicate()
@@ -815,6 +822,9 @@ func _presented(s: Dictionary, pose: Dictionary) -> Dictionary:
 	return pose
 
 
+## How far back a man sits, against the rear wall, so that his legs lie on the
+## trench floor.
+const SAT_BACK := 5.0
 ## Sentries already shot at, by the start of their watch.
 var _sniped_at: Dictionary = {}
 
