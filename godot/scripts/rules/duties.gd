@@ -84,6 +84,7 @@ static func path_length(pts: Array) -> float:
 ## Every frame: rest, work parties, projects, hospital runs, rotations and stretchers.
 func step(dt: float) -> void:
 	rest_step(dt)
+	work_alarm_step(dt)
 	advance_work_travel()
 	process_trench_projects()
 	advance_hospital_runs(dt)
@@ -286,6 +287,110 @@ func _clear_route_holes(i: int, kind: String) -> void:
 		return false)
 
 
+## Why the men of trench t may not dig now, or "": the enemy is coming over
+## (every line stands to), or his raiders have been seen at this trench.
+func work_alarm(t: int) -> String:
+	if G.assault[1] != null:
+		return "The enemy is attacking: every man is needed at his post"
+	if G.eraid != null and G.eraid.get("spotted", false) and G.eraid.get("to", -1) == t:
+		return "Enemy raiders are at this trench: every man is needed at his post"
+	return ""
+
+
+## Seconds of quiet before the working parties pick up their tools again.
+const WORK_QUIET := 8.0
+## Map units a second a man covers running to his post (he walks to work at 12).
+const TO_POST_SPEED := 28.0
+
+
+## Every frame: with the enemy upon them working parties drop their tools and
+## run to their posts; once it has been quiet a while they take up the job
+## where they left it.
+func work_alarm_step(dt: float) -> void:
+	var called := false
+	for s in G.men:
+		if s.alive and s.side == 0 and s.role == "work" and not s.wounded and work_alarm(s.t) != "":
+			_drop_tools(s)
+			called = true
+	for t in G.trenches.size():
+		var p = G.trenches[t].project
+		if p != null and not p.has("held") and work_alarm(t) != "":
+			p.held = clampf(p.endsAt - G.adminSeconds, 0.0, float(WORKS[p.type].dur))
+	if called:
+		Game.msg("The working parties drop their tools and run to their posts. They will go back to the job when it is quiet.")
+		Game.selection_changed.emit()
+	if G.assault[0] != null or G.assault[1] != null or G.attackPending or (G.eraid != null and G.eraid.get("spotted", false)):
+		G.workQuiet = 0.0
+		return
+	G.workQuiet = float(G.get("workQuiet", WORK_QUIET)) + dt
+	if G.workQuiet >= WORK_QUIET:
+		_resume_work()
+
+
+## One man leaves his work and runs to his post, a rifleman again at once.
+func _drop_tools(s: Dictionary) -> void:
+	var way := _way_home(s)
+	var home: Dictionary = way.home
+	if s.job != null and s.job.type in ["parapet", "link"]:
+		s.heldJob = s.job.duplicate()
+	s.job = null
+	s.workTravel = null
+	s.role = "line"
+	Game.clear_billet_movement(s)
+	s.fixedSpot = home.duplicate()
+	if way.route.total > 1.0 and Game.valid_trench_billet(home, s.t):
+		s.walkTarget = home.duplicate()
+		s.localWalk = {"pts": way.route.pts, "age": 0.0, "dur": maxf(0.6, way.route.total / TO_POST_SPEED), "gait": "run"}
+
+
+## The work broken off by an attack is taken up again, by the same men where
+## they can still do it.
+func _resume_work() -> void:
+	var free := func(s) -> bool:
+		return s != null and s.alive and s.side == 0 and s.role == "line" and not s.wounded and s.get("sleepOrder") == null
+	var resumed := false
+	for t in G.trenches.size():
+		var p = G.trenches[t].project
+		if p == null or not p.has("held"):
+			continue
+		var crew: Array = p.workerIds.map(Game.by_id).filter(func(s): return free.call(s) and s.t == t)
+		for s in Game.in_t(t, 0):
+			if crew.size() < WORKS[p.type].men and free.call(s) and s.get("heldJob") == null and not crew.has(s):
+				crew.append(s)
+		var left: float = p.held
+		p.erase("held")
+		if crew.size() < WORKS[p.type].men or Game.owner(t) != 0:
+			# (process_trench_projects calls it off.)
+			continue
+		p.arrivesAt = assign_work_party(crew, {"type": "trenchWork", "idx": t, "fills": p.type == "repair"})
+		p.endsAt = p.arrivesAt + left
+		p.workerIds = crew.map(func(s): return s.id)
+		for s in crew:
+			G.selection.erase(s.id)
+		resumed = true
+	var parties := {}
+	for s in G.men:
+		if s.get("heldJob") == null:
+			continue
+		var job: Dictionary = s.heldJob
+		s.erase("heldJob")
+		var there: bool = s.t == job.idx if job.type == "parapet" else (job.idx < G.F and s.t in [job.idx, job.idx + 1])
+		if not free.call(s) or not there or s.t > G.F:
+			continue
+		var key := "%s%d%s:%d" % [job.type, job.idx, job.get("route", ""), s.t]
+		if not parties.has(key):
+			parties[key] = {"job": job, "men": []}
+		parties[key].men.append(s)
+	for key in parties:
+		assign_work_party(parties[key].men, parties[key].job)
+		for s in parties[key].men:
+			G.selection.erase(s.id)
+		resumed = true
+	if resumed:
+		Game.msg("It is quiet again: the working parties go back to their tools.")
+		Game.selection_changed.emit()
+
+
 ## Ports returnFromWork(): retrace the walked route back to the billet.
 func return_from_work(s: Variant) -> void:
 	if s == null or not s.alive or s.role != "work":
@@ -293,6 +398,17 @@ func return_from_work(s: Variant) -> void:
 	var trip = s.get("workTravel")
 	if trip != null and trip.phase == "back":
 		return
+	var way := _way_home(s)
+	s.job = null
+	s.workTravel = {
+		"phase": "back", "home": way.home.duplicate(), "pts": way.route.pts,
+		"startedAt": G.adminSeconds, "duration": work_travel_duration(s, way.route),
+	}
+
+
+## A working man's billet, and the route back to it from where he is.
+func _way_home(s: Dictionary) -> Dictionary:
+	var trip = s.get("workTravel")
 	var home = trip.home if trip != null else Game.ensure_waiting_spot(s)
 	if home == null:
 		home = Game.trench_billet(clampi(s.t, 0, 5), 258.0)
@@ -300,6 +416,8 @@ func return_from_work(s: Variant) -> void:
 	var now := Vector2(p.x, p.y)
 	var path: Array = []
 	# (From a shell hole he goes straight along the trench.)
+	if trip != null and trip.phase == "back":
+		return {"home": home, "route": work_route([now] + _rest_of(trip))}
 	if trip != null and not trip.pts.is_empty() and not trip.has("hole"):
 		var progress: float = clampf((G.adminSeconds - trip.startedAt) / trip.duration, 0.0, 1.0) if trip.duration > 0 else 1.0
 		path = route_prefix(trip.pts, path_length(trip.pts) * progress)
@@ -307,12 +425,17 @@ func return_from_work(s: Variant) -> void:
 	if path.is_empty():
 		path = [now]
 	var last: Vector2 = path[path.size() - 1]
-	var route := work_route([now] + path + Game.trench_route_points(s.t, last.y, home.y) + [Vector2(home.x, home.y)])
-	s.job = null
-	s.workTravel = {
-		"phase": "back", "home": home.duplicate(), "pts": route.pts,
-		"startedAt": G.adminSeconds, "duration": work_travel_duration(s, route),
-	}
+	return {"home": home, "route": work_route([now] + path + Game.trench_route_points(s.t, last.y, home.y) + [Vector2(home.x, home.y)])}
+
+
+## What is left of the route a man is walking.
+func _rest_of(trip: Dictionary) -> Array:
+	var progress: float = clampf((G.adminSeconds - trip.startedAt) / trip.duration, 0.0, 1.0) if trip.duration > 0 else 1.0
+	var back: Array = trip.pts.duplicate()
+	back.reverse()
+	var left := route_prefix(back, path_length(back) * (1.0 - progress))
+	left.reverse()
+	return left
 
 
 ## Ports advanceWorkTravel().
@@ -376,6 +499,8 @@ func work_block(type: String, idx: int) -> String:
 	var crew := Game.in_t(idx, 0).filter(func(x): return (x.role == "line" or rest_role(x)) and not x.wounded)
 	if not G.running:
 		return "Game paused"
+	if work_alarm(idx) != "":
+		return work_alarm(idx)
 	if T.project != null:
 		return "Work already underway here"
 	if T.consol < 100:
@@ -453,9 +578,11 @@ func project_progress(t: int) -> float:
 	var p = G.trenches[t].project
 	if p == null:
 		return 0.0
+	var W: Dictionary = WORKS[p.type]
+	if p.has("held"):
+		return clampf(1.0 - float(p.held) / W.dur, 0.0, 1.0)
 	if G.adminSeconds < p.arrivesAt:
 		return -1.0
-	var W: Dictionary = WORKS[p.type]
 	return clampf(1.0 - (p.endsAt - G.adminSeconds) / W.dur, 0.0, 1.0)
 
 
@@ -464,7 +591,7 @@ func process_trench_projects() -> void:
 	for idx in G.trenches.size():
 		var T: Dictionary = G.trenches[idx]
 		var p = T.project
-		if p == null:
+		if p == null or (p.has("held") and Game.owner(idx) == 0):
 			continue
 		var crew: Array = p.workerIds.map(Game.by_id).filter(func(s):
 			return s != null and s.alive and not s.wounded and s.role == "work" and s.job != null and s.job.type == "trenchWork" and s.job.idx == idx)
@@ -531,6 +658,9 @@ func order_selection_work(kind: String) -> int:
 		Game.toast("Select fit riflemen in one line.")
 		return 0
 	var t: int = men[0].t
+	if work_alarm(t) != "":
+		Game.toast(work_alarm(t) + ".")
+		return 0
 	var job := {"type": "parapet", "idx": t, "fills": true}
 	if kind != "parapet":
 		job = {"type": "link", "idx": t - 1 if kind == "linkRear" else t}
@@ -551,6 +681,10 @@ func order_route_repair(index: int, kind: String) -> int:
 		return 0
 	if index < 0 or index >= G.F:
 		return 0
+	for t in [index, index + 1]:
+		if work_alarm(t) != "":
+			Game.toast(work_alarm(t) + ".")
+			return 0
 	if G.links[index].routes[kind].hp >= 100:
 		Game.toast("This route is already serviceable.")
 		return 0

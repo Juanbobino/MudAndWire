@@ -223,7 +223,7 @@ func begin_walk(s: Dictionary, target: Dictionary) -> void:
 func walk_position(s: Dictionary) -> Dictionary:
 	var w: Dictionary = s.localWalk
 	var p := Combat.route_point(w.pts, w.age / w.dur)
-	return {"x": p.x, "y": p.y, "walk": true, "flip": s.walkTarget.y < w.pts[0].y}
+	return {"x": p.x, "y": p.y, "walk": true, "flip": s.walkTarget.y < w.pts[0].y, "frame": w.get("gait", "")}
 
 
 ## Ports advanceWaitingSpotWalks(), every frame.

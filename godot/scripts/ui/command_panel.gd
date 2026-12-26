@@ -581,7 +581,7 @@ func _build_works() -> void:
 		if p == null:
 			return "No works underway here."
 		var progress := D.project_progress(work_trench)
-		return "Underway: %s · %s" % [Duties.WORKS[p.type].name, "party walking to the site" if progress < 0 else "%d%%" % roundi(progress * 100)])
+		return "Underway: %s · %s" % [Duties.WORKS[p.type].name, "broken off at %d%% while the men defend" % roundi(progress * 100) if p.has("held") else "party walking to the site" if progress < 0 else "%d%%" % roundi(progress * 100)])
 	var grid := GridContainer.new()
 	grid.columns = 2
 	grid.add_theme_constant_override("h_separation", 8)

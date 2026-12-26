@@ -801,7 +801,7 @@ func _sector_return(grid: GridContainer, sector: Dictionary) -> void:
 		box.add_child(line)
 		box.add_child(rule(1, J_FAINT))
 	var p = trench.get("project")
-	box.add_child(_text("Work · %s · %ds remaining" % [Duties.WORKS[p.type].name if Duties.WORKS.has(p.type) else p.type, ceili(maxf(0.0, p.endsAt - G.adminSeconds))] if p != null else "No trench work underway", 13, J_MUTED))
+	box.add_child(_text("Work · %s · %ds remaining" % [Duties.WORKS[p.type].name if Duties.WORKS.has(p.type) else p.type, ceili(maxf(0.0, p.get("held", p.endsAt - G.adminSeconds)))] if p != null else "No trench work underway", 13, J_MUTED))
 	for issue in sector.issues:
 		var line := HBoxContainer.new()
 		line.add_theme_constant_override("separation", 6)

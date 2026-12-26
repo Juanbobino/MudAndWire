@@ -36,7 +36,7 @@ func _ready() -> void:
 		_test_artillery,
 		_test_sound,
 		_test_supplies,
-		_test_works, _test_cigarette,
+		_test_works, _test_work_alarm, _test_cigarette,
 		_test_rest,
 		_test_hospital,
 		_test_rotation,
@@ -636,6 +636,53 @@ func _test_cigarette() -> void:
 			tips[view._tip] = true
 	check(tips.size() == 3 and view._smoking, "sitting, the smoke follows the cigarette in his hand")
 	view.free()
+
+
+## An attack calls the working parties to their posts; the job is kept for them.
+func _test_work_alarm() -> void:
+	var G := _quiet_game()
+	var D := Game.duties
+	G.sides[0].ammo = 40
+	G.trenches[2].cond = 40.0
+	G.links[1].routes.top.hp = 20.0
+	check(D.start_trench_work("repair", 2), "a repair party starts in the front line")
+	var p: Dictionary = G.trenches[2].project
+	var diggers: Array = p.workerIds.map(Game.by_id)
+	D.assign_work_party([Game.in_t(1, 0).filter(func(s): return s.role == "line")[0]], {"type": "link", "idx": 1, "route": "top"})
+	var linker: Dictionary = G.men.filter(func(s): return s.get("job") != null and s.job.type == "link")[0]
+	run_for(30.0, func(): return diggers.all(func(s): return D.work_ready(s)) and D.work_ready(linker))
+	run_for(5.0)
+	var left: float = p.endsAt - G.adminSeconds
+	var stood := Game.pos_of(linker)
+	# The enemy comes over: nobody is left holding a shovel.
+	# (With nothing to shoot at them with, the attack lasts long enough to look.)
+	for s in Game.in_t(2, 0):
+		s.rounds = 0
+	for t in 3:
+		for g in Game.combat.guns(t):
+			g.mgAmmo = 0
+	var foes: Array = Game.in_t(3, 1).filter(func(s): return s.role == "line").map(func(s): return s.id)
+	Game.combat.launch(1, foes)
+	Game.tick(0.05)
+	check(not G.men.any(func(s): return s.side == 0 and s.role == "work"), "every working man drops his tools when the enemy attacks")
+	check(diggers.all(func(s): return s.role == "line"), "and is a rifleman again at once")
+	var now := Game.pos_of(linker)
+	check(Vector2(now.x - stood.x, now.y - stood.y).length() < 6.0 and now.walk and now.get("frame", "") == "run", "he runs back from where he was digging")
+	check(D.work_block("drain", 2).contains("attacking") and D.order_route_repair(0, "top") == 0, "no new work starts during an attack")
+	run_for(12.0, func(): return not diggers.any(func(s): return s.has("localWalk")) and not linker.has("localWalk"))
+	check(G.assault[1] != null and not diggers.any(func(s): return s.has("localWalk")), "they reach their posts before the enemy does")
+	near(p.get("held", -1.0), left, "the work done so far is kept", 1.0)
+	# The attack is over: back to the job.
+	G.assault[1] = null
+	for id in foes:
+		if Game.by_id(id) != null:
+			Game.by_id(id).role = "line"
+	run_for(4.0)
+	check(diggers.all(func(s): return s.role == "line"), "they wait until it has been quiet a while")
+	run_for(8.0, func(): return diggers.all(func(s): return s.role == "work"))
+	check(diggers.all(func(s): return s.role == "work") and linker.role == "work" and linker.job.type == "link", "then the same men go back to the same jobs")
+	run_for(left + 40.0, func(): return G.trenches[2].project == null)
+	check(G.trenches[2].project == null and G.trenches[2].cond > 70.0, "and finish them")
 
 
 func _test_rest() -> void:
