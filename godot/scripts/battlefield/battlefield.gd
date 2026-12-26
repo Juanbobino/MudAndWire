@@ -65,6 +65,7 @@ var landscape: LandscapeView
 var field_life: FieldLife
 var _ground_texture: ImageTexture
 var _ground_key := ""
+var _trees_shown := ""
 var _ground_check := 0.0
 var _ground_task := -1
 var _ground_image: Image
@@ -269,6 +270,7 @@ func _update_ground(delta: float) -> void:
 	_ground_key = key
 	# Damaged or repaired connections change the shape of the ground too.
 	_sink_holes()
+	_show_trees()
 	var svg := MapArt.ground_document(GROUND_SCALE_WEB if OS.has_feature("web") else GROUND_SCALE)
 	_ground_image = Image.new()
 	var image := _ground_image
@@ -278,6 +280,18 @@ func _update_ground(delta: float) -> void:
 		_show_ground_image()
 		return
 	_ground_task = WorkerThreadPool.add_task(func(): image.load_svg_from_string(svg, 1.0), true, "ground art")
+
+
+## Tells the water where the painted trees stand, when they have changed.
+func _show_trees() -> void:
+	var svg := MapArt.trees_document()
+	if svg == _trees_shown:
+		return
+	_trees_shown = svg
+	var image := Image.new()
+	image.load_svg_from_string(svg, 1.0)
+	image.convert(Image.FORMAT_LA8)
+	_ground_material.set_shader_parameter("trees", ImageTexture.create_from_image(image))
 
 
 func _show_ground_image() -> void:

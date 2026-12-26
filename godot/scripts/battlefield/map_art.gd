@@ -1424,11 +1424,22 @@ static func tree_shown(t: Dictionary) -> bool:
 
 ## Every tree, stump, log and bush, back to front, standing to the camera.
 static func landscape_art() -> String:
-	if Game.landscape == null:
-		return ""
+	return "" if Game.landscape == null else grass_art() + trees_art()
+
+
+## The trees alone on a clear sheet, one pixel to a map unit: where they lean
+## across a flooded trench the water leaves them showing.
+static func trees_document() -> String:
+	var R := REGION
+	return "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"%s %s %s %s\" width=\"%d\" height=\"%d\">%s</svg>" % [
+		n(R.position.x), n(R.position.y), n(R.size.x), n(R.size.y), ceili(R.size.x), ceili(R.size.y),
+		"" if Game.landscape == null else trees_art()]
+
+
+static func trees_art() -> String:
 	var trees: Array = Game.landscape.trees().duplicate()
 	trees.sort_custom(func(a, b): return a.y < b.y)
-	var out := PackedStringArray([grass_art()])
+	var out := PackedStringArray()
 	for t in trees:
 		if t.kind == "log":
 			out.append(log_art(t))

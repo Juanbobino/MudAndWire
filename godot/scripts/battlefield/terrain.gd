@@ -27,6 +27,8 @@ const GROUND_SHADER := "
 shader_type spatial;
 render_mode unshaded, cull_disabled;
 uniform sampler2D ground : filter_linear, repeat_disable;
+// The painted trees alone (its alpha), which stand clear of the water.
+uniform sampler2D trees : filter_linear, repeat_disable, hint_default_transparent;
 uniform sampler2D earth : filter_nearest, repeat_enable;
 uniform vec4 region;
 uniform vec3 tint = vec3(1.0);
@@ -43,9 +45,12 @@ uniform int breach_count = 0;
 // the connections between two lines stand as deep as their neighbours.
 uniform float water[6];
 uniform float line_x[6];
+// The water is a flat sheet of its own through the trenches (COLOR.r = 0,
+// build): its edge falls where it meets the walls. How deep it is here.
 varying float depth;
 // How high the water stands over the trench floor here.
 varying float stand;
+varying float wet_sheet;
 // How strongly slopes catch the light or fall into shadow.
 uniform float shade_gain = 1.9;
 varying vec2 map;
@@ -118,7 +123,8 @@ void vertex() {
 	}
 	depth = -1.0;
 	stand = 0.0;
-	if (COLOR.a < 0.01) {
+	wet_sheet = 1.0 - COLOR.r;
+	if (COLOR.r < 0.5) {
 		float w = water[0];
 		for (int i = 0; i < 5; i++) {
 			w = mix(w, water[i + 1], smoothstep(0.35, 0.65, (map.x - line_x[i]) / (line_x[i + 1] - line_x[i])));
@@ -126,10 +132,8 @@ void vertex() {
 		float level = -15.0 + (w - 0.15) * 6.5;
 		depth = level - h;
 		stand = level + 15.0;
-		if (depth > 0.0) {
-			h = level;
-			slope = vec2(0.0);
-		}
+		h = level;
+		slope = vec2(0.0);
 	}
 	VERTEX.y = h * lift;
 	// Light from the upper left of the field, as the original's relief.
@@ -139,6 +143,10 @@ void vertex() {
 // The browser blends and shades in display colours; with the linear tone
 // mapper this renderer passes colours straight through, so do the same.
 void fragment() {
+	bool sheet = wet_sheet > 0.5;
+	if (sheet && stand < 0.05) {
+		discard;
+	}
 	vec4 g = texture(ground, UV);
 	vec3 e = texture(earth, map / 32.0).rgb;
 	vec3 c = mix(e, g.rgb, g.a);
@@ -146,18 +154,21 @@ void fragment() {
 	// painter's few tones rather than a smooth 3D gradient.
 	float l = floor(shade * 12.0 + 0.5) / 12.0;
 	c *= l;
-	if (depth > 0.0) {
+	if (sheet) {
 		// Shallow it is mud with the boards showing through; deeper, grey water
 		// with a few slow glints.
 		vec3 wet = mix(vec3(0.20, 0.155, 0.11), vec3(0.235, 0.225, 0.185), smoothstep(1.2, 3.2, stand));
 		float swell = sin(map.y * 0.13 + map.x * 0.31 + TIME * 0.35) + sin(map.y * 0.047 - map.x * 0.22 - TIME * 0.21)
 			+ sin(map.y * 0.71 - map.x * 0.08 + TIME * 0.5);
 		wet += (step(2.1, swell) * 0.09 + step(1.0, swell) * 0.03) * smoothstep(0.8, 2.6, depth);
-		c = mix(c, wet, clamp(0.35 + stand * 0.2, 0.0, 0.95));
+		c = mix(c, wet, clamp(0.35 + stand * 0.2, 0.0, 0.95) * (1.0 - smoothstep(0.35, 0.65, texture(trees, UV).a)));
 	}
 	ALBEDO = c * tint;
 }
 "
+
+## No water stands higher than this (the shader's level at its fullest).
+const WATER_TOP := -9.4
 
 ## The fire step (a firing ledge along the enemy-facing wall): its centre lies
 ## STEP_OFFSET units from the trench line, STEP_WIDTH wide, STEP_HEIGHT high.
@@ -602,6 +613,7 @@ static func build() -> ArrayMesh:
 			n += 6
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
+	_add_water_sheet(vertices, uvs, colours, indices)
 	arrays[Mesh.ARRAY_VERTEX] = vertices
 	arrays[Mesh.ARRAY_TEX_UV] = uvs
 	arrays[Mesh.ARRAY_COLOR] = colours
@@ -609,6 +621,25 @@ static func build() -> ArrayMesh:
 	var mesh := ArrayMesh.new()
 	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
 	return mesh
+
+
+## The sheet of water: the trenches' own grid squares over again, marked for
+## the shader (COLOR.r = 0), which lays them flat at the water's level.
+static func _add_water_sheet(vertices: PackedVector3Array, uvs: PackedVector2Array, colours: PackedColorArray, indices: PackedInt32Array) -> void:
+	var H := heights
+	var copy := {}
+	for j in ny - 1:
+		for i in nx - 1:
+			var a := j * nx + i
+			if minf(minf(H[a], H[a + 1]), minf(H[a + nx], H[a + nx + 1])) > WATER_TOP:
+				continue
+			for k: int in [a, a + 1, a + nx, a + 1, a + nx + 1, a + nx]:
+				if not copy.has(k):
+					copy[k] = vertices.size()
+					vertices.append(vertices[k])
+					uvs.append(uvs[k])
+					colours.append(Color(0.0, 0.5, 0.5, 0.0))
+				indices.append(copy[k])
 
 
 static func make_material() -> ShaderMaterial:

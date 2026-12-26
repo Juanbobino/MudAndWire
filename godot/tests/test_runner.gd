@@ -274,6 +274,10 @@ func _test_terrain() -> void:
 	var image := Image.new()
 	check(image.load_svg_from_string(art, 1.0) == OK and image.get_width() == 475, "ground art renders")
 	check(MapArt.ground_key() == MapArt.ground_key(), "ground key is stable")
+	var colours: PackedColorArray = mesh.surface_get_arrays(0)[Mesh.ARRAY_COLOR]
+	var land := TrenchTerrain.nx * TrenchTerrain.ny
+	check(colours.size() > land and colours[land].r == 0.0 and colours[land - 1].r == 1.0, "the trenches carry their own sheet of water")
+	check(image.load_svg_from_string(MapArt.trees_document(), 1.0) == OK and image.get_width() == 1900, "the trees are drawn apart for the water")
 
 
 ## Runs the simulation for up to `seconds`, stopping early when `until` returns true.
