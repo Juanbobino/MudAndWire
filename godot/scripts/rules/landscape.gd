@@ -16,12 +16,18 @@ const HOLD := Vector2(2.4, 4.4)
 const REACH := 42.0
 ## Most cover stops on one crossing.
 const STOPS := 2
-## Chance a man uses cover at all.
-const TAKES_COVER := 0.85
+## When no cover lies within REACH of his next bound, how much further he looks.
+const FAR_REACH := 1.6
+## How much a trunk is worth over a hole (map units nearer his line): there
+## are few of them, and a man behind one is plainly behind something.
+const TRUNK_DRAW := 22.0
 ## How much harder a man in cover is to hit.
 const COVER_HIT := 0.3
 ## How far back from a trunk a man kneels, so that it stands before him.
-const BEHIND_TRUNK := 13.0
+const BEHIND_TRUNK := 8.5
+## How far toward the near lip of a hole he crouches (share of its depth):
+## the lip hides him from the shoulders down.
+const NEAR_LIP := 0.3
 ## Room a man lying down needs, along and across his way.
 const ELBOW_ROOM := Vector2(26.0, 13.0)
 
@@ -87,7 +93,7 @@ static func plant(random: RandomNumberGenerator) -> Array:
 		trees.append({"x": p.x, "y": p.y, "kind": kind, "h": height,
 			"lean": random.randf_range(-0.25, 0.25), "seed": random.randi() & 0xffffff})
 	# No man's land: what is left of a wood that stood across it.
-	for i in 11:
+	for i in 17:
 		var p := Vector2(random.randf_range(XS[2] + 75, XS[3] - 75), random.randf_range(25, 495))
 		var r := random.randf()
 		add.call(p, "snag" if r < 0.45 else ("stump" if r < 0.8 else "log"), random.randf_range(26, 46) if r < 0.45 else random.randf_range(6, 12))
@@ -164,13 +170,14 @@ func holes() -> Array:
 
 
 ## Where a man going from `from` to `to` will take cover on the way: up to
-## STOPS points, in the order he reaches them, each [x, y, seconds]. He keeps
-## clear of the places in `taken`, where others will lie.
+## STOPS points, in the order he reaches them, each [x, y, seconds, pose], and
+## true after that when he is down in a hole. He keeps clear of the places in
+## `taken`, where others will lie.
 func plan_cover(from: Vector2, to: Vector2, id: int, most := STOPS, taken: Array = []) -> Array:
 	var random := RandomNumberGenerator.new()
 	random.seed = id * 7919 + int(from.y * 13.0) + int(G.get("seconds", 0.0))
 	var creeping := most > STOPS
-	if random.randf() > TAKES_COVER and not creeping or most == 0:
+	if most == 0:
 		return []
 	var span := to.x - from.x
 	if absf(span) < 1.0:
@@ -186,10 +193,10 @@ func plan_cover(from: Vector2, to: Vector2, id: int, most := STOPS, taken: Array
 		var along := (p.x - from.x) / span
 		var line_y := lerpf(from.y, to.y, along)
 		var off := absf(p.y - line_y)
-		if off > REACH:
+		if off > REACH * FAR_REACH:
 			continue
-		# Down against the side of the hole that faces the enemy.
-		candidates.append([p + Vector2(dir * float(h[2]) * 0.35, random.randf_range(-0.3, 0.3) * float(h[3])), along, off, "prone"])
+		# Crouched down in it, helmet and rifle over the side facing the enemy.
+		candidates.append([p + Vector2(dir * float(h[2]) * 0.2, float(h[3]) * NEAR_LIP), along, off, "kneel", true])
 	for t in trees():
 		if t.kind not in ["snag", "stump", "log"]:
 			continue
@@ -198,26 +205,28 @@ func plan_cover(from: Vector2, to: Vector2, id: int, most := STOPS, taken: Array
 			continue
 		var along := (p.x - from.x) / span
 		var off := absf(p.y - lerpf(from.y, to.y, along))
-		if off > REACH:
+		if off > REACH * FAR_REACH:
 			continue
-		# Behind the trunk, from where the enemy is.
-		candidates.append([p - Vector2(dir * (7.0 if t.kind == "log" else BEHIND_TRUNK), 0.0), along, off, "prone" if t.kind == "log" else "kneel"])
+		# Behind the trunk, from where the enemy is, and a shade beyond it, so
+		# that it stands in front of him.
+		candidates.append([p - Vector2(dir * (7.0 if t.kind == "log" else BEHIND_TRUNK), 2.0), along, off - TRUNK_DRAW, "prone" if t.kind == "log" else "kneel", false])
 	var stops: Array = []
 	for k in most:
 		var best = null
 		var best_score := INF
 		for c in candidates:
 			var along: float = c[1]
-			if along < 0.08 + k * 0.9 / most or along > 0.08 + (k + 1) * 0.84 / most:
+			if along < 0.08 + k * 0.84 / most or along > 0.08 + (k + 1) * 0.84 / most:
 				continue
-			if _crowded(c[0], taken):
+			if _crowded(c[0], taken) or stops.any(func(q): return Vector2(q[0], q[1]).distance_to(c[0]) < ELBOW_ROOM.x):
 				continue
-			var score: float = c[2] + random.randf() * 14.0
+			# Beyond his reach only when there is nothing nearer.
+			var score: float = c[2] + random.randf() * 14.0 + (100.0 if c[2] > REACH else 0.0)
 			if score < best_score:
 				best_score = score
 				best = c
 		if best != null:
-			stops.append([best[0].x, best[0].y, random.randf_range(HOLD.x, HOLD.y) * (1.7 if creeping else 1.0), best[3]])
+			stops.append([best[0].x, best[0].y, random.randf_range(HOLD.x, HOLD.y) * (1.7 if creeping else 1.0), best[3], best[4]])
 		elif creeping:
 			# No hole on his way: flat on his belly in a fold of the ground.
 			var at := from.lerp(to, 0.08 + (k + random.randf_range(0.3, 0.8)) * 0.84 / most)

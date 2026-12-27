@@ -32,6 +32,7 @@ func _ready() -> void:
 		_test_combat_rules,
 		_test_sight,
 		_test_trench_capture,
+		_test_trench_fight,
 		_test_enemy_assault,
 		_test_friendly_assault,
 		_test_artillery,
@@ -218,6 +219,11 @@ func _test_landscape() -> void:
 			break
 		stops = Game.landscape.plan_cover(Vector2(Config.XS[2] + 20, 258), Vector2(Config.XS[3] - 12, 258), 100 + k)
 	check(not stops.is_empty() and stops.size() <= Landscape.STOPS, "a man crossing no man's land finds cover on his way")
+	var hidden := func(c) -> bool:
+		if G.trees.any(func(t): return Vector2(t.x, t.y).distance_to(Vector2(c[0], c[1])) < 12.0):
+			return true
+		return Game.landscape.holes().any(func(h): return absf(c[0] - h[0]) < h[2] and absf(c[1] - h[1]) < h[3])
+	check(stops.all(hidden), "he lies in a hole or behind a trunk, not on bare ground")
 	check(stops.all(func(c): return c[0] > Config.XS[2] + 40 and c[0] < Config.XS[3] - 20), "his cover lies between the lines")
 	var back: Array = Game.landscape.plan_cover(Vector2(Config.XS[3] - 20, 258), Vector2(Config.XS[2] + 12, 258), 4)
 	check(back.size() <= Landscape.STOPS, "an enemy crossing the other way plans cover too")
@@ -382,6 +388,96 @@ func _test_trench_capture() -> void:
 	guns.queue_free()
 	check(G.assault[0] == null and G.sides[0].cool.attack > 0, "the assault ends and the company rests")
 	check(G.men.filter(func(x): return x.side == 0 and x.t == 3 and x.role == "line").size() == ids.size(), "the attackers hold the captured line")
+
+
+## A fight for the enemy front line (or ours), so many against so many, with
+## everybody else well out of the way.
+func _stage_fight(side: int, men: int, foes: int) -> Dictionary:
+	Game.new_game("classic", "line")
+	Game.vision.real_throttle = false
+	var G := Game.G
+	G.ai.timer = 100000.0
+	G.nextShell = 100000.0
+	var to: int = 3 if side == 0 else 2
+	var others: Array = G.men.filter(func(s): return s.side != side)
+	for k in others.size():
+		others[k].t = to if k < foes else (5 if side == 0 else 0)
+	var party: Array = G.men.filter(func(s): return s.side == side and s.role == "line").slice(0, men)
+	for s in party:
+		s.t = 2 if side == 0 else 3
+	Game.combat.launch(side, party.map(func(s): return s.id))
+	var a: Dictionary = G.assault[side]
+	a.pos = 1.0
+	Game.combat.begin_trench_fight(side, a)
+	return a
+
+
+func _test_trench_fight() -> void:
+	check(TrenchFight.breaks(4, 8, 5) and not TrenchFight.breaks(4, 8, 4) and not TrenchFight.breaks(5, 8, 6),
+		"a side breaks when half its men are down and it is outnumbered, not before")
+	check(not TrenchFight.breaks(1, 1, 3), "a man alone from the start fights to the end")
+	for side in 2:
+		var a := _stage_fight(side, 8, 6)
+		var G := Game.G
+		var F0: int = G.F
+		check(a.began[side] == 8 and a.began[1 - side] == 6, "both sides are counted as the fight begins")
+		run_for(4.0)
+		check(a.bouts.size() >= 4, "the men pair off")
+		var apart := true
+		for b in a.bouts:
+			for c in a.bouts:
+				apart = apart and (b == c or absf(b.y - c.y) > 25.0)
+		check(apart, "each pair has its own stretch of trench")
+		var floor_ok := true
+		var jumped := false
+		var last := {}
+		for i in 1600:
+			Game.tick(0.05)
+			if G.F != F0 or a.returning or G.assault[side] == null:
+				break
+			for s in Game.fight.attackers(a) + Game.fight.defenders(a):
+				var p := Game.pos_of(s)
+				floor_ok = floor_ok and absf(p.x - Game.trench_x_at(a.to, p.y)) <= 12.5
+				if last.has(s.id):
+					jumped = jumped or last[s.id].distance_to(Vector2(p.x, p.y)) > 8.0
+				last[s.id] = Vector2(p.x, p.y)
+		check(floor_ok, "they fight on the floor of the trench")
+		check(not jumped, "nobody jumps from place to place in the fight")
+		var r = G.fightReport
+		check(r != null, "the fight comes to an end, and says why")
+		var loser: int = 1 if r.won else 0
+		check(r.left[loser] == 0 or TrenchFight.breaks(r.left[loser], r.began[loser], r.left[1 - loser]), "the loser had broken by the rule on the screen")
+		check((G.F != F0) == (loser != side), "the trench goes to the side that did not break")
+		check(Hud.outcome_text(r).contains("broke") or Hud.outcome_text(r).contains("standing"), "the outcome is put in words")
+	# The losers of a trench run for the next.
+	for side in 2:
+		var a := _stage_fight(side, 8, 6)
+		var G := Game.G
+		var men := Game.fight.defenders(a)
+		G.noQuarterUntil = 999
+		for k in men.size():
+			men[k].role = "line"
+			men[k].melee.y = [100.0, 200.0, 240.0, 280.0, 320.0, 450.0][k]
+		Game.combat.capture(side, a, Game.fight.attackers(a))
+		var open: Array = G.retreats.filter(func(r): return r.has("scramble"))
+		check(G.retreats.size() == 6 and open.size() == 4, "men in the middle run over the open, those at the ends by the connection")
+		for r in open:
+			check(Combat.path_length_of(r.path) < 260.0, "straight back, not the long way round")
+		var from := Game.pos_of(men[1])
+		run_for(0.1)
+		var after := Game.pos_of(men[1])
+		check(Vector2(from.x, from.y).distance_to(Vector2(after.x, after.y)) < 6.0, "he starts from where he fought")
+		run_for(14.0)
+		var back: int = a.to + (1 if side == 0 else -1)
+		check(men.all(func(s): return not s.alive or s.wounded or (s.t == back and s.role in ["line", "mg"])), "they reach the next trench and hold it")
+		check(G.men.all(func(s): return not s.alive or s.get("melee") == null), "and the victors go to their places in the one they took")
+	# Men who fall back over no man's land run straight home.
+	var a := _stage_fight(0, 6, 6)
+	var man: Dictionary = Game.fight.attackers(a)[0]
+	var p0 := Game.pos_of(man)
+	Game.combat.withdraw_from_trench(0, a)
+	var p1 := Game.pos_of(man)
+	check(Vector2(p0.x, p0.y).distance_to(Vector2(p1.x, p1.y)) < 1.0 and p1.frame == "run", "a beaten attacker turns where he stands and runs")
 
 
 func _test_enemy_assault() -> void:

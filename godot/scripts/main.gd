@@ -327,6 +327,8 @@ func _parse_capture_args() -> void:
 			_save_fall_strip(arg.get_slice("=", 1))
 		if arg.begins_with("--cover-strip="):
 			_save_cover_strip(arg.get_slice("=", 1))
+		if arg.begins_with("--melee-strip="):
+			_save_melee_strip(arg.get_slice("=", 1))
 		if arg.begins_with("--climb-strip="):
 			_save_climb_strip(arg.get_slice("=", 1))
 		if arg.begins_with("--hover="):
@@ -475,6 +477,24 @@ func _parse_capture_args() -> void:
 		Game.G.dayMinute = 720.0
 		Game.select_trench(Game.G.F)
 		Game.combat.order_attack()
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--assault="):
+			# --assault=SIDE,PACE,POS[,MEN,FOES]: that side's assault already so
+			# far across, with so many men against so many.
+			var part := arg.get_slice("=", 1).split(",")
+			var side := int(part[0])
+			var men: Array = Game.in_t(Game.G.F + side, side).filter(func(s): return s.role == "line")
+			if part.size() > 4:
+				var foes: Array = Game.G.men.filter(func(s): return s.side != side and s.role in ["line", "mg"])
+				for k in foes.size():
+					foes[k].t = Game.G.F + 1 - side if k < int(part[4]) else (5 if side == 0 else 0)
+				men = Game.G.men.filter(func(s): return s.side == side and s.role == "line").slice(0, int(part[3]))
+				for s in men:
+					s.t = Game.G.F + side
+			Game.G.dayMinute = 720.0
+			Game.G.ai.timer = 100000.0
+			Game.combat.launch(side, men.map(func(s): return s.id), null, part[1])
+			Game.G.assault[side].pos = float(part[2])
 	if _capture.has("enemy"):
 		Game.G.dayMinute = 720.0
 		Game.G.ai.timer = _capture.enemy
@@ -637,6 +657,12 @@ func _parse_capture_args() -> void:
 		if arg.begins_with("--bearer="):
 			# --bearer=trench|field: a bearer's whole trip, close up.
 			await _capture_bearer(arg.get_slice("=", 1))
+	if "--when-decided" in OS.get_cmdline_user_args():
+		# The fight for the trench, run on fast until somebody breaks.
+		for i in 1200:
+			if Game.G.get("fightReport") != null:
+				break
+			Game.tick(0.05)
 	var series := 0
 	var gap := 0.25
 	for arg in OS.get_cmdline_user_args():
@@ -1110,6 +1136,23 @@ func _save_cover_strip(path: String) -> void:
 				img.convert(Image.FORMAT_RGBA8)
 				# Set on one ground line, as in the game.
 				var at := Vector2(i * 130 + 60, row * 100 + 85) + Vector2(f.offset.x, -f.offset.y) - Vector2(img.get_size()) * 0.5
+				out.blend_rect(img, Rect2i(Vector2i.ZERO, img.get_size()), Vector2i(at.round()))
+			row += 1
+	out.resize(out.get_width() * 2, out.get_height() * 2, Image.INTERPOLATE_NEAREST)
+	out.save_png(path)
+
+
+## Every move of the bayonet fight, both sides.
+func _save_melee_strip(path: String) -> void:
+	var out := Image.create(SoldierView.MELEE_FRAMES * 130, 8 * 100, false, Image.FORMAT_RGBA8)
+	out.fill(Color(0.47, 0.39, 0.31))
+	var row := 0
+	for team in ["blue", "red"]:
+		for move in SoldierView.MELEE:
+			for i in SoldierView.MELEE_FRAMES:
+				var f: Dictionary = SoldierView.melee_frame(team, move, i)
+				var img: Image = f.texture.get_image()
+				var at := Vector2(i * 130 + 50, row * 100 + 85) + Vector2(f.offset.x, -f.offset.y) - Vector2(img.get_size()) * 0.5
 				out.blend_rect(img, Rect2i(Vector2i.ZERO, img.get_size()), Vector2i(at.round()))
 			row += 1
 	out.resize(out.get_width() * 2, out.get_height() * 2, Image.INTERPOLATE_NEAREST)

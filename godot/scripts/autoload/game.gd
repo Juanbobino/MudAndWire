@@ -47,6 +47,7 @@ var campaign := Campaign.new()
 var life := TrenchLife.new()
 var mutiny := Mutiny.new()
 var landscape := Landscape.new()
+var fight := TrenchFight.new()
 ## While true (the journal is open) the battlefield clock is held, as in the original's dispatches.
 var held := false
 
@@ -780,6 +781,10 @@ func pos_of(s: Dictionary) -> Dictionary:
 		var x := combat.assault_edge_x(stage.from, from, dir)
 		var p := clampf(stage.age / stage.dur, 0.0, 1.0)
 		return {"x": from.x + (x - from.x) * p, "y": from.y, "walk": p < 1.0 and absf(x - from.x) > 0.1, "flip": false}
+	if s.get("melee") != null:
+		var close: Dictionary = fight.position(s)
+		if not close.is_empty():
+			return close
 	if s.role in DUTY_ROLES:
 		var duty := duties.pos_override(s)
 		if not duty.is_empty():
@@ -806,11 +811,12 @@ func pos_of(s: Dictionary) -> Dictionary:
 	if s.role == "retreat":
 		for r in G.retreats:
 			if r.id == s.id:
-				var q := Combat.route_point(r.path, r.age / r.duration)
+				var f := Combat.walked(r)
+				var q := Combat.route_point(r.path, f)
 				# Facing the way he goes.
-				var ahead := Combat.route_point(r.path, r.age / r.duration + 0.02)
+				var ahead := Combat.route_point(r.path, f + 0.02)
 				var flip: bool = (ahead.x - q.x) * dir < 0.0 if absf(ahead.x - q.x) > 0.05 else true
-				return {"x": q.x, "y": q.y, "walk": r.age >= 0.0, "flip": flip, "frame": r.get("gait", "")}
+				return {"x": q.x, "y": q.y, "walk": r.age >= 0.0, "flip": flip, "frame": "stoop" if r.has("scramble") and r.age < r.scramble else r.get("gait", "")}
 	if s.role == "assault":
 		var a = G.assault[s.side]
 		if a != null:
@@ -826,7 +832,7 @@ func pos_of(s: Dictionary) -> Dictionary:
 				# Filing up the sap: walking, sunk to the shoulders in it.
 				return {"x": position.x, "y": position.y, "walk": true, "cover": true, "flip": a.returning}
 			return {"x": position.x, "y": position.y, "walk": position.get("walk", false) if a.engaged else not cover,
-				"cover": cover, "flip": a.returning, "frame": position.get("frame", "")}
+				"cover": cover, "hole": position.get("hole", false), "flip": a.returning, "frame": position.get("frame", "")}
 	if s.role == "move":
 		for m in G.moves:
 			var j: int = m.ids.find(s.id)
@@ -845,12 +851,6 @@ func pos_of(s: Dictionary) -> Dictionary:
 		var seated := life.idle_position(s, base)
 		if not seated.is_empty():
 			return seated
-		var fight = G.assault[1 - s.side]
-		if fight != null and fight.engaged and fight.to == s.t and not s.wounded:
-			var phase: float = fmod(fight.engageTime + s.id * 0.83, 5.8)
-			var step := sin(phase / 1.8 * PI) if phase < 1.8 else 0.0
-			return {"x": base.x + (-5.0 if s.side == 0 else 5.0) + step * (2.0 if s.side == 0 else -2.0),
-				"y": base.y + step * 5.0, "walk": phase < 1.8, "flip": false}
 	return {"x": base.x, "y": base.y, "walk": false, "flip": false}
 
 

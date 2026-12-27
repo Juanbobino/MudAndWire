@@ -642,62 +642,20 @@ func _gripping(s: Dictionary, pose: Dictionary) -> Dictionary:
 	return held
 
 
-## In the fight for a trench, men face each other crouched with bayonets
-## fixed; a man striking lunges at his opponent and back (Combat.strike).
+## In the fight for a trench a man is on guard with the bayonet, or in the
+## middle of a blow or a parry (TrenchFight, SoldierView.melee_frame).
 func _hand_to_hand(s: Dictionary, pose: Dictionary) -> Dictionary:
-	if rig.view == "top" or not Game.combat.in_close_fight(s):
+	if rig.view == "top" or pose.get("walk", false) or not Game.fight.fighting(s):
 		return pose
-	# Where the fight has him, not up on the fire step.
-	var base := Game.pos_of(s)
 	var shown := pose.duplicate()
-	shown.frame = "guard"
-	shown.walk = false
-	shown.x = base.x
-	shown.y = base.y
-	var me := Vector2(base.x, base.y)
-	var foe := Vector2.INF
-	for m in Game.G.men:
-		if m.side != s.side and Game.combat.in_close_fight(m):
-			var q := Game.pos_of(m)
-			var v := Vector2(q.x, q.y)
-			if me.distance_to(v) < me.distance_to(foe):
-				foe = v
-	var age: float = Game.G.seconds - float(s.get("meleeAt", -100.0))
-	# Every move is along the trench, so he stays down on its floor: his
-	# distance out from its centre-line is kept, only his place along it
-	# changes. Off the line, the trench walls would lift him up onto the top.
-	var t: int = _fight_trench(s)
-	var off: float = base.x - Game.trench_x_at(t, base.y)
-	var along := func(y: float) -> Vector2: return Vector2(Game.trench_x_at(t, y) + off, y)
-	if age < LUNGE:
-		foe = Vector2(s.meleeX, s.meleeY)
-		var dy := foe.y - me.y
-		var reach := minf(maxf(0.0, absf(dy) - 4.0), 10.0) * sin(PI * age / LUNGE) - GUARD_BACK * (1.0 - sin(PI * age / LUNGE))
-		var at: Vector2 = along.call(me.y + signf(dy if dy != 0.0 else 1.0) * reach)
-		shown.x = at.x
-		shown.y = at.y
-	if foe != Vector2.INF:
-		var faces_right := foe.x > me.x
-		shown.flip = faces_right == (s.side == 1)
-		if age >= LUNGE:
-			# On guard a pace back along the trench from his man.
-			var dy2 := foe.y - me.y
-			var back: Vector2 = along.call(shown.y - signf(dy2 if dy2 != 0.0 else 1.0) * GUARD_BACK)
-			shown.x = back.x
-			shown.y = back.y
+	var act: String = s.melee.act
+	var age: float = Game.G.seconds - float(s.melee.actAt)
+	if act != "" and age < SoldierView.MELEE_TIME[act]:
+		shown.frame = "melee/%s/%.3f" % [act, age / SoldierView.MELEE_TIME[act]]
+	else:
+		# Never quite still, each man in his own time.
+		shown.frame = "melee/guard/%.3f" % fmod(Game.G.seconds / SoldierView.MELEE_TIME.guard + s.id * 0.37, 1.0)
 	return shown
-
-
-## The trench a man in the close fight is fighting in.
-func _fight_trench(s: Dictionary) -> int:
-	var a = Game.G.assault[s.side] if s.role == "assault" else null
-	return int(a.to) if a != null else clampi(int(s.t), 0, Config.XS.size() - 1)
-
-
-## Seconds of a bayonet lunge, out and back.
-const LUNGE := 0.55
-## How far back from his opponent a man stands on guard (map units).
-const GUARD_BACK := 5.0
 
 
 func _climb_spot(pose: Dictionary) -> Array:
@@ -752,7 +710,7 @@ const TO_GUN_TIME := 0.5
 ## Only what the camera sees counts: the gun stands above him on the parapet.
 func _to_the_grips(s: Dictionary, view: SoldierView, pose: Dictionary, delta: float) -> void:
 	var index := int(s.get("mgGun", 0))
-	var working: bool = rig.view != "top" and s.role == "mg" and not s.wounded and not pose.get("walk", false) \
+	var working: bool = rig.view != "top" and s.role == "mg" and s.get("melee") == null and not s.wounded and not pose.get("walk", false) \
 		and s.t >= 0 and Game.combat.guns(s.t).any(func(g): return g.index == index and not g.mgDestroyed) \
 		and Game.gun_crew(s.t, index).find(s) == 0
 	if working:
@@ -772,7 +730,7 @@ func _to_the_grips(s: Dictionary, view: SoldierView, pose: Dictionary, delta: fl
 ## - an enemy rifleman does the same on his side of the field, taking a
 ##   moment to step up and down (SoldierView.step_up).
 func _presented(s: Dictionary, pose: Dictionary) -> Dictionary:
-	if rig.view == "top" or s.role != "line" or s.wounded or pose.get("walk", false) or s.t < 0 or s.t >= Config.XS.size() \
+	if rig.view == "top" or s.role != "line" or s.get("melee") != null or s.wounded or pose.get("walk", false) or s.t < 0 or s.t >= Config.XS.size() \
 			or pose.get("grip", false):
 		return pose
 	if absf(pose.x - Game.trench_x_at(s.t, pose.y)) > 6.0 or pose.get("frame", "") == "cards":

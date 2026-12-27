@@ -1083,6 +1083,7 @@ func _build_morale_guide() -> void:
 		["Isolation, lost trench", "Cut-off front: −%s per 180 s. Losing a trench: −%s. A failed attack costs its casualties, with no extra fixed deduction." % [v.call(1), v.call(12)]],
 		["Rest and rotation", "Rear and aid-post rest restores up to +3.3 personal points per 60 s, scaled by meals and NCO support. Rotation enables rest; it grants no instant bonus."],
 		["Rations and post", "With food, no hunger and no enemy assault: +1 company point per 180 s, up to 75. Post usually brings +1 every third day if the route is open."],
+		["The fight for a trench", "Men pair off with the bayonet; spare men double up on an opponent. A side runs once half the men it began with are down and it is outnumbered. Strength in each fight comes from morale, fatigue and experience; a defender gains from an undamaged, finished trench and from standing to, and uncut wire weakens the attacker by up to 30%."],
 		["Victory and raids", "Capture: +10 company points. Repulse: +6. A successful raid: +3 company points and +4 personal points to the survivors."],
 	]
 	for r in rows:

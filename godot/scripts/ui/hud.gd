@@ -71,6 +71,11 @@ static func _chip(fill: Color, border: Color, radius: int, pad_x: float, pad_y: 
 	return p
 
 
+## The fight for a trench: who is winning, and why (TrenchFight).
+var fight_panel: PanelContainer
+var fight_label: RichTextLabel
+
+
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
@@ -202,6 +207,14 @@ func _ready() -> void:
 	var shoot := UiTheme.make_button("Shoot", "small", func(): Game.prisoners.execute())
 	shoot.tooltip_text = "Company morale falls hard, the men who do it never forget it, Battalion may hear of it, and for a week the enemy gives no quarter."
 	prisoner_row.add_child(shoot)
+
+	fight_panel = _chip(Color(23 / 255.0, 25 / 255.0, 20 / 255.0, 0.94), Color("#c5ac66"), 5, 16, 9)
+	fight_panel.visible = false
+	add_child(fight_panel)
+	fight_label = UiTheme.rich("", 14, Color("#f4e7be"))
+	fight_label.fit_content = true
+	fight_label.autowrap_mode = TextServer.AUTOWRAP_OFF
+	fight_panel.add_child(fight_label)
 
 	command_panel = CommandPanel.new()
 	command_panel.visible = false
@@ -395,6 +408,7 @@ func _process(delta: float) -> void:
 	_refresh_speed()
 	_refresh_pause()
 	_refresh_raid()
+	_refresh_fight()
 	_refresh_prisoners()
 	aim_hint.visible = _aiming != ""
 	if aim_hint.visible:
@@ -424,7 +438,7 @@ func _process(delta: float) -> void:
 	toast_panel.modulate.a = clampf(_toast_time / 0.3, 0.0, 1.0)
 	# Under whichever bar stands there already.
 	var top := 60.0
-	for bar: Control in [raid_panel, prisoner_panel, aim_hint, tour, recenter_hint]:
+	for bar: Control in [raid_panel, fight_panel, prisoner_panel, aim_hint, tour, recenter_hint]:
 		if bar.visible:
 			top = maxf(top, bar.position.y + bar.size.y + 8.0)
 	toast_panel.position = Vector2((size.x - toast_panel.size.x) / 2.0, top)
@@ -577,7 +591,74 @@ func _refresh_prisoners() -> void:
 	prisoner_label.text = "[b]%s[/b] · taken in the %s · sent back in %ds unless you decide" % [
 		"1 PRISONER" if c.n == 1 else "%d PRISONERS" % c.n, Game.tn(c.t), ceili(maxf(0.0, Prisoners.DECIDE - (Game.G.seconds - float(c.at))))]
 	prisoner_panel.reset_size()
-	prisoner_panel.position = Vector2((size.x - prisoner_panel.size.x) / 2.0, 150 if raid_panel.visible else 104)
+	prisoner_panel.position = Vector2((size.x - prisoner_panel.size.x) / 2.0, maxf(104.0, fight_panel.position.y + fight_panel.size.y + 8.0) if fight_panel.visible else (150.0 if raid_panel.visible else 104.0))
+
+
+const OURS := "#a9bd6a"
+const THEIRS := "#c9826a"
+
+## The fight for a trench: the men left on both sides, where each will break,
+## our chances and what they rest on; then, for a while, how it ended.
+func _refresh_fight() -> void:
+	var a = Game.fight.going_on()
+	var r = Game.G.get("fightReport")
+	var text := ""
+	if a != null and a.began[0] > 0 and a.began[1] > 0:
+		text = fight_text(a)
+	elif r != null and Game.G.seconds - float(r.at) < TrenchFight.REPORTED:
+		text = outcome_text(r)
+	fight_panel.visible = text != "" and not dispatch.visible
+	if text == "":
+		return
+	if fight_label.text != text:
+		fight_label.text = text
+		UiTheme.settle(fight_panel)
+		fight_panel.reset_size()
+	fight_panel.position = Vector2((size.x - fight_panel.size.x) / 2.0, 104.0 if raid_panel.visible else 58.0)
+
+
+static func fight_text(a: Dictionary) -> String:
+	var left := [Game.fight.of_side(a, 0).size(), Game.fight.of_side(a, 1).size()]
+	var chance := roundi(Game.fight.odds(a) * 100.0)
+	var why := Game.fight.reasons(a)
+	var points: Array[String] = []
+	points.append_array(why.good.map(func(w): return "[color=%s]+ %s[/color]" % [OURS, w]))
+	points.append_array(why.bad.map(func(w): return "[color=%s]– %s[/color]" % [THEIRS, w]))
+	return "[center][b]FIGHT FOR %s %s[/b]\n[font_size=18][color=%s]Our men %d  %s[/color]      [color=%s]%s  %d Enemy[/color][/font_size]\n%s\n[font_size=12]Man to man, ours win %d in 100%s[/font_size][/center]" % [
+		"THE" if a.side == 0 else "OUR", Game.tn(a.to).to_upper(), OURS, left[0], _pips(left[0], a.began[0], false), THEIRS, _pips(left[1], a.began[1], true), left[1],
+		_standing(a, left), chance, "" if points.is_empty() else "  ·  " + "  ".join(points)]
+
+
+## A mark for every man a side began with: whole while he stands, hollow once
+## he is down, with a bar where the side breaks.
+static func _pips(left: int, began: int, mirrored: bool) -> String:
+	var marks: Array[String] = []
+	var at := TrenchFight.breaking_point(began)
+	for k in maxi(began, left):
+		if k == at and at > 0:
+			marks.append("[color=#f4e7be]|[/color]")
+		marks.append("▮" if k < left else "▯")
+	if mirrored:
+		marks.reverse()
+	return "".join(marks)
+
+
+## What each side still needs, in a sentence.
+static func _standing(a: Dictionary, left: Array) -> String:
+	var need := [0, 0]
+	for side in 2:
+		# Losses that would break the other side as things stand.
+		var foe := 1 - side
+		need[side] = left[foe] - mini(TrenchFight.breaking_point(a.began[foe]), left[side] - 1)
+	var them := "They run if they lose %d more" % need[0]
+	var us := "ours if we lose %d more" % need[1]
+	return "%s  ·  %s" % [them, us]
+
+
+static func outcome_text(r: Dictionary) -> String:
+	var head := ("TRENCH TAKEN" if r.won else "ATTACK FAILED") if r.side == 0 else ("ATTACK THROWN BACK" if r.won else "TRENCH LOST")
+	var why := String(r.why)
+	return "[center][b][color=%s]%s[/color][/b]\n%s[/center]" % [OURS if r.won else THEIRS, head, why.left(1).to_upper() + why.substr(1)]
 
 
 ## The night raid's bar (the original's .raid-hud): objective, phase, alert and flares.

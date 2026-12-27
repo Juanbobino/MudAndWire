@@ -405,16 +405,6 @@ func fire_rifle_round(shooter: Dictionary, target: Dictionary) -> void:
 	if not Game.vision.can_target(shooter, target):
 		return
 	if face_to_face(shooter, target):
-		# Inside the trench, man to man: the bayonet, not a shot. The same
-		# chance of bringing him down as the round would have had.
-		var at := Game.pos_of(shooter)
-		var to := Game.pos_of(target)
-		var reach := Vector2(to.x - at.x, to.y - at.y).length()
-		var odds := clampf(0.32 * (1.0 - reach / 720.0) * (0.72 if Game.is_rain() else 1.0) * (0.68 if Game.is_night() else 1.0), 0.08, 0.34)
-		var nerve := 0.35 + 0.65 * Game.soldier_morale(shooter) / 100.0 if shooter.side == 0 else 1.0
-		strike(shooter, target)
-		if Game.rng.randf() < odds * nerve * fog_hit():
-			casualty(target, to.x, to.y, "with the bayonet in the trench fighting")
 		return
 	if shooter.rounds <= 0:
 		return
@@ -451,27 +441,19 @@ func face_to_face(a: Dictionary, b: Dictionary) -> bool:
 
 
 ## Whether a man is in the hand-to-hand fight for a trench: an attacker who
-## has got into it, or a defender of a trench the enemy has got into.
+## has got into it, or a defender of a trench the enemy has got into (TrenchFight).
 func in_close_fight(s: Dictionary) -> bool:
-	if not s.alive or s.wounded:
-		return false
-	if assault_in_trench(s):
-		return G.assault[s.side].engaged
-	var a = G.assault[1 - s.side]
-	return a != null and a.engaged and not a.returning and s.role == "line" and s.t == a.to
+	return Game.fight.fighting(s)
 
 
-## A man lunges at another with the bayonet (shown by Battlefield).
-func strike(striker: Dictionary, target: Dictionary) -> void:
-	var to := Game.pos_of(target)
-	striker.meleeAt = G.seconds
-	striker.meleeX = to.x
-	striker.meleeY = to.y
+## A man goes for another with the bayonet (shown by Battlefield).
+func strike(striker: Dictionary, _target: Dictionary) -> void:
 	striker.visionFiredAt = G.seconds
 	Game.vision.invalidate()
 
 
-## Ports rifleCombatStep(): during an assault each side fires one aimed round every 2-3 s.
+## Ports rifleCombatStep(): during an assault each side fires one aimed round
+## every 2-3 s, until the attackers are in the trench and it is the bayonet.
 func rifle_combat_step(step: float) -> void:
 	for side in 2:
 		G.rifleClock[side] = maxf(0.0, G.rifleClock[side] - step)
@@ -479,32 +461,31 @@ func rifle_combat_step(step: float) -> void:
 			continue
 		var targets := []
 		for a in G.assault:
-			if a == null:
+			if a == null or a.engaged:
 				continue
 			for id in a.ids:
 				var x = Game.by_id(id)
 				if x != null and x.alive and visible_combat_target(side, x):
 					targets.append(x)
 		for x in G.men:
-			if x.alive and x.side != side and x.role == "line" and visible_combat_target(side, x):
+			if x.alive and x.side != side and x.role == "line" and not in_close_fight(x) and visible_combat_target(side, x):
 				targets.append(x)
 		var shooters := []
 		var own = G.assault[side]
-		if own != null:
+		if own != null and not own.engaged:
 			for id in own.ids:
 				var x = Game.by_id(id)
 				if x != null and x.alive and not x.wounded:
 					shooters.append(x)
 		for a in G.assault:
-			if a != null:
+			if a != null and not a.engaged:
 				for x in Game.in_t(a.to, side):
 					if x.role == "line" and not x.wounded:
 						shooters.append(x)
 		if shooters.is_empty() or targets.is_empty():
 			G.rifleClock[side] = 0.45
 			continue
-		# A man out of rounds still has his bayonet in the trench fight.
-		var armed := shooters.filter(func(x): return x.rounds > 0 or in_close_fight(x))
+		var armed := shooters.filter(func(x): return x.rounds > 0)
 		if armed.is_empty():
 			G.rifleClock[side] = 1.0
 			continue
@@ -515,8 +496,7 @@ func rifle_combat_step(step: float) -> void:
 		var from := Game.pos_of(shooter)
 		var visible := targets.filter(func(x):
 			var p := Game.pos_of(x)
-			return Vector2(p.x - from.x, p.y - from.y).length() < 520.0 \
-				and (shooter.rounds > 0 or face_to_face(shooter, x)))
+			return Vector2(p.x - from.x, p.y - from.y).length() < 520.0)
 		if visible.is_empty():
 			G.rifleClock[side] = 0.7
 		else:
@@ -881,7 +861,16 @@ func forecast(men: Array) -> Dictionary:
 	if smoked(Config.XS[G.F], 260.0, Config.XS[to], 260.0):
 		why.append("smoke screens the crossing")
 	var rating := "FAVOURABLE" if readiness >= 0.76 else ("UNCERTAIN" if readiness >= 0.5 else "POOR")
-	return {"rating": rating, "why": " · ".join(why)}
+	return {"rating": rating, "why": " · ".join(why), "fight": fight_forecast(fit.size())}
+
+
+## How the fight for their trench is won, and what scouting says of the numbers.
+func fight_forecast(n: int) -> String:
+	var rule := "To take the trench, put down half its men and outnumber the rest: they will run. Yours run if the same happens to them."
+	var e = scouted_garrison()
+	if e == null:
+		return rule + " Nobody has counted who holds it."
+	return rule + " You send %d against %d–%d, and will lose some on the way over." % [n, e.lo, e.hi]
 
 
 func assault_x(a: Dictionary, p: float) -> float:
@@ -913,7 +902,7 @@ const PACES := {
 	"rush": {"name": "Rush", "time": 0.45, "thin": 0.8, "massed": 4.5, "stops": 0, "cover": 0.0,
 		"note": "Flat out, no stopping. Across before a thin garrison can take aim, but cut down by massed fire. The men arrive winded."},
 	"steady": {"name": "Steady", "time": 1.0, "thin": 1.0, "massed": 1.0, "stops": 2, "cover": 0.35,
-		"note": "At the walk, with a stop or two in shell holes. No great risk or gain either way."},
+		"note": "At the walk, with a stop or two in shell holes or behind trees. No great risk or gain either way."},
 	"cautious": {"name": "Cautious", "time": 1.7, "thin": 0.75, "massed": 0.36, "stops": 5, "cover": 0.5,
 		"note": "Bent low from hole to hole. The best hope against strong fire, but a long time in the open for a few good shots."},
 }
@@ -998,15 +987,17 @@ func assault_soldier_position(a: Dictionary, s: Dictionary) -> Dictionary:
 	var lane = a.lanes.get(s.id)
 	if lane == null:
 		return {"x": assault_x(a, a.pos), "y": 85.0 + int(a.slot.get(s.id, 0)) % 10 * 40.0}
+	if a.returning and lane.has("back"):
+		# Straight home from where he turned, at a run.
+		var turned := Vector2(lane.back[0], lane.back[1])
+		var home := Vector2(Game.trench_x_at(a.from, turned.y) + (14.0 if a.side == 0 else -14.0), turned.y)
+		var p := home.lerp(turned, clampf(a.pos / maxf(0.01, a.backPos), 0.0, 1.0))
+		return {"x": p.x, "y": p.y, "frame": "run"}
 	if a.engaged:
-		var phase: float = a.engageTime * 1.2 + s.id * 0.7
-		var step_phase: float = fmod(a.engageTime + s.id * 0.83, 5.8)
-		var direction := 1.0 if a.side == 0 else -1.0
-		# Pressing along the trench floor: a short shuffle forward and back,
-		# never up its walls.
-		var step := sin(step_phase / 1.8 * PI) if step_phase < 1.8 else 0.0
-		var y: float = lane.y + sin(phase) * 1.2 * step
-		return {"x": Game.trench_x_at(a.to, y) - direction * (7.0 - step * 2.0), "y": y, "walk": step_phase < 1.8}
+		var at: Dictionary = Game.fight.position(s)
+		if not at.is_empty():
+			return at
+		return {"x": lane.targetX, "y": lane.y, "walk": false}
 	if not lane.has("ladder"):
 		return _covered(lane, s.id, Vector2(lane.x, lane.y), Vector2(lane.targetX, lane.y), a.pos,
 			maxf(1.0, a.get("crossTime", 40.0)))
@@ -1122,7 +1113,8 @@ func _covered(lane: Dictionary, id: int, from: Vector2, to: Vector2, q: float, s
 			return {"x": p.x, "y": p.y, "frame": gait}
 		t -= leg
 		if t <= holds[k]:
-			return {"x": b.x, "y": b.y, "walk": false, "cover": true, "frame": stops[k][3] if stops[k].size() > 3 else "prone"}
+			return {"x": b.x, "y": b.y, "walk": false, "cover": true, "frame": stops[k][3] if stops[k].size() > 3 else "prone",
+				"hole": stops[k].size() > 4 and stops[k][4]}
 		t -= holds[k]
 	return {"x": to.x, "y": to.y}
 
@@ -1177,6 +1169,18 @@ func begin_retreat_walk(s: Variant, to: int, start: Dictionary, target: Dictiona
 		"id": s.id, "to": to, "target": spot.duplicate(), "path": route.pts, "age": 0.0,
 		"duration": maxf(12.0 if via_trench else 3.0, route.total / (32.0 if via_trench else 9.0)) * (1.3 if Game.is_rain() else 1.0),
 	})
+
+
+## The share of his path a man falling back has covered: scrambling out of a
+## trench is slow going (its first stretch, in r.scramble seconds).
+static func walked(r: Dictionary) -> float:
+	var up: float = r.get("scramble", 0.0)
+	if up <= 0.0 or r.path.size() < 2:
+		return r.age / r.duration
+	var first: float = (r.path[1] as Vector2).distance_to(r.path[0]) / maxf(1.0, path_length_of(r.path))
+	if r.age < up:
+		return first * maxf(0.0, r.age) / up
+	return lerpf(first, 1.0, (r.age - up) / maxf(0.01, r.duration - up))
 
 
 func advance_retreat_walks(dt: float) -> void:
@@ -1269,13 +1273,24 @@ func launch(side: int, ids: Array, stage: Variant = null, pace := "") -> void:
 	G.assault[side] = {
 		"ids": ids.duplicate(), "slot": slot, "lanes": lanes, "side": side, "from": from, "to": to,
 		"pos": 0.0, "oldPos": 0.0, "elapsed": 0.0, "returning": false, "engaged": false,
-		"engageTime": 0.0, "resolveClock": 0.0, "clash": 0.0,
+		"engageTime": 0.0, "resolveClock": 0.0, "began": [0, 0], "bouts": [],
 		"contactAttackers": 0, "contactDefenders": 0, "n": ids.size(), "n0": ids.size(),
 		"mgLoss": 0, "cond0": G.trenches[to].cond, "wire0": 0.0, "wirePen": 0.0,
 		"approachGrenades": 0, "repulseCounted": false, "pace": pace, "crossTime": cross_time(from, to) * PACES[pace].time,
 	}
 	Game.vision.invalidate()
 	Game.assault_launched.emit(side)
+
+
+## The party turns for home, every man from where he is.
+func _turn_back(a: Dictionary) -> void:
+	for id in a.ids:
+		var s = Game.by_id(id)
+		if s != null and a.lanes.has(id):
+			var p := Game.pos_of(s)
+			a.lanes[id].back = [p.x, p.y]
+	a.backPos = maxf(0.01, a.pos)
+	a.returning = true
 
 
 func end_assault(side: int, cool: float) -> void:
@@ -1345,7 +1360,7 @@ func assault_why(a: Dictionary) -> String:
 	if a.wire0 > 50:
 		w.append("the wire was uncut")
 	if a.contactDefenders:
-		w.append("defenders resisted inside the trench; their full strength was unconfirmed")
+		w.append("%d defenders met them there" % a.contactDefenders)
 	if a.cond0 > 60:
 		w.append("the parapet was largely intact")
 	return "Why: " + "; ".join(w) + "."
@@ -1354,7 +1369,6 @@ func assault_why(a: Dictionary) -> String:
 func begin_trench_fight(side: int, a: Dictionary) -> void:
 	if a.engaged:
 		return
-	a.engaged = true
 	if a.get("pace", "steady") == "rush":
 		for id in a.ids:
 			var s = Game.by_id(id)
@@ -1363,11 +1377,12 @@ func begin_trench_fight(side: int, a: Dictionary) -> void:
 	Game.vision.invalidate()
 	a.engageTime = 0.0
 	a.resolveClock = 0.0
-	a.clash = 0.0
 	a.contactAttackers = a.ids.filter(func(id): return Game.by_id(id) != null and Game.by_id(id).alive).size()
 	a.contactDefenders = Game.in_t(a.to, 1 - side).filter(func(s): return not s.wounded).size()
 	a.wire0 = G.trenches[a.to].wire
 	a.wirePen = 0.3 * a.wire0 / 100.0
+	Game.fight.begin(a)
+	a.engaged = true
 	if a.wire0 > 50 and a.contactDefenders:
 		Game.msg("The wave is hung up in uncut wire at the parapet and gets into the trench piecemeal." if side == 0 else "The enemy wave is caught in your wire as it reaches the parapet.")
 	if not a.contactDefenders:
@@ -1375,30 +1390,24 @@ func begin_trench_fight(side: int, a: Dictionary) -> void:
 		return
 	if side == 0:
 		Game.msg("Your men reach the %s. Enemy defenders rise from cover: the trench is now contested." % Game.tn(a.to))
-		Game.toast("Trench contested — close fighting underway")
 	else:
 		Game.msg("Enemy troops get into your %s. Both sides are fighting inside the trench." % Game.tn(a.to))
-		Game.toast("Your trench is contested")
 
 
-func withdraw_from_trench(side: int, a: Dictionary, reason: String) -> void:
+## The attackers break: those left climb out and run for their own line.
+func withdraw_from_trench(side: int, a: Dictionary) -> void:
 	if a.returning:
 		return
-	for id in a.ids:
-		var s = Game.by_id(id)
-		var lane = a.lanes.get(id)
-		if s != null and lane != null:
-			var p := assault_soldier_position(a, s)
-			lane.targetX = p.x
-			lane.y = p.y
+	Game.fight.report(a, false)
+	_turn_back(a)
 	a.engaged = false
-	a.returning = true
+	Game.fight.stand_down(a.to)
 	var lost: int = a.n - a.ids.size()
+	var why := String(G.fightReport.why)
 	if side == 0:
-		Game.msg("The assault is forced out of the %s after %s. The survivors withdraw under fire. %s" % [Game.tn(a.to), reason, assault_why(a)])
-		Game.toast("Assault withdrawing after losses")
+		Game.msg("The assault fails: %s. The survivors run for our own trench. %s" % [why, assault_why(a)])
 	else:
-		Game.msg("The enemy breaks off the fight in your %s after %s. Their survivors retreat." % [Game.tn(a.to), reason])
+		Game.msg("The enemy is thrown out of your %s: %s. The rest run for their own line." % [Game.tn(a.to), why])
 		a.repulseCounted = true
 		G.sides[0].morale = clampf(G.sides[0].morale + 6, 0, 100)
 	G.sides[1 - side].morale = clampf(G.sides[1 - side].morale + 3, 0, 100)
@@ -1409,78 +1418,11 @@ func withdraw_from_trench(side: int, a: Dictionary, reason: String) -> void:
 				s.shaken = 30.0
 
 
-func _fit_attackers(a: Dictionary) -> Array:
-	return a.ids.map(Game.by_id).filter(func(s): return s != null and s.alive and not s.wounded)
-
-
-func _attack_power(side: int, a: Dictionary, att: Array) -> float:
-	return maxf(0.1, sum_w(att) * (0.65 + G.sides[side].morale / 200.0) * (1.0 - a.wirePen))
-
-
-func _defence_power(def: int, T: Dictionary, defs: Array) -> float:
-	return maxf(0.1, sum_w(defs) * (0.65 + G.sides[def].morale / 200.0) * (0.7 + 0.3 * T.cond / 100.0) \
-		* (0.6 + 0.4 * T.consol / 100.0) * (1.2 if def == 0 and G.standTo else 1.0))
-
-
-func trench_fight_step(side: int, a: Dictionary, step: float) -> void:
-	if not a.engaged or a.returning:
-		return
-	var def := 1 - side
-	var T: Dictionary = G.trenches[a.to]
-	var att := _fit_attackers(a)
-	var defs := Game.in_t(a.to, def).filter(func(s): return not s.wounded)
-	if att.is_empty():
-		withdraw_from_trench(side, a, "the attackers could no longer continue")
-		return
-	a.engageTime += step
-	if defs.is_empty():
-		a.resolveClock += step
-		if a.resolveClock >= 2.2 and G.assault[side] == a:
-			Game.msg("The last fit defenders are down or fleeing. Your men secure the %s." % Game.tn(a.to) if side == 0 else "Your defenders are overcome in the %s; the enemy takes the position." % Game.tn(a.to))
-			capture(side, a, att)
-		return
-	a.resolveClock = 0.0
-	var att_power := _attack_power(side, a, att)
-	var def_power := _defence_power(def, T, defs)
-	a.clash += step
-	if a.clash >= 4.2:
-		a.clash = 0.0
-		var hit_att := def_power / (att_power + def_power)
-		var victim: Dictionary = Game.pick(att) if Game.rng.randf() < hit_att else Game.pick(defs)
-		var p := Game.pos_of(victim)
-		# The blow comes from the nearest man on the other side.
-		var foes: Array = defs if victim in att else att
-		var nearest: Dictionary = foes[0]
-		for f in foes:
-			var q := Game.pos_of(f)
-			if Vector2(q.x - p.x, q.y - p.y).length() < Vector2(Game.pos_of(nearest).x - p.x, Game.pos_of(nearest).y - p.y).length():
-				nearest = f
-		strike(nearest, victim)
-		casualty(victim, p.x, p.y, "in the trench fighting")
-		T.cond = maxf(0.0, T.cond - Game.rnd(0.8, 2.2))
-		att = _fit_attackers(a)
-		defs = Game.in_t(a.to, def).filter(func(s): return not s.wounded)
-		if att.is_empty():
-			withdraw_from_trench(side, a, "the attackers could no longer continue")
-			return
-		if defs.is_empty():
-			a.resolveClock = 0.0
-			return
-		att_power = _attack_power(side, a, att)
-		def_power = _defence_power(def, T, defs)
-	if a.engageTime >= 14 and defs.size() <= maxi(1, floori(a.contactDefenders * 0.35)) and att_power > def_power * 1.45:
-		Game.msg("The remaining defenders break and retreat from the %s under the pressure of your assault." % Game.tn(a.to) if side == 0 else "Your line gives way after sustained close fighting; the defenders fall back.")
-		capture(side, a, att)
-		return
-	if a.engageTime >= 16 and att.size() <= maxi(1, floori(a.contactAttackers * 0.35)) and def_power > att_power * 1.12:
-		withdraw_from_trench(side, a, "sustained casualties")
-		return
-	if a.engageTime >= 70:
-		if att_power > def_power * 1.2:
-			Game.msg("After a prolonged fight, the enemy defenders abandon the %s." % Game.tn(a.to) if side == 0 else "After a prolonged fight, your exhausted defenders are driven from the %s." % Game.tn(a.to))
-			capture(side, a, att)
-		else:
-			withdraw_from_trench(side, a, "an exhausting, unsuccessful close fight")
+## The defenders are beaten: the trench changes hands.
+func trench_won(side: int, a: Dictionary) -> void:
+	Game.fight.report(a, true)
+	Game.msg("%s: %s." % ["The %s is won" % Game.tn(a.to) if side == 0 else "The enemy has your %s" % Game.tn(a.to), G.fightReport.why])
+	capture(side, a, Game.fight.attackers(a))
 
 
 func capture(side: int, a: Dictionary, att: Array) -> void:
@@ -1490,6 +1432,7 @@ func capture(side: int, a: Dictionary, att: Array) -> void:
 	for gun in guns(t):
 		destroy_gun(t, gun.index, true, "the capture of the emplacement")
 	var losers: Array = G.men.filter(func(s): return s.alive and s.side == def and s.t == t and not (s.role in Config.OFF_MAP))
+	var running: Array = []
 	if side == 0:
 		var next := t + 1
 		var surrendered := Game.prisoners.surrender(losers, t, att)
@@ -1498,11 +1441,8 @@ func capture(side: int, a: Dictionary, att: Array) -> void:
 			if next > 5:
 				s.alive = false
 				continue
-			var start := Game.pos_of(s)
-			var target = Game.choose_waiting_spot(next, s.fixedSpot.y if s.fixedSpot is Dictionary else start.y, [s.id])
-			if target == null:
-				target = Game.trench_billet(next, Config.BILLET_ROWS[(s.id + 3) % Config.BILLET_ROWS.size()])
-			begin_retreat_walk(s, next, start, target)
+			Game.fight.flee(s, next)
+			running.append(s)
 	else:
 		var back := t - 1
 		var cut := back >= 0 and Game.link_state(back) == "cut"
@@ -1519,15 +1459,9 @@ func capture(side: int, a: Dictionary, att: Array) -> void:
 			if cut and Game.rng.randf() < Prisoners.TAKEN_FIT:
 				Game.prisoners.taken(s, t)
 				continue
-			var start := Game.pos_of(s)
-			if cut and Game.rng.randf() < 0.3:
-				casualty(s, start.x, start.y, "retreating over open ground")
-			if not s.alive or s.role == "down":
-				continue
-			var target = Game.choose_waiting_spot(back, s.fixedSpot.y if s.fixedSpot is Dictionary else start.y, [s.id])
-			if target == null:
-				target = Game.trench_billet(back, Config.BILLET_ROWS[(s.id + 3) % Config.BILLET_ROWS.size()])
-			begin_retreat_walk(s, back, start, target, not cut)
+			Game.fight.flee(s, back)
+			if not s.wounded:
+				running.append(s)
 		if left:
 			Game.msg("%d wounded could not be carried back: the route was cut, and the enemy has them." % left)
 	if side == 0:
@@ -1572,6 +1506,8 @@ func capture(side: int, a: Dictionary, att: Array) -> void:
 	end_assault(side, 600)
 	G.sides[0].cool.attack = 600.0
 	Game.settle_friendly_billets()
+	Game.fight.stand_down(t)
+	Game.fight.chase(side, att, running)
 	Game.vision.invalidate(true)
 	G.ai.timer = Game.rnd(600, 900)
 	if side == 0:
@@ -1583,13 +1519,12 @@ func capture(side: int, a: Dictionary, att: Array) -> void:
 			return
 		var name: String = Config.TN[t]
 		Game.msg("%s captured by %d men. It is not secure: dig in, bring ammunition and men forward, crew the gun. A counterattack will come." % [name.left(1).to_upper() + name.substr(1), att.size()])
-		Game.toast("Trench captured — consolidate before the counterattack")
+		Game.toast("Dig in before the counterattack")
 	else:
 		if G.F < 0:
 			Game.finish("The enemy has overrun your supply line. The sector is lost.", false)
 			return
 		Game.msg("The enemy takes your %s. Your men fall back one line." % Config.TN[t])
-		Game.toast("Trench lost")
 
 
 ## Ports rescueWoundedOnRecall(): a returning wave carries in wounded it passes.
@@ -1638,20 +1573,21 @@ func assault_step(dt: float) -> void:
 			continue
 		if a.ids.is_empty():
 			if side == 0:
-				Game.msg(("No fit attackers remain in the contested trench." if a.engaged else "No fit attackers remain in the open.") + " " + assault_why(a))
+				Game.msg(("The assault fails: your men had no man left standing in the %s." % Game.tn(a.to) if a.engaged else "No fit attackers remain in the open.") + " " + assault_why(a))
 			else:
 				Game.msg("The last enemy attacker is brought down inside your trench. The position is secure again." if a.engaged else "The enemy attack is cut down before it reaches your wire.")
 				if not a.repulseCounted:
 					G.sides[0].morale = clampf(G.sides[0].morale + 6, 0, 100)
+			if a.engaged:
+				Game.fight.report(a, false)
+				Game.fight.stand_down(a.to)
 			end_assault(side, 10)
 			continue
 		a.oldPos = a.pos
 		a.elapsed += dt
 		if not a.engaged:
-			# Nobody creeps home from hole to hole.
-			var pace: float = pace_of(a).time
-			if a.returning:
-				pace = minf(pace, 1.0)
+			# Nobody creeps home from hole to hole: they run for it.
+			var pace: float = PACES.rush.time if a.returning else pace_of(a).time
 			a.pos = clampf(a.pos + (-1.0 if a.returning else 1.0) * dt / (cross_time(a.from, a.to) * pace), 0.0, 1.0)
 		rescue_wounded_on_recall(side, a, a.oldPos, a.pos)
 		if a.returning and a.pos <= 0:
@@ -1661,6 +1597,7 @@ func assault_step(dt: float) -> void:
 		elif not a.returning and a.pos >= 1:
 			a.pos = 1.0
 			begin_trench_fight(side, a)
+	Game.fight.step(dt)
 
 
 # ---------- friendly orders (orders.js, scripted-campaign-and-saves.js) ----------
@@ -1748,7 +1685,7 @@ func can_recall() -> bool:
 func order_recall() -> void:
 	if not can_recall():
 		return
-	G.assault[0].returning = true
+	_turn_back(G.assault[0])
 	Game.msg("Recall sounded. The wave turns back toward its own trench.")
 
 
@@ -2062,8 +1999,6 @@ func sim_step(step: float) -> void:
 			Game.vision.gun_fired(a.from, 0)
 			T.supp = maxf(T.supp, 1.0)
 			_gun_bullet(side, gun_muzzle(a.from), Vector2(Config.XS[d], Game.rnd(120, 400)), 0, false)
-		if a.engaged:
-			trench_fight_step(side, a, step)
 	if G.result != "":
 		return
 	_rearm_step(step)

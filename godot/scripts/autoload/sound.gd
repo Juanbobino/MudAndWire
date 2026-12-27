@@ -294,7 +294,7 @@ func _on_event(kind: String, x: float, side: int) -> void:
 			pan = 0.25 if side == 0 else -0.25
 		"shell":
 			pan = -0.5 if side == 0 else 0.5
-		"grenade":
+		"grenade", "bayonet":
 			pan = clampf((x - 500.0) / 500.0, -1.0, 1.0)
 	play(kind, pan, side)
 
@@ -330,6 +330,13 @@ func play(kind: String, pan := 0.0, side := 0) -> void:
 		"flare":
 			_noise_event("combat", 0.07, 0.15, 1800.0, pan)
 			_tone_event("combat", 760.0, 160.0, 0.012, 0.65, "sine", pan)
+		"bayonet":
+			# Steel on steel, or a butt on wood and webbing.
+			if _random.randf() < 0.6:
+				_ring(0.014, pan, 0.0, 1.5 + _random.randf() * 0.7)
+				_noise_event("combat", 0.03, 0.05, 3000.0, pan)
+			else:
+				_noise_event("combat", 0.075, 0.12, 420.0, pan)
 		"whistle":
 			if not _sample("attackWhistle", "combat", 0.12, pan, 0.98 + _random.randf() * 0.04):
 				_noise_event("combat", 0.035, 0.8, 2200.0, pan)

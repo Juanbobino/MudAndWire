@@ -472,6 +472,81 @@ static func crawl_frame(team: String, index: int) -> Dictionary:
 	return _svg_frame(key, team, Rect2(-20, -2, 46, 20), body)
 
 
+# ---------- hand to hand ----------
+
+## Seconds of each move of the bayonet fight, and the frames drawn of it.
+const MELEE_TIME := {"guard": 1.7, "thrust": 0.75, "swing": 0.85, "parry": 0.6}
+const MELEE_FRAMES := 12
+## Keys as FALL_FORE's, from the guard and back to it: rifle low, knees bent.
+const MELEE := {
+	"guard": [
+		[0.0, -0.6, 3.2, 9, 4.2, 8.8, 5.2, 15.3, -2.8, 9.8, -6.2, 15.3],
+		[0.5, 0.2, 3.7, 12, 4.8, 9.0, 5.2, 15.3, -2.4, 10.2, -6.2, 15.3],
+		[1.0, -0.6, 3.2, 9, 4.2, 8.8, 5.2, 15.3, -2.8, 9.8, -6.2, 15.3],
+	],
+	"thrust": [
+		[0.0, -0.6, 3.2, 9, 4.2, 8.8, 5.2, 15.3, -2.8, 9.8, -6.2, 15.3],
+		[0.26, -3.4, 3.8, 1, 2.6, 8.4, 4.6, 15.0, -4.6, 9.8, -6.6, 15.3],
+		[0.46, 6.2, 5.6, 21, 11.6, 9.0, 11.6, 15.3, 0.8, 11.4, -6.0, 15.4],
+		[0.66, 6.0, 5.4, 19, 11.4, 9.0, 11.6, 15.3, 0.8, 11.2, -6.0, 15.4],
+		[1.0, -0.6, 3.2, 9, 4.2, 8.8, 5.2, 15.3, -2.8, 9.8, -6.2, 15.3],
+	],
+	"swing": [
+		[0.0, -0.6, 3.2, 9, 4.2, 8.8, 5.2, 15.3, -2.8, 9.8, -6.2, 15.3],
+		[0.32, -2.6, 1.8, -34, 3.0, 8.0, 4.8, 15.3, -4.2, 9.0, -6.4, 15.3],
+		[0.54, 4.2, 4.4, 36, 9.0, 9.0, 9.2, 15.3, 0.2, 10.8, -6.0, 15.4],
+		[0.68, 4.4, 4.8, 42, 9.2, 9.2, 9.2, 15.3, 0.4, 11.0, -6.0, 15.4],
+		[1.0, -0.6, 3.2, 9, 4.2, 8.8, 5.2, 15.3, -2.8, 9.8, -6.2, 15.3],
+	],
+	"parry": [
+		[0.0, -0.6, 3.2, 9, 4.2, 8.8, 5.2, 15.3, -2.8, 9.8, -6.2, 15.3],
+		[0.4, -4.6, 2.6, -24, 1.6, 7.8, 4.4, 15.3, -5.4, 9.2, -7.6, 15.3],
+		[0.6, -4.4, 3.0, -18, 1.8, 8.0, 4.4, 15.3, -5.2, 9.4, -7.6, 15.3],
+		[1.0, -0.6, 3.2, 9, 4.2, 8.8, 5.2, 15.3, -2.8, 9.8, -6.2, 15.3],
+	],
+}
+static var _muzzle_tips := {}
+
+
+## One frame of a move ("guard", "thrust", "swing", "parry") with the bayonet.
+static func melee_frame(team: String, move: String, index: int) -> Dictionary:
+	var key := "melee/%s/%s/%d" % [team, move, index]
+	if _frames.has(key):
+		return _frames[key]
+	var v := _pose_at(MELEE[move], float(index) / (MELEE_FRAMES - 1))
+	var art: Dictionary = WALK_ART[team]
+	var hip := Vector2(v[0], v[1])
+	var tip := _rifle_tip(team)
+	var blade := "<g transform=\"translate(%.2f %.2f) rotate(%.2f)\" fill=\"none\"><path d=\"M%.2f %.2fh5.4\" stroke=\"%s\" stroke-width=\"1.9\"/><path d=\"M%.2f %.2fh4.8\" stroke=\"#d3d5cc\" stroke-width=\"0.95\"/></g>" % [
+		hip.x, hip.y, v[2], tip.x - 0.4, tip.y, art.outline, tip.x - 0.4, tip.y]
+	var body := "<g fill=\"none\" stroke-linejoin=\"round\">%s%s</g>" % [
+		_leg_svg(art, hip + Vector2(-0.8, 0), Vector2(v[7], v[8]), Vector2(v[9], v[10]), false),
+		_leg_svg(art, hip + Vector2(0.8, 0), Vector2(v[3], v[4]), Vector2(v[5], v[6]), true)]
+	return _svg_frame(key, team, Rect2(-24, -24, 62, 42), body + blade + _torso_svg(team, hip, v[2]))
+
+
+## The muzzle on the upper body's picture, in map units from the hip.
+static func _rifle_tip(team: String) -> Vector2:
+	if not _muzzle_tips.has(team):
+		var art: Dictionary = WALK_ART[team]
+		var tb: Array = art.torso
+		var unit: float = 34.0 / art.scale
+		var torso := _sheet_image(Config.SOLDIER_SHEETS[team]).get_region(Rect2i(roundi(tb[0] / 4.0), roundi(tb[1] / 4.0), roundi(tb[2] / 4.0), roundi(tb[3] / 4.0)))
+		var tip := Vector2(16.0, -10.0)
+		for x in range(torso.get_width() - 1, -1, -1):
+			var rows := 0.0
+			var n := 0
+			for y in torso.get_height():
+				if torso.get_pixel(x, y).a > 0.5:
+					rows += y + 0.5
+					n += 1
+			if n > 0:
+				tip = Vector2(art.x - art.hip + (x + 1.0) * 4.0 * unit, -18.0 + rows / n * 4.0 * unit)
+				break
+		_muzzle_tips[team] = tip
+	return _muzzle_tips[team]
+
+
 ## Limping: bent forward over the hurt leg, which takes short stiff steps.
 static func limp_frame(team: String, index: int) -> Dictionary:
 	var key := "limp/%s/%d" % [team, index]
@@ -621,6 +696,12 @@ func kept_in_sight(s: Dictionary, level: float, delta: float) -> float:
 var low := 0.0
 var low_kind := ""
 var bent := false
+
+
+## Down in a shell hole: how far he sinks below its floor's edge (figure
+## units), so that only helmet, shoulders and rifle show over the lip.
+const HOLE_SINK := 11.0
+var _in_hole := false
 
 
 ## Eases him down or up; the frame key while he is anything but upright.
@@ -1214,6 +1295,9 @@ func refresh(s: Dictionary, pose: Dictionary, delta: float, light: Color) -> voi
 		key = colour + "-ease"
 	elif pose_frame == "cower":
 		key = colour + "-cower"
+	elif pose_frame.begins_with("melee/"):
+		var part := pose_frame.split("/")
+		key = "melee/%s/%s/%d" % [colour, part[1], clampi(roundi(float(part[2]) * (MELEE_FRAMES - 1)), 0, MELEE_FRAMES - 1)]
 	elif pose_frame == "guard":
 		key = colour + "-guard"
 	elif pose_frame in ["letter", "clean", "brew", "doze"] and not pose.walk:
@@ -1257,6 +1341,8 @@ func refresh(s: Dictionary, pose: Dictionary, delta: float, light: Color) -> voi
 			f = down_frame(colour, key.get_slice("/", 2), int(key.get_slice("/", 3)))
 		elif key.begins_with("pace/"):
 			f = pace_frame(colour, key.get_slice("/", 2), int(key.get_slice("/", 3)))
+		elif key.begins_with("melee/"):
+			f = melee_frame(colour, key.get_slice("/", 2), int(key.get_slice("/", 3)))
 		elif key.begins_with("carry/"):
 			f = carry_frame(colour, int(key.get_slice("/", 2)), int(key.get_slice("/", 3)))
 		elif key.begins_with("lying/"):
@@ -1282,7 +1368,11 @@ func refresh(s: Dictionary, pose: Dictionary, delta: float, light: Color) -> voi
 	sprite.modulate = Color(light, light.a * presence)
 	_fade_shadow()
 	# A man filing up the sap is sunk to the shoulders in it.
-	sprite.position.y = -0.45 if pose.get("cover", false) and pose.walk else 0.0
+	if pose.get("hole", false):
+		_in_hole = true
+	elif low <= 0.0:
+		_in_hole = false
+	sprite.position.y = -0.45 if pose.get("cover", false) and pose.walk else (-HOLE_SINK * S * low if _in_hole else 0.0)
 	_update_status(s)
 	_update_stripe(s)
 	_update_smoke(flip, delta, light)

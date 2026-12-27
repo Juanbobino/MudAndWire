@@ -252,12 +252,12 @@ func _attack_state() -> String:
 	var ours = G.assault[0]
 	var theirs = G.assault[1]
 	if theirs != null:
-		return "The enemy is in the trench." if theirs.engaged else "Enemy assault incoming."
+		return "The enemy is in the %s: each side runs once half its men are down and it is outnumbered." % Game.tn(theirs.to) if theirs.engaged else "Enemy assault incoming."
 	if G.attackPending:
 		return "The assault party is forming at the parapet."
 	if ours != null:
 		if ours.engaged:
-			return "Fighting in the %s." % Game.tn(ours.to)
+			return "Fighting in the %s: each side runs once half its men are down and it is outnumbered." % Game.tn(ours.to)
 		return "The assault is falling back." if ours.returning else "Assault %d%% across no man's land." % roundi(ours.pos * 100)
 	if G.raid != null:
 		return "A raid is underway."
@@ -362,6 +362,7 @@ func _assault_section(men: Array, t: int) -> void:
 	var fc: Dictionary = Game.combat.forecast(fit)
 	_para("Prospects %s · %d riflemen against the %s." % [fc.rating.to_lower(), fit.size(), Game.tn(G.F + 1)], true)
 	_para("%s. Men use their carried rounds. The party assembles at the parapet before crossing." % fc.why, false, true)
+	_para(fc.fight, true)
 	# How the party crosses, and what scouting says for it.
 	var advice: Dictionary = Game.combat.pace_advice()
 	_para(advice.text, advice.pace != "", advice.pace == "")
