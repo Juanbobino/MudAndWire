@@ -27,8 +27,6 @@ const GROUND_SHADER := "
 shader_type spatial;
 render_mode unshaded, cull_disabled;
 uniform sampler2D ground : filter_linear, repeat_disable;
-// The painted trees alone (its alpha), which stand clear of the water.
-uniform sampler2D trees : filter_linear, repeat_disable, hint_default_transparent;
 uniform sampler2D earth : filter_nearest, repeat_enable;
 uniform vec4 region;
 uniform vec3 tint = vec3(1.0);
@@ -161,7 +159,7 @@ void fragment() {
 		float swell = sin(map.y * 0.13 + map.x * 0.31 + TIME * 0.35) + sin(map.y * 0.047 - map.x * 0.22 - TIME * 0.21)
 			+ sin(map.y * 0.71 - map.x * 0.08 + TIME * 0.5);
 		wet += (step(2.1, swell) * 0.09 + step(1.0, swell) * 0.03) * smoothstep(0.8, 2.6, depth);
-		c = mix(c, wet, clamp(0.35 + stand * 0.2, 0.0, 0.95) * (1.0 - smoothstep(0.35, 0.65, texture(trees, UV).a)));
+		c = mix(c, wet, clamp(0.35 + stand * 0.2, 0.0, 0.95));
 	}
 	ALBEDO = c * tint;
 }

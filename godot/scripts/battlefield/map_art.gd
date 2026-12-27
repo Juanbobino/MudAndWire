@@ -1282,7 +1282,7 @@ static func _trunk(h: float, w: float, lean: float, top_w: float, random: Random
 	for i in 2 + random.randi() % 3:
 		var f := random.randf_range(0.15, 0.85)
 		var p := Vector2(lean * h * f, -h * f)
-		art += "<path d=\"M%d %dv%d\" stroke=\"%s\" stroke-width=\"1\"/>" % [roundi(p.x + random.randf_range(0.0, w * 0.6)), roundi(p.y), roundi(random.randf_range(3, 7)), BARK_DARK]
+		art += "<path d=\"M%d %dv%d\" stroke=\"%s\" stroke-width=\"1\"/>" % [roundi(p.x + random.randf_range(0.0, w * 0.6)), roundi(p.y), mini(roundi(random.randf_range(3, 7)), maxi(0, roundi(-p.y) - 1)), BARK_DARK]
 	return {"art": art, "top": top}
 
 
@@ -1426,57 +1426,29 @@ static func tree_shown(t: Dictionary) -> bool:
 	return not CAMP.any(func(c): return top.distance_to(c) < 75.0 or Vector2(t.x, t.y).distance_to(c) < 75.0)
 
 
-## Whether a tree reaches over a trench or its banks. Painted on the ground it
-## would sag down the walls with it, so LandscapeView stands it up instead.
-static func tree_overhangs(t: Dictionary) -> bool:
-	if t.kind == "log" or not tree_shown(t):
-		return false
-	var top: float = tree_art(t).top
-	var reach: float = float(t.h) * 0.4 if t.kind == "tree" else (float(t.h) if t.kind == "bush" else 9.0)
-	var foot := TrenchTerrain.whole_relief_at(Vector2(t.x, t.y))
-	for up in 7:
-		for side in [-1.0, -0.5, 0.0, 0.5, 1.0]:
-			var p := upright_point(t.x, t.y, top * up / 6.0) + Vector2(side * reach, 0.0)
-			if absf(TrenchTerrain.whole_relief_at(p) - foot) > 2.5:
-				return true
-	return false
-
-
 ## A tree's art in two: the shadow at its foot (drawn first), and the rest.
 static func tree_parts(art: String) -> PackedStringArray:
 	var cut := art.find("/>") + 2
 	return [art.substr(0, cut), art.substr(cut)]
 
 
-## Every tree, stump, log and bush, back to front, standing to the camera.
+## The grass, the logs and the shadows of the trees.
 static func landscape_art() -> String:
 	return "" if Game.landscape == null else grass_art() + trees_art()
 
 
-## The trees alone on a clear sheet, one pixel to a map unit: where they lean
-## across a flooded trench the water leaves them showing.
-static func trees_document() -> String:
-	var R := REGION
-	return "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"%s %s %s %s\" width=\"%d\" height=\"%d\">%s</svg>" % [
-		n(R.position.x), n(R.position.y), n(R.size.x), n(R.size.y), ceili(R.size.x), ceili(R.size.y),
-		"" if Game.landscape == null else trees_art()]
-
-
+## What the trees leave on the ground itself: the fallen trunks, and the
+## shadow at each foot. The trees standing are LandscapeView's: painted here,
+## the light on every hole and bank behind them would show through.
 static func trees_art() -> String:
-	var trees: Array = Game.landscape.trees().duplicate()
-	trees.sort_custom(func(a, b): return a.y < b.y)
+	var trees: Array = Game.landscape.trees()
 	var out := PackedStringArray()
 	for t in trees:
 		if t.kind == "log":
 			out.append(log_art(t))
 	for t in trees:
-		if t.kind == "log" or not tree_shown(t):
-			continue
-		var drawn: Dictionary = tree_art(t)
-		if tree_overhangs(t):
-			# Only its shadow lies on the ground; LandscapeView stands it up.
-			drawn = {"art": tree_parts(drawn.art)[0]}
-		out.append("<g transform=\"translate(%s %s)%s\" shape-rendering=\"crispEdges\">%s</g>" % [n(t.x), n(t.y), upright_at(0, 0), drawn.art])
+		if t.kind != "log" and tree_shown(t):
+			out.append("<g transform=\"translate(%s %s)%s\" shape-rendering=\"crispEdges\">%s</g>" % [n(t.x), n(t.y), upright_at(0, 0), tree_parts(tree_art(t).art)[0]])
 	return "".join(out)
 
 

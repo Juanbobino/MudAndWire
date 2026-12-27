@@ -278,10 +278,12 @@ func _test_terrain() -> void:
 	var colours: PackedColorArray = mesh.surface_get_arrays(0)[Mesh.ARRAY_COLOR]
 	var land := TrenchTerrain.nx * TrenchTerrain.ny
 	check(colours.size() > land and colours[land].r == 0.0 and colours[land - 1].r == 1.0, "the trenches carry their own sheet of water")
-	var by_trench := {"x": Config.XS[0] - 30.0, "y": 40.0, "kind": "tree", "h": 85.0, "lean": 0.1, "seed": 117}
-	var in_open := {"x": -300.0, "y": 40.0, "kind": "tree", "h": 85.0, "lean": 0.1, "seed": 117}
-	check(MapArt.tree_overhangs(by_trench) and not MapArt.tree_overhangs(in_open), "a tree over a trench is stood up, one in the open is painted")
-	check(image.load_svg_from_string(MapArt.trees_document(), 1.0) == OK and image.get_width() == 1900, "the trees are drawn apart for the water")
+	var view := LandscapeView.new()
+	add_child(view)
+	view.build()
+	var standing: int = Game.landscape.trees().filter(func(x): return x.kind != "log" and MapArt.tree_shown(x)).size()
+	check(view._standing.mesh.surface_get_array_len(0) == standing * 6, "every tree stands clear of the ground's light and the water")
+	view.queue_free()
 
 
 ## Runs the simulation for up to `seconds`, stopping early when `until` returns true.
@@ -534,6 +536,11 @@ func _test_sound() -> void:
 		Sound.ambient(kind)
 	Sound.mix(0.1, 0.5)
 	check(Sound._voices.any(func(v): return v.playing), "battle sounds play")
+	Sound._clips.clear()
+	Sound.play("shell")
+	Sound.gun_blast()
+	Sound.gun_piece(1.0)
+	check(Sound._clips.size() > 8 and Sound._clips.values().all(func(c): return c.data.size() > 0), "a gun blown apart is heard over the shell that hit it")
 
 
 ## A quiet line: no enemy plan, shells or weather events for the test.

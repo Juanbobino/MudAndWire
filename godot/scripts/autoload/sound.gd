@@ -337,6 +337,31 @@ func play(kind: String, pan := 0.0, side := 0) -> void:
 				_tone_event("combat", 1390.0, 1060.0, 0.065, 0.64, "sine", pan, 0.2)
 
 
+## A machine gun blown apart: a crack over a deep burst, steam out of its
+## jacket and the metal ringing. Kept apart from play(), which drops a sound
+## that comes with another: the shell that hits the gun is heard as well.
+func gun_blast(pan := 0.0) -> void:
+	_noise_event("combat", 0.2, 0.09, 2800.0, pan)
+	_noise_event("combat", 0.24, 0.8, 340.0, pan, 0.02)
+	_tone_event("combat", 82.0, 30.0, 0.09, 0.7, "sine", pan)
+	_noise_event("combat", 0.05, 0.55, 4200.0, pan, 0.08)
+	_ring(0.03, pan, 0.03, 1.0)
+
+
+## A piece of it coming down: the heavier (0-1), the lower and louder.
+func gun_piece(weight: float, pan := 0.0) -> void:
+	_noise_event("combat", 0.05 + 0.08 * weight, 0.16, 260.0, pan)
+	_ring(0.012 + 0.014 * weight, pan, 0.0, 1.35 - 0.6 * weight)
+
+
+## Struck metal: a few high notes that do not agree, dying at their own pace.
+func _ring(volume: float, pan: float, delay: float, pitch: float) -> void:
+	for note in [[743.0, 0.5], [1187.0, 0.34], [1931.0, 0.2], [2857.0, 0.12]]:
+		var f: float = note[0] * pitch
+		_tone_event("combat", f, f * 0.985, volume, note[1], "triangle", pan, delay)
+		volume *= 0.7
+
+
 ## Ports atmosphereAmbient(): background sounds that do no harm.
 func ambient(kind: String, pan := 0.0) -> void:
 	if not settings.ambientEnabled or settings.ambientVolume <= 0 or not _live():

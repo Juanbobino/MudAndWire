@@ -252,7 +252,9 @@ func _blow_up(key: String, t: int, index: int, d: float) -> void:
 		s.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		node.add_child(s)
 		parts.append(s)
-	_blasts[key] = {"node": node, "parts": parts, "age": 0.0, "down": 0}
+	var pan := clampf((stand_point(t, index).x - 500.0) / 500.0, -1.0, 1.0)
+	_blasts[key] = {"node": node, "parts": parts, "age": 0.0, "down": 0, "pan": pan}
+	Sound.gun_blast(pan)
 	if effects != null:
 		effects.gun_blast(node.position + Vector3(0.0, 0.5, 0.0), stand_point(t, index))
 
@@ -274,6 +276,9 @@ func _step_blast(blast: Dictionary, light: Color, step: float) -> bool:
 		s.modulate = light
 		if u >= 1.0 and not blast.down & (1 << i):
 			blast.down |= 1 << i
+			# The box, the body and the barrel; the tripod only folds up.
+			if i > 0:
+				Sound.gun_piece([0.0, 0.2, 0.6, 1.0][i], blast.pan)
 			if effects != null:
 				effects.thud(blast.node.to_global(Vector3(s.position.x, 0.0, 0.0)))
 	return blast.age >= BLAST_TIME
