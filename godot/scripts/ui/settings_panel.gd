@@ -14,6 +14,9 @@ var _sound_controls := {}
 var _colours: OptionButton
 
 
+var _follow: CheckBox
+
+
 func _ready() -> void:
 	UserSettings.ensure_loaded()
 	custom_minimum_size = Vector2(474, 0)
@@ -65,6 +68,15 @@ func _ready() -> void:
 		colours_changed.emit())
 	_box.add_child(colours)
 	_box.add_child(_note("Changes the friendly and enemy flag colours. Flags also differ in shape and side, so colour is never the only cue."))
+
+	_follow = CheckBox.new()
+	_follow.text = "Follow attacks with the camera"
+	_follow.button_pressed = UserSettings.battle_camera
+	_follow.toggled.connect(func(on):
+		UserSettings.battle_camera = on
+		UserSettings.save())
+	_box.add_child(_follow)
+	_box.add_child(_note("The view goes to the fighting when a side attacks, and back when it is over. Scroll or drag to take it over yourself."))
 
 	_box.add_child(UiTheme.heading("Keys", 12))
 	var grid := GridContainer.new()
@@ -161,6 +173,7 @@ func _reset_all() -> void:
 			control.set_value_no_signal(Sound.settings[key])
 		else:
 			control.set_pressed_no_signal(Sound.settings[key])
+	_follow.set_pressed_no_signal(UserSettings.battle_camera)
 	_colours.select(UserSettings.COLOUR_ORDER.find(UserSettings.colour_mode))
 	colours_changed.emit()
 	_waiting = ""

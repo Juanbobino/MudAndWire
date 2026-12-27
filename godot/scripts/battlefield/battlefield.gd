@@ -38,6 +38,8 @@ var machine_guns: MachineGuns
 var rear_fog: RearFog
 var buildup_marks: BuildupMarks
 var ground_mist: GroundMist
+## Follows the attacks, ours and theirs.
+var battle_camera: BattleCamera
 var sight: SightOverlay
 var _hover: Label
 ## The widest the hover text runs before it wraps, in pixels.
@@ -123,6 +125,11 @@ func _ready() -> void:
 	add_child(buildup_marks)
 	ground_mist = GroundMist.new()
 	add_child(ground_mist)
+	battle_camera = BattleCamera.new()
+	battle_camera.rig = rig
+	battle_camera.seen = func(s) -> bool: return soldiers.has(s.id) and soldiers[s.id].presence > 0.5
+	aim_changed.connect(func(kind): battle_camera.aiming = kind != "")
+	add_child(battle_camera)
 	machine_guns = MachineGuns.new()
 	machine_guns.ground = _ground
 	machine_guns.effects = effects
@@ -187,6 +194,7 @@ func rebuild() -> void:
 	machine_guns.reset()
 	ordnance.reset()
 	set_aim("")
+	battle_camera.reset()
 	rig.reset_focus()
 	_apply_view()
 
@@ -418,7 +426,7 @@ func _process(delta: float) -> void:
 	machine_guns.refresh(light, rig.view == "top", pace)
 	rear_fog.refresh(light, delta)
 	buildup_marks.refresh(light, delta)
-	ground_mist.refresh(light)
+	ground_mist.refresh(light, delta)
 	props.refresh()
 	_update_rings()
 	_update_object_highlight()

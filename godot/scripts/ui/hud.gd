@@ -73,12 +73,19 @@ static func _chip(fill: Color, border: Color, radius: int, pad_x: float, pad_y: 
 
 ## The fight for a trench: who is winning, and why (TrenchFight).
 var fight_panel: PanelContainer
+## The black bars and the cannons while the camera follows a battle.
+var battle_bar: BattleBar
 var fight_label: RichTextLabel
 
 
 func _ready() -> void:
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
+
+	# First, so that everything else lies over its black bars.
+	battle_bar = BattleBar.new()
+	add_child(battle_bar)
+	battle_bar.aim_requested.connect(func(kind): aim_requested.emit(kind))
 
 	# Status line (.live) and the header buttons.
 	var live := _chip(Color(23 / 255.0, 25 / 255.0, 20 / 255.0, 0.79), Color(0, 0, 0, 0), 4, 9, 6)
@@ -430,6 +437,10 @@ func _process(delta: float) -> void:
 			orders.size = orders.get_combined_minimum_size()
 			UiTheme.settle(orders)
 		orders.position = Vector2(round((size.x - orders.size.x) / 2.0), size.y - orders.size.y - 14)
+	battle_bar.refresh(_aiming, not orders.visible and not dispatch.visible)
+	# The colonel stands aside for the battle.
+	colonel.modulate.a = 1.0 - battle_bar.shown()
+	_order_chip.modulate.a = colonel.modulate.a
 	journal_hint.get_parent().visible = not orders.visible
 	battle_event.get_parent().visible = not orders.visible
 	if tutorial.active:

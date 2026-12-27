@@ -56,6 +56,7 @@ func _ready() -> void:
 	hud.new_battle_requested.connect(_show_start)
 	hud.recenter_requested.connect(func(): battlefield.rig.recenter())
 	hud.aim_requested.connect(func(kind): battlefield.set_aim("" if battlefield.aiming == kind else kind))
+	hud.battle_bar.camera = battlefield.battle_camera
 	hud.orders.sight_toggled.connect(func(on): battlefield.sight.enabled = on)
 	battlefield.aim_changed.connect(hud.set_aiming)
 	battlefield.remark_requested.connect(hud.company_remark)
@@ -63,6 +64,8 @@ func _ready() -> void:
 	battlefield.command_clicked.connect(hud.show_object)
 	battlefield.object_shown = func() -> String: return hud.orders.object if hud.orders.visible else ""
 	_parse_capture_args()
+	# A capture keeps the view it was given, unless it is of this.
+	battlefield.battle_camera.enabled = _capture.is_empty() or "--cinema" in OS.get_cmdline_user_args()
 
 
 func _begin(mode: String, difficulty: String) -> void:
@@ -170,6 +173,10 @@ func _unhandled_key_input(event: InputEvent) -> void:
 			Game.artillery.order_very_light()
 		"recenter":
 			battlefield.rig.recenter()
+		"cannon":
+			battlefield.set_aim("" if battlefield.aiming != "" else "he")
+		"battleCamera":
+			battlefield.battle_camera.toggle()
 
 
 ## The calendar (C), works (R) and deployment (D) keys open their page of the
@@ -500,6 +507,9 @@ func _parse_capture_args() -> void:
 		Game.G.ai.timer = _capture.enemy
 	if _capture.has("hour"):
 		Game.G.dayMinute = _capture.hour * 60.0
+	if "--fog" in OS.get_cmdline_user_args():
+		Game.G.fog = 0.9
+		Game.G.fogTarget = 0.9
 	if "--rain" in OS.get_cmdline_user_args() or "--storm" in OS.get_cmdline_user_args():
 		Game.G.weather = "Heavy rain"
 		Game.G.weatherLeft = 600.0
@@ -674,10 +684,13 @@ func _parse_capture_args() -> void:
 			await get_tree().create_timer(float(arg.get_slice("=", 1))).timeout
 	# A run of frames a quarter second apart, NAME_0.png, NAME_1.png, …
 	for i in series:
-		await RenderingServer.frame_post_draw
+		# Drawn by force: a window with another over it draws nothing by itself.
+		await get_tree().process_frame
+		RenderingServer.force_draw()
 		get_viewport().get_texture().get_image().save_png(_capture.path.get_basename() + "_%d.png" % i)
 		await get_tree().create_timer(gap).timeout
-	await RenderingServer.frame_post_draw
+	await get_tree().process_frame
+	RenderingServer.force_draw()
 	var image := get_viewport().get_texture().get_image()
 	image.save_png(_capture.path)
 	print("Saved capture to ", _capture.path)

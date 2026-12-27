@@ -20,6 +20,8 @@ const CONTROLS := {
 	"pause": {"label": "Pause / resume", "key": KEY_P},
 	"flare": {"label": "Fire a Very light", "key": KEY_F},
 	"recenter": {"label": "Recenter the view", "key": KEY_H},
+	"cannon": {"label": "Aim the cannons", "key": KEY_G},
+	"battleCamera": {"label": "Follow the battle / free view", "key": KEY_B},
 	"settings": {"label": "Settings", "key": KEY_F10},
 }
 ## Keys the original lists but does not let the player change.
@@ -36,6 +38,8 @@ const COLOUR_MODES := {
 const COLOUR_ORDER: Array[String] = ["off", "deuteranopia", "protanopia", "tritanopia"]
 
 static var colour_mode := "off"
+## Whether the camera goes to the fighting by itself (BattleCamera).
+static var battle_camera := true
 ## Whether this player has had the first-day tour (FirstDayTour).
 static var toured := false
 static var bindings: Dictionary = {}
@@ -54,6 +58,7 @@ static func ensure_loaded() -> void:
 	for key in ["ambientEnabled", "ambientVolume", "combatVolume", "interfaceVolume", "backgroundEffects", "muted"]:
 		if cfg.has_section_key("sound", key):
 			Sound.settings[key] = cfg.get_value("sound", key)
+	battle_camera = bool(cfg.get_value("display", "battleCamera", true))
 	toured = bool(cfg.get_value("tour", "firstDay", false))
 	var mode: String = cfg.get_value("display", "colourMode", "off")
 	colour_mode = mode if COLOUR_MODES.has(mode) else "off"
@@ -68,6 +73,7 @@ static func save() -> void:
 	for key in Sound.settings:
 		cfg.set_value("sound", key, Sound.settings[key])
 	cfg.set_value("display", "colourMode", colour_mode)
+	cfg.set_value("display", "battleCamera", battle_camera)
 	cfg.set_value("tour", "firstDay", toured)
 	for action in bindings:
 		cfg.set_value("controls", action, bindings[action])
@@ -105,6 +111,7 @@ static func set_binding(action: String, keycode: int) -> String:
 static func reset_all() -> void:
 	Sound.settings.merge(Sound.DEFAULTS, true)
 	colour_mode = "off"
+	battle_camera = true
 	reset_keys()
 
 

@@ -3,21 +3,27 @@ extends Node3D
 ## The morning mist: before first light it settles thin and low over the
 ## whole field, lies thickest about stand-to, and burns off by mid-morning.
 ## The rules' mist (G.fog: the dawn mist that hides an attack, or the
-## sandbox's) lies thicker still, up to FOG_WEIGHT. Uses the drifting-mist
-## shader of RearFog.
+## sandbox's) lies thicker still, up to FOG_WEIGHT. It is made as the fog over
+## the enemy's rear is (RearFog): the same drifting mist, in as many layers
+## and as high, so that banks, parapets and trees stand in it and not over it,
+## and to the very edges of the ground.
 
 const S := TrenchTerrain.S
-## Heights (world units) and weight of its two layers.
-const LAYERS := [[0.08, 0.13], [0.45, 0.08]]
+## Heights (world units) and weight of its layers: thickest on the ground.
+const LAYERS := [[0.12, 0.12], [0.65, 0.09], [1.3, 0.07], [2.1, 0.05]]
 ## Hours: it gathers from GATHER, is full from FULL to THINS, gone by GONE.
 const GATHER := 4.0
 const FULL := 5.5
 const THINS := 7.0
 const GONE := 9.0
 ## How much thicker than the eye-only morning haze a full rules mist lies.
-const FOG_WEIGHT := 2.6
+const FOG_WEIGHT := 2.0
+## Spread wide, so that no pattern shows over the whole field (RearFog.SHADER).
+const SPREAD := Vector2(0.017, 0.043)
 
 var _layers: Array[MeshInstance3D] = []
+var _flare := 0.0
+var _flare_at := Vector2(-999, -999)
 
 
 func _ready() -> void:
@@ -36,6 +42,7 @@ func _ready() -> void:
 		m.set_shader_parameter("fine", fine)
 		m.set_shader_parameter("seed", 3.1 + i * 0.53)
 		m.set_shader_parameter("thin", 1.0)
+		m.set_shader_parameter("spread", SPREAD * (1.0 + i * 0.23))
 		m.render_priority = 1
 		node.material_override = m
 		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
@@ -54,24 +61,31 @@ static func weight(hour: float) -> float:
 	return 1.0 - smoothstep(THINS, GONE, hour)
 
 
-func refresh(light: Color) -> void:
+func refresh(light: Color, delta := 0.0) -> void:
 	if Game.G.is_empty():
 		return
 	var w := maxf(weight(Game.G.dayMinute / 60.0) * (0.5 if Game.is_rain() else 1.0), float(Game.G.get("fog", 0.0)) * FOG_WEIGHT)
 	visible = w > 0.01
 	if not visible:
 		return
-	var left := -400.0
-	var right := 1500.0
+	var field := TrenchTerrain.REGION
 	var tint := Color(0.62, 0.62, 0.6) * light.lerp(Color.WHITE, 0.25) * RearFog.dimming()
+	var flare = Game.G.flare
+	var lit: bool = flare != null and flare.get("lit", false)
+	_flare = move_toward(_flare, 1.0 if lit else 0.0, delta / 0.6)
+	if lit:
+		_flare_at = Vector2(flare.x * S, flare.y * S)
 	for i in _layers.size():
 		var node := _layers[i]
 		var spec: Array = LAYERS[i]
-		node.position = TrenchTerrain.world((left + right) / 2.0, 260.0, spec[0])
-		node.scale = Vector3((right - left) * S, 1.0, 900.0 * S)
+		node.position = TrenchTerrain.world(field.get_center().x, field.get_center().y, spec[0])
+		node.scale = Vector3(field.size.x * S, 1.0, field.size.y * S)
 		var m: ShaderMaterial = node.material_override
 		m.set_shader_parameter("tint", Vector3(tint.r, tint.g, tint.b))
 		m.set_shader_parameter("density", float(spec[1]) * w)
-		m.set_shader_parameter("edge_x", left * S)
+		# No front to it: it is as thick at the edges as in the middle.
+		m.set_shader_parameter("edge_x", (field.position.x - 100.0) * S)
 		m.set_shader_parameter("soft", 10.0 * S)
-		m.set_shader_parameter("full_x", (left + 1.0) * S)
+		m.set_shader_parameter("full_x", (field.position.x - 99.0) * S)
+		m.set_shader_parameter("flare", _flare_at)
+		m.set_shader_parameter("flare_on", _flare)

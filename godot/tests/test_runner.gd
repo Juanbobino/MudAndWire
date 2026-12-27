@@ -33,6 +33,7 @@ func _ready() -> void:
 		_test_sight,
 		_test_trench_capture,
 		_test_trench_fight,
+		_test_battle_camera,
 		_test_enemy_assault,
 		_test_friendly_assault,
 		_test_artillery,
@@ -410,6 +411,91 @@ func _stage_fight(side: int, men: int, foes: int) -> Dictionary:
 	a.pos = 1.0
 	Game.combat.begin_trench_fight(side, a)
 	return a
+
+
+## The camera goes to the fighting by itself, gives way to the player, and
+## goes back when it is over.
+func _test_battle_camera() -> void:
+	var rig := CameraRig.new()
+	add_child(rig)
+	var cam := BattleCamera.new()
+	cam.rig = rig
+	add_child(cam)
+	cam.set_process(false)
+	var was := UserSettings.battle_camera
+	UserSettings.battle_camera = true
+	for side in 2:
+		var a := _stage_fight(side, 8, 6)
+		cam.reset()
+		rig.reset_focus()
+		var home := rig.focus
+		for i in 80:
+			Game.tick(0.05)
+			cam.step(0.05)
+		var at := TrenchTerrain.map_point(rig.focus)
+		check(cam.active and cam.presence == 1.0, "the camera follows the fight, side %d" % side)
+		check(rig.zoom < 0.85 and absf(at.x - Config.XS[a.to]) < 60.0, "it closes in on the trench (zoom %.2f, %.0f off)" % [rig.zoom, at.x - Config.XS[a.to]])
+		# Aiming draws it back; it closes in again after.
+		cam.aiming = true
+		for i in 60:
+			cam.step(0.05)
+		check(absf(rig.zoom - BattleCamera.AIM_ZOOM) < 0.03, "it draws back while the cannons are aimed")
+		cam.aiming = false
+		for i in 2400:
+			Game.tick(0.05)
+			cam.step(0.05)
+			if not cam.battle():
+				break
+		for i in 60:
+			rig._process(0.05)
+			cam.step(0.05)
+		check(not cam.active and cam.presence == 0.0, "the battle over, it lets go")
+		check(rig.focus.distance_to(home) < 0.1 and is_equal_approx(rig.zoom, 1.0), "and goes back to where the player was looking")
+	# The player's own hand on the view ends it for this battle.
+	_stage_fight(0, 8, 6)
+	cam.reset()
+	cam.step(0.05)
+	rig.taken.emit()
+	var left := rig.zoom
+	for i in 20:
+		cam.step(0.05)
+	check(not cam.active and rig.zoom == left and cam.battle(), "the view stays with the player who takes it")
+	cam.toggle()
+	cam.step(0.05)
+	check(cam.active, "he can have the battle followed again")
+	UserSettings.battle_camera = false
+	cam.reset()
+	for i in 10:
+		cam.step(0.05)
+	check(not cam.active and cam.battle(), "turned off in the settings, it stays put")
+	cam.toggle()
+	cam.step(0.05)
+	cam.step(0.05)
+	check(cam.active, "but still goes when asked")
+	# An enemy nobody has seen is not given away.
+	Game.new_game("classic", "line")
+	UserSettings.battle_camera = true
+	cam.reset()
+	cam.seen = func(_s) -> bool: return false
+	var men: Array = Game.in_t(Game.G.F + 1, 1).filter(func(s): return s.role == "line")
+	Game.G.assault[1] = {"side": 1, "ids": men.map(func(s): return s.id), "to": Game.G.F, "from": Game.G.F + 1, "returning": false, "engaged": false, "pos": 0.3}
+	check(cam._subject().is_empty(), "the camera does not give away an unseen enemy")
+	cam.seen = func(_s) -> bool: return true
+	check(cam._subject().get("kind", "") == "crossing", "it goes to them once they are seen")
+	Game.G.assault[1] = null
+	UserSettings.battle_camera = was
+	cam.queue_free()
+	rig.queue_free()
+	# The weather mist lies over all the ground there is.
+	var mist := GroundMist.new()
+	add_child(mist)
+	Game.G.fog = 0.9
+	mist.refresh(Color.WHITE)
+	var whole := true
+	for layer in mist._layers:
+		whole = whole and layer.scale.x >= TrenchTerrain.REGION.size.x * TrenchTerrain.S - 0.01 and layer.scale.z >= TrenchTerrain.REGION.size.y * TrenchTerrain.S - 0.01
+	check(whole and mist.visible, "the mist covers the whole map")
+	mist.queue_free()
 
 
 func _test_trench_fight() -> void:
@@ -2714,8 +2800,9 @@ func _test_no_teleport() -> void:
 					worst = jump
 					who = "%s %s" % [s.role, p.get("frame", "")]
 			last[s.id] = at
-	# Lifting a man on to the stretcher shifts him about 15; the view eases it.
-	check(worst < 16.0, "no wounded man or bearer jumps (longest step %.1f, %s; stretcher sent %s)" % [worst, who, sent])
+	# Lifting a man on to the stretcher shifts him 12.1 (its place behind the
+	# bearer) and the bearer's reach, up to 4.2; the view eases it.
+	check(worst < 16.5, "no wounded man or bearer jumps (longest step %.1f, %s; stretcher sent %s)" % [worst, who, sent])
 	if not crawler.is_empty():
 		check(crawler.role != "retreat", "the crawler gets back")
 	# The fall is a run of small changes, ending on the ground.

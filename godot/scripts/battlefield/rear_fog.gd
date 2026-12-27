@@ -39,14 +39,16 @@ uniform vec2 flare = vec2(-999.0);
 uniform vec2 flare_r = vec2(8.5, 6.1);
 uniform float flare_on = 0.0;
 uniform float seed = 0.0;
+// How closely the drifts lie: smaller spreads them wider before they repeat.
+uniform vec2 spread = vec2(0.045, 0.16);
 varying vec3 world;
 void vertex() {
 	world = (MODEL_MATRIX * vec4(VERTEX, 1.0)).xyz;
 }
 void fragment() {
 	vec2 drift = vec2(TIME * 0.012, TIME * 0.004);
-	float a = texture(broad, world.xz * 0.045 + drift + seed).r;
-	float b = texture(fine, world.xz * 0.16 - drift * 2.3 + seed * 1.7).r;
+	float a = texture(broad, world.xz * spread.x + drift + seed).r;
+	float b = texture(fine, world.zx * spread.y - drift * 2.3 + seed * 1.7).r;
 	float body = smoothstep(0.25, 0.8, a * 0.75 + b * 0.45);
 	// A ragged front: the edge itself drifts in and out with the mist.
 	float ragged = (texture(broad, vec2(world.z * 0.05, TIME * 0.003) + seed).r - 0.5) * soft * 1.6;
