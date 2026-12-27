@@ -193,6 +193,29 @@ static func make_button(text: String, kind: String, action: Callable = Callable(
 
 
 ## A wrapped label in a given font, size and colour.
+## Lays out a panel at once. Containers arrange themselves only at the end of
+## the frame, and a wrapped label not yet given its width asks for a line to
+## every letter: a panel just rebuilt would be drawn far too tall for a frame,
+## as if a window flashed open. Each pass hands widths down and heights back.
+static func settle(panel: Control) -> void:
+	for i in 3:
+		_arrange(panel)
+
+
+static func _arrange(c: Control) -> void:
+	if not c.visible:
+		return
+	if c is Container:
+		c.notification(Container.NOTIFICATION_SORT_CHILDREN)
+	elif c is Label and c.autowrap_mode != TextServer.AUTOWRAP_OFF:
+		# Counting its lines makes it wrap to the width it has now.
+		c.get_line_count()
+		c.update_minimum_size()
+	for child in c.get_children():
+		if child is Control:
+			_arrange(child)
+
+
 static func text_label(text: String, size: int, colour: Color, f: Font = null, wrap := true) -> Label:
 	var label := Label.new()
 	label.text = text

@@ -359,6 +359,7 @@ func _pause_say(text: String) -> void:
 
 func _toast(text: String) -> void:
 	toast_label.text = text
+	toast_panel.reset_size()
 	_toast_time = 3.5
 
 
@@ -399,6 +400,7 @@ func _process(delta: float) -> void:
 	if aim_hint.visible:
 		aim_label.text = {"he": "Click the battlefield to place the shell", "gas": "Click the battlefield to place the gas shell",
 			"smoke": "Click the battlefield to place the smoke screen", "barrage": "Click the stretch of line to bombard"}.get(_aiming, "Click a target")
+		aim_hint.reset_size()
 		aim_hint.position = Vector2((size.x - aim_hint.size.x) / 2.0, 58)
 	_auto_open()
 	JournalPanel.record_snapshot()
@@ -406,7 +408,13 @@ func _process(delta: float) -> void:
 	# The panel hugs its contents at the foot of the screen, and the corner
 	# labels give way to it, as in the original.
 	if orders.visible:
-		orders.size = orders.get_combined_minimum_size()
+		var fit := orders.get_combined_minimum_size()
+		if fit != orders.size:
+			# Rebuilt: give the new text its width before asking its height.
+			orders.size = Vector2(fit.x, orders.size.y)
+			UiTheme.settle(orders)
+			orders.size = orders.get_combined_minimum_size()
+			UiTheme.settle(orders)
 		orders.position = Vector2(round((size.x - orders.size.x) / 2.0), size.y - orders.size.y - 14)
 	journal_hint.get_parent().visible = not orders.visible
 	battle_event.get_parent().visible = not orders.visible
@@ -591,6 +599,7 @@ func _refresh_raid() -> void:
 	raid_down.text = "Lying still" if still else ("Move on" if r.frozen else "Go to ground") + " · " + UserSettings.key_label("raidGround")
 	raid_down.disabled = r.fast or still
 	raid_abort.disabled = r.phase == "back"
+	raid_panel.reset_size()
 	raid_panel.position = Vector2((size.x - raid_panel.size.x) / 2.0, 58)
 
 

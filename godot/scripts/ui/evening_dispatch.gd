@@ -26,6 +26,7 @@ func open() -> void:
 		para(line[1], entry)
 	paper_button("CARRY ON", _close)
 	visible = true
+	UiTheme.settle(self)
 	G.running = false
 
 

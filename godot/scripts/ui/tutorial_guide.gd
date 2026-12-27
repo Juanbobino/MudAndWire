@@ -407,6 +407,7 @@ func _show() -> void:
 	var label := "Finish · Begin campaign" if l.id == FINAL else ("Next lesson" if is_done else "Continue without practice")
 	row.add_child(UiTheme.make_button(label, "order", next))
 	_content.add_child(_words("Practice uses a separate company. Finish or skip to start with normal campaign stocks and soldiers.", 11, Color("#a59c80")))
+	UiTheme.settle(self)
 	reset_size()
 	call_deferred("_position")
 

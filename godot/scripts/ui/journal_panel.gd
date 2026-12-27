@@ -88,7 +88,7 @@ func open_scene(id: String) -> void:
 func _process(delta: float) -> void:
 	if not visible or Game.G.is_empty():
 		return
-	_close.position = paper.global_position - global_position + Vector2(paper.size.x - _close.size.x - 40, 21)
+	_place_close()
 	_clock -= delta
 	if _clock > 0:
 		return
@@ -103,8 +103,16 @@ func _refresh(reset := false) -> void:
 		clear(reset)
 		_live.clear()
 		call("_build_" + tab)
+		for entry in _live:
+			entry[0].text = entry[1].call()
+		UiTheme.settle(self)
+		_place_close()
 	for entry in _live:
 		entry[0].text = entry[1].call()
+
+
+func _place_close() -> void:
+	_close.position = paper.global_position - global_position + Vector2(paper.size.x - _close.size.x - 40, 21)
 
 
 # ---------- building blocks on the journal's paper ----------

@@ -237,6 +237,9 @@ func _refresh() -> void:
 		_live.clear()
 		_page_heading()
 		call("_build_" + tab)
+		for entry in _live:
+			entry[0].text = entry[1].call()
+		UiTheme.settle(self)
 	for entry in _live:
 		entry[0].text = entry[1].call()
 

@@ -27,6 +27,7 @@ func _ready() -> void:
 		_test_moves,
 		_test_terrain,
 		_test_landscape,
+		_test_panels_keep_still,
 		_test_quiet_life,
 		_test_combat_rules,
 		_test_sight,
@@ -105,7 +106,7 @@ func _ready() -> void:
 			mine = tests[k].get_method() == only
 		if mine:
 			var began := Time.get_ticks_msec()
-			tests[k].call()
+			await tests[k].call()
 			print("TIME %s %.1fs" % [tests[k].get_method(), (Time.get_ticks_msec() - began) / 1000.0])
 	print("%d checks, %d failed" % [_checks, _failures])
 	get_tree().quit(1 if _failures else 0)
@@ -2804,3 +2805,78 @@ func _test_review_fixes() -> void:
 	check(Game.scene_light() < 0.15 and Game.daylight() > 0.5, "at dusk the scene is drawn in night light")
 	G.dayMinute = 12.0 * 60.0
 	check(Game.scene_light() > 0.9, "and at noon in daylight")
+
+
+## A click must not make a panel jump: from the first frame it is drawn, all
+## that shows in it stands where it stays.
+func _test_panels_keep_still() -> void:
+	Game.new_game("classic", "line")
+	Game.G.running = false
+	var root := Control.new()
+	root.theme = UiTheme.build()
+	root.size = Vector2(1280, 800)
+	add_child(root)
+	var hud := Hud.new()
+	root.add_child(hud)
+	hud.aim_requested.connect(hud.set_aiming)
+	var men: Array = Game.in_t(2, 0).map(func(s): return s.id)
+	var orders := hud.orders
+	var command := hud.command_panel
+	var journal := hud.journal_panel
+	# Each step, and the panel it shows.
+	var steps := {
+		"the field guns": [orders, func(): orders.open_object("cannon")],
+		"the shell": [orders, func(): hud.set_aiming("he")],
+		"the aiming bar": [hud.aim_hint, func(): hud.set_aiming("gas")],
+		"a long notice": [hud.toast_panel, func(): hud._toast("Click the target · right-click or Esc to cancel")],
+		"a short notice": [hud.toast_panel, func(): hud._toast("Ready")],
+		"the shell again": [orders, func(): hud.set_aiming("")],
+		"the officers' tent": [orders, func(): orders.open_object("hq")],
+		"the hospital": [orders, func(): orders.open_object("hospital")],
+		"a machine gun": [orders, func(): orders.open_object("mg:2:0")],
+		"a crate": [orders, func(): orders.open_object("stock:1")],
+		"the men": [orders, func(): Game.set_selection(men)],
+		"Move": [orders, func(): orders._toggle("move")],
+		"Assault": [orders, func(): orders._toggle("assault")],
+		"Rotate": [orders, func(): orders._toggle("rotate")],
+		"More": [orders, func(): orders._toggle("more")],
+		"the journal": [journal, func(): hud.show_journal(true)],
+		"the journal's guides": [journal, func(): hud.show_journal(true, "guides")],
+		"trench works": [command, func(): hud.show_command(true, "works")],
+		"deployment": [command, func(): hud.show_command(true, "company")],
+		"the calendar": [command, func(): hud.show_command(true, "stores")],
+		"reconnaissance": [command, func(): hud.show_command(true, "intel")],
+		"the weekly orders": [hud.orders_paper, func(): hud.orders_paper.open()],
+		"the evening dispatch": [hud.dispatch, func(): hud.dispatch.open()],
+	}
+	await get_tree().process_frame
+	for step: String in steps:
+		var panel: Control = steps[step][0]
+		steps[step][1].call()
+		# As when a panel changes by itself: rebuilt in the frame's own turn.
+		for p in [orders, command, journal]:
+			p._key = ""
+		command._clock = 0.0
+		journal._clock = 0.0
+		var seen: Array = []
+		for i in 6:
+			await get_tree().process_frame
+			seen.append(_places(panel))
+		var still := seen.all(func(s): return s == seen[-1])
+		check(still and panel.is_visible_in_tree(), "%s: drawn in its place from the first frame" % step)
+		if not still:
+			for i in seen[-1].size():
+				if i >= seen[0].size() or seen[0][i] != seen[-1][i]:
+					print("    ", seen.map(func(s): return s[i] if i < s.size() else "-"))
+					break
+	root.queue_free()
+
+
+## Where a panel and everything showing in it stand, to the pixel.
+func _places(c: Control) -> Array:
+	var r := c.get_global_rect()
+	var out: Array = ["%s %d,%d %dx%d" % [c.get_class(), roundi(r.position.x), roundi(r.position.y), roundi(r.size.x), roundi(r.size.y)]]
+	for child in c.get_children():
+		if child is Control and child.visible:
+			out.append_array(_places(child))
+	return out

@@ -71,6 +71,7 @@ func show_page(key: String) -> void:
 		_nav[k].set_pressed_no_signal(k == page)
 		_nav[k].visible = not training
 	for child in _body.get_children():
+		_body.remove_child(child)
 		child.queue_free()
 	_scroll.scroll_vertical = 0
 	if training:
@@ -80,6 +81,7 @@ func show_page(key: String) -> void:
 		_next.text = "New battle"
 		return
 	call("_build_" + page)
+	UiTheme.settle(self)
 	_back.visible = page != "article"
 	_back.text = "← " + ("Dispatch" if page == "memorial" else "Remembrance")
 	_next.text = "Remember the men →" if page == "article" else ("View service record →" if page == "memorial" else "New battle")

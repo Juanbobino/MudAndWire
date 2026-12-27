@@ -13,6 +13,7 @@ func _init() -> void:
 func open() -> void:
 	_build()
 	visible = true
+	UiTheme.settle(self)
 
 
 func _build() -> void:
