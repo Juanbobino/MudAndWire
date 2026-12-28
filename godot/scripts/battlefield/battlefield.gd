@@ -17,10 +17,6 @@ const S := TrenchTerrain.S
 ## Screen radius (pixels at default zoom) within which a click picks a soldier.
 const PICK_RADIUS := 20.0
 const DRAG_THRESHOLD := 6.0
-## Ground picture resolution, in pixels per map unit (the original's 1.4).
-const GROUND_SCALE := 1.4
-const GROUND_SCALE_WEB := 1.0
-
 var rig: CameraRig
 var terrain: MeshInstance3D
 var sun: DirectionalLight3D
@@ -67,11 +63,8 @@ var _water := PackedFloat32Array()
 var landscape: LandscapeView
 ## Crows, passing flocks and wind-blown scraps.
 var field_life: FieldLife
-var _ground_texture: ImageTexture
 var _ground_key := ""
 var _ground_check := 0.0
-var _ground_task := -1
-var _ground_image: Image
 
 
 func _ready() -> void:
@@ -182,9 +175,6 @@ func _ready() -> void:
 
 ## Rebuilds the terrain and soldiers for a new battle.
 func rebuild() -> void:
-	if not Sandbox.active():
-		# The pixel art ground is on trial, in the sandbox only.
-		GroundStyle.on = "--new-ground" in OS.get_cmdline_user_args()
 	_fire_trenches = Game.trench_points
 	_dug_links = [0, 1, 2, 3]
 	if Game.G.links[2].dug:
@@ -251,57 +241,39 @@ func _sink_holes() -> void:
 		var b: Dictionary = TrenchTerrain.breaches[i]
 		at[i] = Vector4(b.x, b.y, b.radius, 0.0)
 		how[i] = Vector4(b.bowl, b.fill, b.seed, 0.0)
-	_ground_material.set_shader_parameter("breach_at", at)
-	_ground_material.set_shader_parameter("breach_how", how)
-	_ground_material.set_shader_parameter("breach_count", TrenchTerrain.breaches.size())
+	_tell_ground("breach_at", at)
+	_tell_ground("breach_how", how)
+	_tell_ground("breach_count", TrenchTerrain.breaches.size())
 	var list := Array(TrenchTerrain.holes)
 	list.resize(TrenchTerrain.MAX_HOLES)
 	for i in list.size():
 		if list[i] == null:
 			list[i] = Vector4.ZERO
-	_ground_material.set_shader_parameter("holes", PackedVector4Array(list))
-	_ground_material.set_shader_parameter("hole_count", TrenchTerrain.holes.size())
-	_ground_material.set_shader_parameter("lift", TrenchTerrain.LIFT)
+	_tell_ground("holes", PackedVector4Array(list))
+	_tell_ground("hole_count", TrenchTerrain.holes.size())
+	_tell_ground("lift", TrenchTerrain.LIFT)
 
 
-## Repaints the ground picture when what it shows has changed (craters, wire,
-## works, damage). The SVG is rendered off the main thread where possible.
+## Rebuilds the relief when the works have changed, and sinks the damage into it.
 func _update_ground(delta: float) -> void:
-	if _ground_task >= 0:
-		if not WorkerThreadPool.is_task_completed(_ground_task):
-			return
-		WorkerThreadPool.wait_for_task_completion(_ground_task)
-		_ground_task = -1
-		_show_ground_image()
 	_ground_check -= delta
 	if _ground_check > 0:
 		return
 	_ground_check = 0.4
 	if TrenchTerrain.out_of_date():
 		_build_relief()
-	var key := MapArt.ground_key()
-	if key == _ground_key:
 		return
-	_ground_key = key
 	# Damaged or repaired connections change the shape of the ground too.
-	_sink_holes()
-	var svg := MapArt.ground_document(GROUND_SCALE_WEB if OS.has_feature("web") else GROUND_SCALE)
-	_ground_image = Image.new()
-	var image := _ground_image
-	if OS.has_feature("web") or OS.get_processor_count() < 2:
-		# Web builds may have no threads: render in place.
-		image.load_svg_from_string(svg, 1.0)
-		_show_ground_image()
-		return
-	_ground_task = WorkerThreadPool.add_task(func(): image.load_svg_from_string(svg, 1.0), true, "ground art")
+	var key := str(Game.G.links.map(func(link): return link.routes)) + str(Game.G.craters.map(func(c): return TrenchTerrain.mend_stage(c)))
+	if key != _ground_key:
+		_ground_key = key
+		_sink_holes()
 
 
-func _show_ground_image() -> void:
-	if _ground_texture == null or _ground_texture.get_size() != Vector2(_ground_image.get_size()):
-		_ground_texture = ImageTexture.create_from_image(_ground_image)
-		_ground_material.set_shader_parameter("ground", _ground_texture)
-	else:
-		_ground_texture.update(_ground_image)
+## Tells the ground's shader something, and all that lies on the ground too.
+func _tell_ground(name: String, value: Variant) -> void:
+	_ground_material.set_shader_parameter(name, value)
+	ground_pieces.share(name, value)
 
 
 ## The original's night shading (nightTone): the ground darkens toward
@@ -318,7 +290,6 @@ func _update_ground_tint() -> void:
 	NightDim.apply(tint)
 	landscape.light(tint)
 	ground_pieces.light(tint)
-	_ground_material.set_shader_parameter("new_ground", 1.0 if GroundStyle.on else 0.0)
 	_update_water()
 
 
@@ -329,8 +300,8 @@ func _update_water() -> void:
 		deep.append(float(T.water) / 100.0)
 	if deep.size() == Config.XS.size() and deep != _water:
 		_water = deep
-		_ground_material.set_shader_parameter("water", deep)
-		_ground_material.set_shader_parameter("line_x", PackedFloat32Array(Config.XS))
+		_tell_ground("water", deep)
+		_tell_ground("line_x", PackedFloat32Array(Config.XS))
 
 
 func _ground(p: Vector2) -> float:

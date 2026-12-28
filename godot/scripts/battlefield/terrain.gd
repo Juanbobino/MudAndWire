@@ -1,7 +1,7 @@
 class_name TrenchTerrain
 extends RefCounted
 ## The battlefield ground, as the original's 2.5D view draws it
-## (battlefield-depth.js): the ground picture (MapArt) laid over a relief.
+## (battlefield-depth.js): a relief, laid with pixel art earth (GroundStyle).
 ##
 ## The relief comes from the same recipe: the trench network is stroked in
 ## five nested widths, each colour standing for a height (raised lips, a
@@ -23,13 +23,14 @@ const RELIEF_PIXELS := 4
 const LIFT := S / 0.6156615
 const RAMPS: Array[String] = ["M65 470L22 470 0 480 -36 480", "M65 80L22 80 0 90 -36 90"]
 
-const GROUND_SHADER := "
-shader_type spatial;
-render_mode unshaded, cull_disabled;
-uniform sampler2D ground : filter_linear, repeat_disable;
-uniform sampler2D earth : filter_nearest, repeat_enable;
-uniform vec4 region;
-uniform vec3 tint = vec3(1.0);
+## The ground's shape and light, for the ground itself and for everything that
+## lies on it (GroundPieces): both put the same grid points (grid_vertices,
+## grid_colours) through the same sums, so what lies on the ground follows it
+## exactly, into every shell hole.
+const SHAPE := GroundStyle.SNAP + "
+uniform float map_scale = 0.05;
+// How far this layer is brought toward the camera (GroundStyle.NEARER_...).
+uniform float nearer = 0.0;
 // Shell holes sunk into open ground (TrenchTerrain.set_holes, hole_dip).
 uniform vec4 holes[240];
 uniform int hole_count = 0;
@@ -53,68 +54,15 @@ varying float wet_sheet;
 uniform float shade_gain = 1.9;
 varying vec2 map;
 varying float shade;
-" + GroundStyle.SNAP + "
-// The pixel art ground (GroundStyle), laid over new_area (corner, far corner)
-// when new_ground is 1. The ground's own shape says what it is made of.
-uniform float new_ground = 0.0;
-uniform vec4 new_area;
-uniform sampler2D tex_dirt : filter_nearest_mipmap, repeat_enable;
-uniform sampler2D tex_mud : filter_nearest_mipmap, repeat_enable;
-uniform sampler2D tex_bank : filter_nearest_mipmap, repeat_enable;
-uniform sampler2D tex_floor : filter_nearest_mipmap, repeat_enable;
-uniform sampler2D tex_wall : filter_nearest_mipmap, repeat_enable;
-uniform sampler2D tex_wall_side : filter_nearest_mipmap, repeat_enable;
-uniform float pixel = 0.55;
 // How high the works stand here before shell holes, how open the ground is,
-// and which way it slopes.
+// which way it slopes, and how thoroughly shells have broken it (over 0.13).
 varying float works_h;
 varying float open_k;
 varying vec2 slope_v;
-float hash(vec2 p) {
-	p = fract(p * vec2(0.1031, 0.1130));
-	p += dot(p, p.yx + 33.33);
-	return fract((p.x + p.y) * p.x * 7.13);
-}
-float soft(vec2 p) {
-	vec2 i = floor(p);
-	vec2 f = fract(p);
-	f = f * f * (3.0 - 2.0 * f);
-	return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
-}
-vec3 lay(sampler2D tex, vec2 at, float lod) {
-	return textureLod(tex, at / pixel / vec2(textureSize(tex, 0)), lod).rgb;
-}
-vec3 pixel_ground(vec2 off, float lod) {
-	vec2 m = map + dFdx(map) * off.x + dFdy(map) * off.y;
-	float h = works_h + dFdx(works_h) * off.x + dFdy(works_h) * off.y;
-	float o = open_k + dFdx(open_k) * off.x + dFdy(open_k) * off.y;
-	vec2 g = slope_v + dFdx(slope_v) * off.x + dFdy(slope_v) * off.y;
-	float l = shade + dFdx(shade) * off.x + dFdy(shade) * off.y;
-	vec2 spot = floor(m / pixel);
-	// Edges between one earth and another are ragged, in clods.
-	float rag = soft(m / 3.1) - 0.5;
-	vec3 c;
-	if (o + rag * 0.4 > 0.8) {
-		// Open ground: two lays of the same dirt, neither in step with the
-		// other, and mud where it lies wet. None shows its repeat.
-		float patch_k = soft(m / 47.0) + rag * 0.35;
-		c = patch_k > 0.5 ? lay(tex_dirt, m, lod) : lay(tex_dirt, m.yx + vec2(37.3, 71.9), lod);
-		if (soft(m / 61.0 + 9.0) + rag * 0.4 > 0.72) {
-			c = lay(tex_mud, m, lod);
-		}
-	} else if (h > -0.8 + rag * 1.6) {
-		c = lay(tex_bank, m, lod);
-	} else if (h < -13.2) {
-		c = lay(tex_floor, m, lod);
-	} else {
-		c = abs(g.x) > abs(g.y) * 1.2 ? lay(tex_wall_side, vec2(m.y, -h), lod) : lay(tex_wall, vec2(m.x, -h), lod);
-	}
-	// The light on slopes in few tones, their edges broken up pixel by pixel.
-	float tone = floor(l * 9.0 + 0.5 + (hash(spot) - 0.5) * 0.35) / 9.0;
-	return c * tone;
-}
+varying float loose;
 void vertex() {
-	map = UV * region.zw + region.xy;
+	map = VERTEX.xz / map_scale;
+	loose = 0.0;
 	// The ground's slope (rise per map unit), from the relief (COLOR.gb)...
 	vec2 slope = (COLOR.gb - 0.5) * 4.0;
 	open_k = COLOR.a;
@@ -155,6 +103,7 @@ void vertex() {
 		float a = len < 0.01 ? 0.0 : atan(q.y, q.x);
 		float size = breach_at[i].z * (1.0 + 0.1 * sin(3.0 * a + how.z) + 0.06 * sin(5.0 * a + 2.0 * how.z));
 		float r = len / size;
+		loose = max(loose, 1.15 - r);
 		if (r >= 1.02) {
 			continue;
 		}
@@ -200,34 +149,74 @@ void vertex() {
 	VERTEX.y = h * lift;
 	slope_v = slope;
 	cam = vec2(dot(VERTEX, cam_right), dot(VERTEX, cam_up));
+	VERTEX += cam_out * nearer;
 	// Light from the upper left of the field, as the original's relief.
 	vec2 g = slope * shade_gain;
 	shade = clamp(0.45 + 0.55 * (0.45 * g.x + 0.55 * g.y + 0.7) / (0.7 * length(vec3(g, 1.0))), 0.66, 1.12);
+}
+"
+
+const GROUND_SHADER := "
+shader_type spatial;
+render_mode unshaded, cull_disabled;
+uniform vec3 tint = vec3(1.0);
+" + SHAPE + "
+// The pictures of GroundStyle.MATERIALS. The ground's own shape says which is
+// laid where.
+uniform sampler2D tex_dirt : filter_nearest_mipmap, repeat_enable;
+uniform sampler2D tex_mud : filter_nearest_mipmap, repeat_enable;
+uniform sampler2D tex_bank : filter_nearest_mipmap, repeat_enable;
+uniform sampler2D tex_floor : filter_nearest_mipmap, repeat_enable;
+uniform sampler2D tex_wall : filter_nearest_mipmap, repeat_enable;
+uniform sampler2D tex_wall_side : filter_nearest_mipmap, repeat_enable;
+uniform sampler2D tex_spoil : filter_nearest_mipmap, repeat_enable;
+uniform float pixel = 0.55;
+vec3 lay(sampler2D tex, vec2 at, float lod) {
+	return textureLod(tex, at / pixel / vec2(textureSize(tex, 0)), lod).rgb;
+}
+vec3 pixel_ground(vec2 off, float lod) {
+	vec2 m = map + dFdx(map) * off.x + dFdy(map) * off.y;
+	float h = works_h + dFdx(works_h) * off.x + dFdy(works_h) * off.y;
+	float o = open_k + dFdx(open_k) * off.x + dFdy(open_k) * off.y;
+	vec2 g = slope_v + dFdx(slope_v) * off.x + dFdy(slope_v) * off.y;
+	float l = shade + dFdx(shade) * off.x + dFdy(shade) * off.y;
+	float torn = loose + dFdx(loose) * off.x + dFdy(loose) * off.y;
+	vec2 spot = floor(m / pixel);
+	// Edges between one earth and another are ragged, in clods.
+	float rag = soft(m / 3.1) - 0.5;
+	vec3 c;
+	if (torn + rag * 0.16 > 0.2) {
+		// Works blown in: loose earth, darker the deeper it lies.
+		c = lay(tex_spoil, m, lod) * (h < -9.0 + rag * 5.0 ? 0.72 : (h < -4.0 + rag * 5.0 ? 0.86 : 1.0));
+	} else if (o + rag * 0.4 > 0.8) {
+		// Open ground: two lays of the same dirt, neither in step with the
+		// other, and mud where it lies wet. None shows its repeat.
+		float patch_k = soft(m / 47.0) + rag * 0.35;
+		c = patch_k > 0.5 ? lay(tex_dirt, m, lod) : lay(tex_dirt, m.yx + vec2(37.3, 71.9), lod);
+		if (soft(m / 61.0 + 9.0) + rag * 0.4 > 0.72) {
+			c = lay(tex_mud, m, lod);
+		}
+	} else if (h > -0.8 + rag * 1.6) {
+		c = lay(tex_bank, m, lod);
+	} else if (h < -13.2) {
+		c = lay(tex_floor, m, lod);
+	} else {
+		c = abs(g.x) > abs(g.y) * 1.2 ? lay(tex_wall_side, vec2(m.y, -h), lod) : lay(tex_wall, vec2(m.x, -h), lod);
+	}
+	// The light on slopes in few tones, their edges broken up pixel by pixel.
+	float tone = floor(l * 9.0 + 0.5 + (hash(spot) - 0.5) * 0.35) / 9.0;
+	return c * tone;
 }
 // The browser blends and shades in display colours; with the linear tone
 // mapper this renderer passes colours straight through, so do the same.
 void fragment() {
 	bool sheet = wet_sheet > 0.5;
-	vec3 laid = vec3(0.0);
-	if (new_ground > 0.5) {
-		float sharp;
-		float lod;
-		vec2 off = to_cell(sharp, lod);
-		laid = pixel_ground(off, lod);
-	}
+	float sharp;
+	float lod;
+	vec2 off = to_cell(sharp, lod);
+	vec3 c = pixel_ground(off, lod);
 	if (sheet && stand < 0.05) {
 		discard;
-	}
-	vec4 g = texture(ground, UV);
-	vec3 e = texture(earth, map / 32.0).rgb;
-	vec3 c = mix(e, g.rgb, g.a);
-	// Light and shadow over every bank, bump and shell hole, in bands of a
-	// painter's few tones rather than a smooth 3D gradient.
-	float l = floor(shade * 12.0 + 0.5) / 12.0;
-	c *= l;
-	vec2 inside = min(map - new_area.xy, new_area.zw - map);
-	if (new_ground > 0.5 && min(inside.x, inside.y) > soft(map / 5.0) * 9.0) {
-		c = laid;
 	}
 	if (sheet) {
 		// Shallow it is mud with the boards showing through; deeper, grey water
@@ -678,6 +667,13 @@ static func surface_at(p: Vector2) -> float:
 	return (M[j * nx + i] * (1 - tx) + M[j * nx + i + 1] * tx) * (1 - ty) + (M[(j + 1) * nx + i] * (1 - tx) + M[(j + 1) * nx + i + 1] * tx) * ty
 
 
+## The ground's grid points as the shader takes them (SHAPE), and how many
+## times they have been laid out.
+static var grid_vertices := PackedVector3Array()
+static var grid_colours := PackedColorArray()
+static var version := 0
+
+
 ## The relief mesh with the original's light at each vertex.
 static func build() -> ArrayMesh:
 	var count := nx * ny
@@ -716,6 +712,9 @@ static func build() -> ArrayMesh:
 			indices[n + 4] = d
 			indices[n + 5] = c
 			n += 6
+	grid_vertices = vertices.duplicate()
+	grid_colours = colours.duplicate()
+	version += 1
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	_add_water_sheet(vertices, uvs, colours, indices)
@@ -752,19 +751,10 @@ static func make_material() -> ShaderMaterial:
 	shader.code = GROUND_SHADER
 	var material := ShaderMaterial.new()
 	material.shader = shader
-	material.set_shader_parameter("region", Vector4(REGION.position.x, REGION.position.y, REGION.size.x, REGION.size.y))
-	var tile := Image.new()
-	tile.load_svg_from_string(MapArt.earth_tile_document(4.0), 1.0)
-	material.set_shader_parameter("earth", ImageTexture.create_from_image(tile))
 	GroundStyle.set_camera(material)
 	material.set_shader_parameter("pixel", GroundStyle.PIXEL)
 	for name in GroundStyle.MATERIALS:
 		material.set_shader_parameter("tex_" + name, GroundStyle.texture(name))
-	var area := GroundStyle.AREA
-	material.set_shader_parameter("new_area", Vector4(area.position.x, area.position.y, area.end.x, area.end.y))
-	# Bare earth until the first ground picture is ready.
-	var blank := Image.create(1, 1, false, Image.FORMAT_RGBA8)
-	material.set_shader_parameter("ground", ImageTexture.create_from_image(blank))
 	return material
 
 

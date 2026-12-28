@@ -283,17 +283,14 @@ func _test_terrain() -> void:
 	var step := TrenchTerrain.relief_at(TrenchTerrain.across(2, 258, TrenchTerrain.STEP_OFFSET).p)
 	check(step > -10.0 and step < -3.0, "the fire step is half way up the enemy-side wall")
 	check(TrenchTerrain.relief_at(TrenchTerrain.across(2, 258, 21.0).p) > 0.5, "the enemy-side lip is raised beyond the fire step")
-	var art := MapArt.ground_document(0.25)
-	var image := Image.new()
-	check(image.load_svg_from_string(art, 1.0) == OK and image.get_width() == 475, "ground art renders")
-	check(MapArt.ground_key() == MapArt.ground_key(), "ground key is stable")
+	check(TrenchTerrain.grid_vertices.size() == TrenchTerrain.nx * TrenchTerrain.ny, "the ground's grid is kept for what lies on it")
 	var colours: PackedColorArray = mesh.surface_get_arrays(0)[Mesh.ARRAY_COLOR]
 	var land := TrenchTerrain.nx * TrenchTerrain.ny
 	check(colours.size() > land and colours[land].r == 0.0 and colours[land - 1].r == 1.0, "the trenches carry their own sheet of water")
 	var view := LandscapeView.new()
 	add_child(view)
 	view.build()
-	var standing: int = Game.landscape.trees().filter(func(x): return x.kind != "log" and MapArt.tree_shown(x)).size()
+	var standing: int = Game.landscape.trees().filter(func(x): return MapArt.tree_shown(x)).size()
 	check(view._standing.mesh.surface_get_array_len(0) == standing * 6, "every tree stands clear of the ground's light and the water")
 	view.queue_free()
 
@@ -621,30 +618,55 @@ func _test_rat_chase() -> void:
 	check(not TrenchLife.chasing(man), "the chase is given up")
 
 
-## The pixel art ground has every picture it needs, and shows wire, boards
-## and shell holes only on its own stretch.
+## Every kind of piece has its picture and is laid, a change lays again only
+## what it touches, and the tents and guns are drawn as they always were.
 func _test_ground_pieces() -> void:
-	for name in GroundStyle.MATERIALS + ["boards", "crater", "crater_wet", "shadow", "wire", "grass"]:
-		check(ResourceLoader.exists(GroundStyle.FOLDER + name + ".png"), "the picture of %s is there" % name)
 	Game.new_game("classic", "line")
+	var G := Game.G
+	G.craters.clear()
 	TrenchTerrain.build_relief(false)
-	TrenchTerrain.set_holes([[420.0, 150.0, 16.0, 12.0], [600.0, 400.0, 16.0, 12.0]])
-	GroundStyle.on = true
+	TrenchTerrain.build()
+	TrenchTerrain.find_breaches()
+	TrenchTerrain.set_holes(MapArt.field_holes())
 	var pieces := GroundPieces.new()
 	add_child(pieces)
-	pieces.build()
-	var area := GroundStyle.AREA.grow(45.0)
-	for kind in pieces._nodes:
+	pieces.refresh()
+	for name in GroundStyle.MATERIALS + pieces._nodes.keys().filter(func(k): return k != "camp") + LandscapeView.FRAMES.keys():
+		check(ResourceLoader.exists(GroundStyle.FOLDER + name + ".png"), "the picture of %s is there" % name)
+	var laid := func(kind: String) -> int:
 		var mesh: Mesh = pieces._nodes[kind].mesh
-		if kind in ["boards", "wire", "grass"]:
-			check(mesh != null and mesh.get_surface_count() > 0, "%s is laid" % kind)
-		if mesh != null and mesh.get_surface_count() > 0:
-			var box := mesh.get_aabb()
-			var from := TrenchTerrain.map_point(box.position)
-			check(from.x > area.position.x and TrenchTerrain.map_point(box.end).x < area.end.x, "%s keeps to its stretch" % kind)
+		return 0 if mesh == null or mesh.get_surface_count() == 0 else mesh.surface_get_array_len(0)
+	for kind in ["camp", "yard", "crater", "crater_wet", "shadow", "duckwalk", "stairs", "boards", "puddle", "pad", "wire", "grass", "litter"]:
+		check(laid.call(kind) > 0, "%s is laid" % kind)
+	for kind in ["scorch", "pit", "bags"]:
+		check(laid.call(kind) == 0, "no %s before the fighting" % kind)
+	var before := {}
+	for kind in pieces._nodes:
+		before[kind] = pieces._nodes[kind].mesh
+	var wire_before: int = laid.call("wire")
+	Game.combat.cut_wire(2, 260.0, 100.0)
+	pieces.refresh()
+	check(laid.call("wire") < wire_before, "cut wire is gone from its place")
+	Game.combat.destroy_gun(2)
+	pieces.refresh()
+	check(laid.call("scorch") > 0, "the earth is burnt where a gun was destroyed")
+	for kind in ["camp", "yard", "crater", "shadow", "boards", "grass"]:
+		check(pieces._nodes[kind].mesh == before[kind], "cut wire and a lost gun leave the %s alone" % kind)
+	G.trenches[3].captured = true
+	G.trenches[3].consol = 100.0
+	G.F = 3
+	pieces.refresh()
+	check(laid.call("bags") > 0, "a captured trench is bagged as it is made ours")
+	var picture := GroundPieces.camp_picture().get_image()
+	check(picture.get_size() == Vector2i(280, 616), "the tents and guns keep their scale")
+	var roof := (Vector2(-95, 80) - GroundPieces.CAMP_AREA.position) * GroundPieces.CAMP_SCALE
+	check(picture.get_pixelv(Vector2i(roof)).a > 0.99, "the officers' tent stands where it stood")
+	for t in Game.landscape.trees():
+		var drawn := LandscapeView._picture(t)
+		check(drawn.top > 0 and drawn.image.get_width() > 4, "a %s has its picture" % t.kind)
+		if t.kind == "log":
+			break
 	pieces.free()
-	GroundStyle.on = false
-	check(not GroundStyle.covers(GroundStyle.AREA.get_center()), "switched off, it covers nothing")
 
 
 ## The camera goes to the fighting by itself, gives way to the player, and
@@ -2772,7 +2794,6 @@ func _test_broken_works() -> void:
 	Game.artillery.add_crater(middle.x, middle.y)
 	TrenchTerrain.find_breaches()
 	check(TrenchTerrain.relief_at(middle) > whole + 5.0, "a cut connection is choked with earth")
-	check(MapArt.ground_document().length() > 1000, "the broken ground is painted")
 	G.links[1].routes[site.kind].hp = 100.0
 	TrenchTerrain.find_breaches()
 	check(is_equal_approx(TrenchTerrain.relief_at(middle), whole), "repaired, it is clear again")
@@ -3179,7 +3200,7 @@ func _test_sandbox() -> void:
 		"reinforce", "morale_up", "morale_down", "half", "rum", "full", "post", "supplies", "shells", "wound_front", "replacements",
 		"rats", "sap_more", "sap_full", "sap_none", "lying_out", "wire_down", "scouted", "surrender", "taken", "no_quarter",
 		"standing_up", "standing_down", "order", "warned", "dawn", "noon", "dusk", "meal", "next_day", "take_trench", "lose_trench",
-		"immortal", "frozen", "no_end", "new_ground", "week", "relief"]
+		"immortal", "frozen", "no_end", "week", "relief"]
 	for id in Sandbox.ACTIONS:
 		if not id in order:
 			check(false, "the sandbox test covers %s" % id)

@@ -1,0 +1,28 @@
+# Mud & Wire
+
+The Godot port is in `godot/`; the original HTML game, which it follows, is in `src/`.
+
+## Textures (Godot port)
+
+The field is pixel art, laid piece by piece. No texture is baked into another, so changing one must not change the rest. Keep it that way.
+
+**Never change the look of the soldiers, the cannons or the tents** unless the user asks for exactly that. If a change would affect them even indirectly (light, scale, draw order, a shared file), say so first.
+
+- **One picture, one file.** `godot/assets/ground/*.png`, drawn by `godot/tools/make_ground_textures.py`: one function per picture, one shared `PALETTE`. Redraw one with `python3 tools/make_ground_textures.py wall`; a hand-drawn PNG of the same size works as well (then drop its function from `ALL`, or it will be overwritten).
+- **Shared settings are in one place**, `godot/scripts/battlefield/ground_style.gd`: pixel size, layer order, how far each layer is brought toward the camera. Do not repeat them elsewhere.
+- **Pixel size:** one pixel is 0.55 map units (`GroundStyle.PIXEL`). Never scale or rotate a standing picture; draw another frame.
+- **Light** falls from the upper left. Do not paint the light of a slope into a texture: the ground shader (`TrenchTerrain.SHAPE`) lights it. Standing things carry their own light.
+- **Colours** come from `PALETTE`. The ground stays lighter and duller than the soldiers' dark outline, so the men stand out.
+- **Outlines:** standing things get a dark one-pixel outline (`edge`). Things lying on the ground get none.
+- **What the ground is made of** (dirt, mud, bank, floor, wall, broken earth) is chosen in `terrain.gd` by its shape, never by a painted map.
+- **Marks and objects** are laid by `ground_pieces.gd`, trees by `landscape_view.gd`. A new kind of thing gets its own picture, its own `_add` and its own `_lay_if` with only the state it depends on.
+- **The tents and cannons** are SVG in `map_art.gd` (`rear_art`), shown by `GroundPieces.camp_picture` on a layer of their own.
+- **Sandbag walls, ladders, crates and dugouts** are 3D models (`trench_props.gd`, `rear_area.gd`), not textures.
+
+After any change to a texture, compare before and after, and look at the picture it makes:
+
+    cd godot
+    python3 tools/check_textures.py before     # before the change
+    python3 tools/check_textures.py after      # after it: build/textures/compare.png
+
+In the last column the cannons and tents must stay black (no difference).

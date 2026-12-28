@@ -3,7 +3,7 @@ extends Node3D
 ## The machine guns in their emplacements (machineGunSvg in the original): the
 ## water-cooled gun sprite standing upright at each gun position, facing the
 ## enemy, dimmed while our gun has no crew. A destroyed gun lies there as a
-## wreck until it is rebuilt, on ground scorched by MapArt.gun_wrecks.
+## wreck until it is rebuilt, on scorched ground (GroundPieces).
 
 const S := TrenchTerrain.S
 const SHEET := "res://assets/sprites/machine-gun.png"

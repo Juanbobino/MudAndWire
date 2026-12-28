@@ -58,6 +58,10 @@ var _by_id: Dictionary = {}
 
 func _ready() -> void:
 	rng.randomize()
+	for arg in OS.get_cmdline_user_args():
+		# --seed=N: the same battle every time (tools/check_textures.py).
+		if arg.begins_with("--seed="):
+			rng.seed = int(arg.get_slice("=", 1))
 	for path in Config.TRENCH_PATHS:
 		trench_points.append(Config.parse_path(path))
 

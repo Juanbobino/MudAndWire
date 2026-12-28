@@ -84,8 +84,9 @@ godot --path godot -- --capture=/tmp/shot.png --select=1 --move=2
 | `scripts/rules/command.gd` | Rations and hunger, the daily ration ledger, the campaign calendar and morning report, deliveries and replacements, support talks with battalion, deployment postures, surplus men, stand-to and dawn mist |
 | `scripts/rules/artillery.gd` | Shells and their scatter, impacts on trenches, routes, wire and guns, craters, smoke and gas, the field gun and battery wagon, enemy bombardment and gas, Very lights, weather |
 | `scripts/autoload/sound.gd` | Battle sound: the original recordings plus the original's synthesised noises and tones, ambient beds, panning, and the company wireless (Morse and the radio song) |
-| `scripts/battlefield/terrain.gd` | The original's relief (trench strokes and rear ramps sampled into a height grid) with its per-vertex light, textured with the ground picture |
-| `scripts/battlefield/map_art.gd` | Port of the original's ground SVG: earth, field scars, trench network, works, damage, craters, wire, tents, field guns and crates, rendered to the ground texture |
+| `scripts/battlefield/terrain.gd` | The original's relief (trench strokes and rear ramps sampled into a height grid) with its per-vertex light, laid with pixel art earth chosen by its shape |
+| `scripts/battlefield/ground_style.gd`, `ground_pieces.gd` | The shared settings of the field's pixel art; everything that lies or stands on the ground, each kind with its own picture |
+| `scripts/battlefield/map_art.gd` | Where things run and lie, by the original's numbers (connections, saps, shell holes, damage, gaps in the wire), and the SVG of the tents and field guns |
 | `scripts/battlefield/soldier_view.gd` | Soldier sprites from the original sheets, shadow, selection ring, and the cigarette smoke of a man at ease |
 | `scripts/battlefield/trench_flag.gd` | Ownership flags with a wind-driven cloth shader |
 | `scripts/battlefield/camera_rig.gd` | Orthographic camera at the original 2.5D angle (10° turn, 52° elevation) |
@@ -99,7 +100,8 @@ godot --path godot -- --capture=/tmp/shot.png --select=1 --move=2
 | `scripts/ui/` | Start screen, battle interface (`hud.gd`), the orders panel for troops, guns, the officers' tent and the hospital (`orders_panel.gd`), the Orders of the Week (`orders_paper.gd` on `paper_sheet.gd`), the Company Command window (`command_panel.gd`), the company journal (`journal_panel.gd`), closing report, tutorial, settings and their storage (`user_settings.gd`), the men's remarks (`company_remarks.gd`), shared theme with the original's colours (`ui_theme.gd`) |
 | `export_presets.cfg`, `tools/export_web.sh` | The web export |
 | `tools/make_march_sprites.py` | Builds `assets/sprites/soldiers-march.png`, the marching frames with the rifle at the slope, from the walking frames |
-| `tools/dump_art.tscn` | Writes the ported ground SVG to a folder, for comparing against the original |
+| `tools/make_ground_textures.py` | Draws the pixel art of the field, one file for each picture (`assets/ground`); the rules are in `CLAUDE.md` |
+| `tools/check_textures.py` | Pictures of the game before and after a change to a texture, side by side with what changed |
 | `assets/audio/` | The original recordings, converted from AAC to WAV (mono, 22 kHz; the radio song at 11 kHz with the original's receiver filter applied) because Godot does not read AAC |
 | `tests/` | Headless rule checks |
 

@@ -309,7 +309,6 @@ func _parse_capture_args() -> void:
 		_stage_closing()
 	if _capture.has("select"):
 		Game.select_trench(_capture.select)
-	GroundStyle.on = GroundStyle.on or "--new-ground" in args
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--zoom="):
 			# --zoom=Z,X,Y: zoom the camera in on map point (X, Y).

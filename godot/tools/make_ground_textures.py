@@ -28,6 +28,12 @@ PALETTE = {
     "steel": ["#1f211c", "#363a35", "#565d59", "#7b8480", "#a3aba6"],
     "water": ["#2b302e", "#363d3a", "#424b48", "#566260", "#74807c"],
     "grass": ["#33341f", "#4a4a2b", "#63623a", "#7d7a4a", "#94905c"],
+    "straw": ["#372e20", "#54462f", "#6a5a3d", "#7d6c4a", "#917f5a"],
+    "bark": ["#231d16", "#2f2920", "#433a2e", "#544839", "#6b5c47", "#857355"],
+    "split": ["#5d4c36", "#7d6c50", "#a6946f", "#bfae87"],
+    "leaf": ["#272d1a", "#363f24", "#465130", "#57643a", "#6b7647", "#7f8855"],
+    "sack": ["#33291d", "#4d402d", "#65563b", "#7a6947", "#8d7a54", "#9c8963"],
+    "ash": ["#17130f", "#1f1a15", "#29221c", "#332a22"],
 }
 
 
@@ -114,6 +120,11 @@ def bank():
 
 def floor():
     return earth("floor", 96, 14, 26, 0.8)
+
+
+def spoil():
+    """Earth thrown up and blown in: lumps on lumps."""
+    return earth("bank", 128, 31, 190, 1.0)
 
 
 def wall():
@@ -312,26 +323,356 @@ def wire():
     return sheet
 
 
+def sheet_of(frames):
+    return np.concatenate(frames, axis=1)
+
+
 def grass():
-    """Four tufts side by side, 14 x 12 each."""
-    sheet = np.zeros((12, 56, 4), np.uint8)
-    for f in range(4):
+    """Eight tufts side by side, 14 x 12 each: four green, then four dead."""
+    out = []
+    for f in range(8):
         rng = np.random.default_rng(300 + f)
+        name = "grass" if f < 4 else "straw"
         a = np.zeros((12, 14, 4), np.uint8)
         for b in range(6):
             x0 = 7 + int(rng.integers(-4, 5))
             tall, lean = int(rng.integers(4, 10)), rng.uniform(-0.45, 0.45)
             k = int(rng.integers(1, 4))
             for y in range(tall):
-                put(a, x0 + round(lean * y), 10 - y, rgb("grass", min(4, k + (1 if y > tall * 0.6 else 0))), False)
+                put(a, x0 + round(lean * y), 10 - y, rgb(name, min(4, k + (1 if y > tall * 0.6 else 0))), False)
         for x in range(3, 12):
             if a[10, x, 3] or rng.random() < 0.4:
                 put(a, x, 11, rgb("dirt", 0), False)
-        sheet[:, f * 14:(f + 1) * 14] = a
-    return sheet
+        out.append(a)
+    return sheet_of(out)
 
 
-ALL = [dirt, mud, bank, floor, wall, wall_side, boards, crater, crater_wet, shadow, wire, grass]
+# ---------- the camp and the works ----------
+
+def ragged(w, h, seed, fill=0.86, rough=0.16, square=2.6):
+    """How far out from the middle each pixel is, 1 at a ragged edge."""
+    rng = np.random.default_rng(seed)
+    y, x = np.mgrid[0:h, 0:w]
+    dx, dy = np.abs((x + 0.5) / w * 2 - 1), np.abs((y + 0.5) / h * 2 - 1)
+    r = (dx ** square + dy ** square) ** (1 / square) / fill
+    return r + (noise(w, h, 9, rng) - 0.5) * rough * 2 + (noise(w, h, 3, rng) - 0.5) * rough
+
+
+def yard():
+    """Ground trodden bare round a tent or the guns."""
+    w, h = 264, 190
+    a = np.tile(earth("bank", 160, 32, 60, 0.8), (2, 2, 1))[:h, :w].copy()
+    r = ragged(w, h, 33)
+    dark = paint(np.full((h, w), 1), "bank")
+    a[(r > 0.9)] = dark[(r > 0.9)]
+    a[r > 1] = 0
+    return a
+
+
+def pad():
+    """The trodden pad under a machine gun."""
+    w, h = 76, 56
+    a = earth("bank", 80, 34, 20, 0.8)[:h, :w].copy()
+    a[ragged(w, h, 35, 0.84, 0.18, 2.0) > 1] = 0
+    return a
+
+
+def scorch():
+    """Earth burnt black where a gun was blown up."""
+    w, h = 88, 60
+    rng = np.random.default_rng(36)
+    r = ragged(w, h, 37, 0.84, 0.3, 2.0)
+    f = noise(w, h, 5, rng)
+    a = paint(np.where(r < 0.5 + (f - 0.5) * 0.4, 0, np.where(f > 0.5, 2, 1)), "ash")
+    a[..., 3] = np.where(r < 0.72, 215, 120)
+    a[(r > 1) | ((r > 0.8) & (f > 0.6))] = 0
+    return a
+
+
+def pit():
+    """A small hole in the works: a grenade's."""
+    n = 40
+    r = ragged(n, n, 38, 0.72, 0.18, 2.0)
+    a = paint(np.where(r < 0.55, 0, np.where(r < 0.9, 1, 3)), "bank")
+    a[r > 1.1] = 0
+    return a
+
+
+def puddle():
+    w, h = 26, 30
+    r = ragged(w, h, 39, 0.88, 0.2, 2.2)
+    a = paint(np.where(r < 0.62, 1, 0), "water")
+    for x, y, n in ((8, 11, 5), (13, 17, 6), (9, 21, 3)):
+        a[y, x:x + n] = rgb("water", 3) + (255,)
+    a[r > 1] = 0
+    return a
+
+
+def duckwalk():
+    """The camp's paths: a trodden band with a duckboard down it."""
+    w, h = 36, 64
+    a = np.tile(earth("bank", 64, 40, 14, 0.8), (1, 1, 1))[:h, :w].copy()
+    rng = np.random.default_rng(41)
+    side = noise(8, h, 4, rng)
+    for y in range(h):
+        a[y, :1 + round(side[y, 1] * 5)] = 0
+        a[y, w - 1 - round(side[y, 5] * 5):] = 0
+    b = boards()
+    mid = a[:, 8:28]
+    mid[b[..., 3] > 0] = b[b[..., 3] > 0]
+    # Between the slats it is trodden earth, not the dark of a trench floor.
+    gap = (mid[..., :3] == np.array(rgb("floor", 0))).all(2)
+    mid[gap] = rgb("bank", 0) + (255,)
+    return a
+
+
+def stairs():
+    """Four earth steps held by boards, up out of the supply trench. Down the
+    picture is the way up."""
+    w, h = 46, 32
+    a = np.zeros((h, w, 4), np.uint8)
+    for k in range(4):
+        y = k * 8
+        a[y, :] = rgb("floor", 0) + (255,)
+        a[y + 1:y + 3, :] = rgb("wood", 1 + (k > 1)) + (255,)
+        a[y + 3, :] = rgb("wood", 3) + (255,)
+        a[y + 4:y + 8, :] = rgb("floor" if k < 2 else "bank", 3 if k < 2 else k - 1) + (255,)
+        for x in (3, 22, 42):
+            a[y:y + 4, x] = rgb("wood", 0) + (255,)
+    return a
+
+
+def edge(a, name="bark"):
+    """A dark line round everything drawn, as round the men."""
+    solid = a[..., 3] > 0
+    near = np.zeros_like(solid)
+    for ax, by in ((0, 1), (0, -1), (1, 1), (1, -1)):
+        m = np.roll(solid, by, ax)
+        if by == 1:
+            m[(0,) if ax == 0 else (slice(None), 0)] = False
+        else:
+            m[(-1,) if ax == 0 else (slice(None), -1)] = False
+        near |= m
+    a[near & ~solid] = rgb(name, 0) + (255,)
+    return a
+
+
+def bags():
+    """Filled sandbags thrown in a pile: three of them, 20 x 16 each."""
+    out = []
+    for f in range(3):
+        a = np.zeros((16, 20, 4), np.uint8)
+        for x0, y0 in (((2, 9), (9, 9), (5, 4)), ((3, 9), (8, 10), (4, 4)), ((1, 10), (8, 9), (7, 4)))[f]:
+            for y in range(6):
+                l, r = (1, 9) if y in (0, 5) else (0, 10)
+                for x in range(l, r):
+                    put(a, x0 + x, y0 + y, rgb("sack", 4 if y == 1 else (1 if y == 5 else (2 if x > 7 or y == 4 else 3))), False)
+            put(a, x0, y0 + 2, rgb("sack", 1), False)
+            put(a, x0 + 8, y0 + 1, rgb("sack", 1), False)
+            for x in range(1, 9):
+                if a[min(15, y0 + 6), min(19, x0 + x), 3] == 0:
+                    put(a, x0 + x, y0 + 6, rgb("sack", 0), False)
+        out.append(a)
+    return sheet_of(out)
+
+
+def litter():
+    """What lies about, 24 x 14 each: a shovel, an ammunition tin, a coil of
+    wire, a splintered plank, a torn root."""
+    out = [np.zeros((14, 24, 4), np.uint8) for _ in range(5)]
+    a = out[0]
+    line(a, 3, 11, 15, 6, 0, rgb("wood", 3), rgb("wood", 1))
+    for y in range(3, 8):
+        for x in range(15, 21):
+            if abs(x - 17.5) + abs(y - 5) < 4:
+                put(a, x, y, rgb("steel", 3 if y < 5 else 2), False)
+    a = out[1]
+    for y in range(5, 12):
+        for x in range(6, 18):
+            put(a, x, y, rgb("grass", 3 if y == 5 else (2 if y < 9 else 1)), False)
+    for x in range(7, 17):
+        put(a, x, 7, rgb("grass", 4), False)
+    a = out[2]
+    for rx, ry, cx in ((7, 4, 11), (5, 3, 12), (6, 4, 13)):
+        for k in range(48):
+            t = k / 48 * 6.283
+            put(a, round(cx + np.cos(t) * rx), round(8 + np.sin(t) * ry), rgb("steel", 2 if np.sin(t) < 0 else 1), False)
+    a = out[3]
+    for y in range(7, 11):
+        for x in range(2 + (y % 2) * 2, 21 - (y * 3) % 4):
+            put(a, x, y - x // 9, rgb("wood", 4 if y == 7 else (3 if y < 10 else 1)), False)
+    a = out[4]
+    for x0, y0, x1, y1 in ((11, 11, 9, 1), (11, 11, 14, 3), (10, 11, 4, 6), (12, 11, 19, 7), (12, 12, 21, 12), (9, 12, 2, 12)):
+        line(a, x0, y0, x1, y1, 0, rgb("bark", 3), rgb("bark", 1))
+    return sheet_of([edge(a) for a in out])
+
+
+# ---------- trees ----------
+
+def limb(a, x0, y0, x1, y1, w0, w1, name="bark"):
+    """A tapering round of wood, lit from the left."""
+    n = int(max(abs(x1 - x0), abs(y1 - y0), 1)) * 2
+    flat = abs(x1 - x0) > abs(y1 - y0)
+    for i in range(n + 1):
+        t = i / n
+        x, y, w = x0 + (x1 - x0) * t, y0 + (y1 - y0) * t, w0 + (w1 - w0) * t
+        half = max(0.5, w / 2)
+        for o in range(-int(np.ceil(half)), int(np.ceil(half)) + 1):
+            if abs(o) > half:
+                continue
+            u = (o + half) / (2 * half + 0.01)
+            k = 4 if u < 0.28 else (3 if u < 0.55 else (2 if u < 0.82 else 1))
+            put(a, round(x) if flat else round(x) + o, round(y) + o if flat else round(y), rgb(name, k), False)
+
+
+def trunk(a, foot, high, wide, lean, top_share, rng):
+    """The trunk from its foot (x, y) up; returns the middle of its top."""
+    x, y = foot
+    tx, ty = x + lean * high, y - high
+    limb(a, x, y, tx, ty, wide, wide * top_share)
+    for i in range(3 + high // 14):
+        t = rng.uniform(0.06, 0.9)
+        cx, cy = x + (tx - x) * t + rng.uniform(-0.25, 0.3) * wide, y + (ty - y) * t
+        for k in range(int(rng.integers(3, 8))):
+            put(a, round(cx), round(cy) - k, rgb("bark", 1 if rng.random() < 0.75 else 5), False)
+    return tx, ty
+
+
+def splinters(a, x, y, wide, rng):
+    """Where the trunk broke: pale teeth."""
+    l = round(x - wide / 2)
+    tall = 0
+    for i in range(round(wide) + 1):
+        if i % 3 == 0:
+            tall = int(rng.integers(3, 10))
+        h = max(1, tall - (i % 3) * 2)
+        for k in range(h):
+            put(a, l + i, round(y) - k, rgb("split", 2 if i < wide * 0.6 else 1), False)
+        put(a, l + i, round(y) - h, rgb("split", 3 if i < wide * 0.6 else 2), False)
+        put(a, l + i, round(y) + 1, rgb("split", 0), False)
+
+
+def snag():
+    """Six trunks blown off high, shortest first, 56 x 116 each, standing on
+    the middle of the bottom edge."""
+    out = []
+    for f, high in enumerate((44, 54, 64, 74, 86, 98)):
+        rng = np.random.default_rng(400 + f)
+        a = np.zeros((116, 56, 4), np.uint8)
+        wide = rng.uniform(14, 17.5)
+        lean = rng.uniform(-0.1, 0.1)
+        for i in range(2 + f % 3):
+            t = rng.uniform(0.42, 0.86)
+            way = -1 if (i + f) % 2 else 1
+            x, y = 28 + lean * high * t, 113 - high * t
+            tx, ty = x + way * rng.uniform(12, 20), y - rng.uniform(6, 16)
+            limb(a, x, y, tx, ty, 4.5, 2.2)
+            put(a, round(tx), round(ty) - 1, rgb("split", 3), False)
+            put(a, round(tx), round(ty), rgb("split", 2), False)
+        x, y = trunk(a, (28, 113), high, wide, lean, 0.66, rng)
+        splinters(a, x, y, wide * 0.66, rng)
+        for way in (-1, 1):
+            limb(a, 28 + way * wide * 0.3, 111, 28 + way * (wide * 0.5 + 6), 114, 4, 1.5)
+        out.append(edge(a))
+    return sheet_of(out)
+
+
+def stump():
+    """Four shattered stumps, lowest first, 52 x 40 each."""
+    out = []
+    for f, high in enumerate((8, 12, 16, 21)):
+        rng = np.random.default_rng(420 + f)
+        a = np.zeros((40, 52, 4), np.uint8)
+        wide = rng.uniform(16, 20)
+        for way in (-1, 1):
+            limb(a, 26 + way * wide * 0.3, 35, 26 + way * (wide * 0.5 + 8), 38, 5, 1.5)
+        x, y = trunk(a, (26, 37), high, wide, rng.uniform(-0.08, 0.08), 0.88, rng)
+        splinters(a, x, y, wide * 0.88, rng)
+        out.append(edge(a))
+    return sheet_of(out)
+
+
+def leaves(a, blobs, rng):
+    """Clumps of leaves, each lit from the upper left, in broken tones."""
+    h, w = a.shape[:2]
+    y, x = np.mgrid[0:h, 0:w]
+    f, g = noise(w, h, 5, rng), noise(w, h, 2.4, rng)
+    tone = np.full((h, w), -1.0)
+    for cx, cy, r in sorted(blobs, key=lambda b: b[1]):
+        d = np.hypot(x - cx, (y - cy) * 1.12) / r + (f - 0.5) * 0.42 + (g - 0.5) * 0.2
+        lit = 2.7 - ((x - cx) * 0.55 + (y - cy) * 1.0) / r * 1.75 + (g - 0.5) * 2.4 - (d > 0.82) * 1.1
+        inside = d < 1
+        tone[inside] = lit[inside]
+    k = np.clip(np.round(tone), 0, 5).astype(int)
+    ramp = np.array([rgb("leaf", i) for i in range(6)], np.uint8)
+    on = tone > -1
+    a[on, :3] = ramp[k][on]
+    a[on, 3] = 255
+
+
+def tree():
+    """Five whole trees, shortest first, 144 x 180 each."""
+    out = []
+    for f, high in enumerate((106, 120, 134, 148, 164)):
+        rng = np.random.default_rng(440 + f)
+        a = np.zeros((180, 144, 4), np.uint8)
+        x, y = trunk(a, (72, 177), int(high * 0.62), rng.uniform(11, 14), rng.uniform(-0.05, 0.05), 0.55, rng)
+        crown = high * 0.36
+        for way in (-1, 1):
+            limb(a, 72, y + 12, x + way * crown * 0.5, y - crown * 0.2, 4, 2)
+            limb(a, 72 + way * 4, 175, 72 + way * 14, 178, 4, 1.5)
+        cy = 177 - high + crown * 0.92
+        blobs = [(x, cy, crown * 0.6)]
+        for i in range(7):
+            t = i / 7 * 6.283 + rng.uniform(-0.3, 0.3)
+            blobs.append((x + np.cos(t) * crown * 0.62, cy + np.sin(t) * crown * 0.42, crown * rng.uniform(0.34, 0.46)))
+        leaves(a, blobs, rng)
+        out.append(edge(a, "leaf"))
+    return sheet_of(out)
+
+
+def bush():
+    """Four bushes, lowest first, 80 x 40 each."""
+    out = []
+    for f, high in enumerate((18, 23, 28, 33)):
+        rng = np.random.default_rng(460 + f)
+        a = np.zeros((40, 80, 4), np.uint8)
+        blobs = [(40 + (i - 1.5) * high * 0.42 + rng.uniform(-2, 2), 39 - high * rng.uniform(0.38, 0.56), high * rng.uniform(0.36, 0.46)) for i in range(4)]
+        leaves(a, blobs, rng)
+        out.append(edge(a, "leaf"))
+    return sheet_of(out)
+
+
+def log():
+    """Four fallen trunks, 84 x 48 each, lying about the middle."""
+    out = []
+    for f, (dx, dy) in enumerate(((31, 4), (28, -11), (22, 15), (29, 8))):
+        rng = np.random.default_rng(480 + f)
+        a = np.zeros((48, 84, 4), np.uint8)
+        half = 5
+        n = 200
+        for i in range(n + 1):
+            t = i / n * 2 - 1
+            x, y = 42 + dx * t, 24 + dy * t
+            for o in range(-half, half + 1):
+                put(a, round(x), round(y) + o, rgb("bark", 5 if o == -half + 1 else (4 if o < -1 else (3 if o < 2 else (2 if o < 4 else 1)))), False)
+        for i in range(14):
+            t = rng.uniform(-0.9, 0.8)
+            x, y = 42 + dx * t, 24 + dy * t + int(rng.integers(-3, 4))
+            for k in range(int(rng.integers(3, 8))):
+                put(a, round(x + k), round(y + k * dy / dx), rgb("bark", 1 if i % 3 else 5), False)
+        # The sawn end.
+        for y in range(-5, 6):
+            for x in range(-3, 4):
+                d = np.hypot(x / 3.2, y / 5.3)
+                if d <= 1:
+                    put(a, 42 + dx + x, 24 + dy + y, rgb("split", 3 if d < 0.3 else (1 if 0.45 < d < 0.65 else 2)), False)
+        out.append(edge(a))
+    return sheet_of(out)
+
+
+ALL = [dirt, mud, bank, floor, spoil, wall, wall_side, boards, crater, crater_wet, shadow, wire, grass,
+       yard, pad, scorch, pit, puddle, duckwalk, stairs, bags, litter, snag, stump, tree, bush, log]
 
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
