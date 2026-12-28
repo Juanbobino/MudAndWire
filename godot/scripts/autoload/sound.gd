@@ -189,6 +189,9 @@ func _noise_clip(duration: float, frequency: float) -> AudioStreamWAV:
 	var frames := int((duration + 0.03) * RATE)
 	var start := _random.randi_range(0, maxi(0, _noise.size() - frames - 1))
 	var raw := _noise.slice(start, start + frames)
+	# A sound longer than the noise itself (thunder close by) goes round again.
+	while raw.size() < frames:
+		raw.append_array(_noise.slice(0, frames - raw.size()))
 	var f := _filter(raw, "lowpass", frequency)
 	for i in frames:
 		f[i] *= _envelope(i, 0.012, duration)

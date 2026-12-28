@@ -884,6 +884,7 @@ func _test_sound() -> void:
 	var clip: AudioStreamWAV = Sound._noise_clip(0.1, 2600.0)
 	check(clip != null and clip.data.size() == int(0.13 * Sound.RATE) * 2, "a rifle crack is synthesised as in Web Audio")
 	check(Sound._noise_clip(0.1, 2600.0) == clip, "synthesised sounds are cached")
+	check(Sound._noise_clip(4.2, 95.0).data.size() == int(4.23 * Sound.RATE) * 2, "the longest thunder is made whole")
 	var tone: AudioStreamWAV = Sound._tone_clip(930.0, 1390.0, 0.24, "sine")
 	var peak := 0
 	for i in range(0, tone.data.size(), 2):
