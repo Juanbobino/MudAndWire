@@ -280,6 +280,10 @@ func _move_section(men: Array, t: int, ready: bool) -> void:
 		var room: int = Config.CAP - Game.command.deployment_occupancy(to)
 		var why := "Route cut" if state == "cut" else ("Full" if room <= 0 else ("Damaged route" if state == "damaged" else "Route open"))
 		_button("%s · %s · %d places" % [Game.tn(to).capitalize(), why, maxi(0, room)], func(): Game.order_move(to), not ready or state == "cut", row)
+	var over := _row()
+	for to in destinations:
+		_button("Over the top to the %s" % Game.tn(to), func(): Game.order_move(to, true), not ready or not (to in Game.over_destinations()), over)
+	_para("Over the top is quicker and needs no connection, but the men cross in the open: the enemy front line fires on them by day, or by a flare. Night, smoke, mist or a pinned enemy trench make it safer.")
 
 
 func _rotate_key(men: Array, t: int) -> Array:

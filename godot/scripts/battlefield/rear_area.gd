@@ -113,8 +113,8 @@ static func _meshes(root: Node) -> Array:
 
 
 ## A dugout entrance dug into the trench's rear wall (the original's
-## trench-dugout, here built up): a timber door frame on the trench side, a
-## dark doorway, and a roof of corrugated iron under sandbags.
+## trench-dugout, here built up): a cut through the wall down to a dark
+## doorway in a timber frame, logs and sandbags over it, earth heaped behind.
 ## The middle of a trench's dugout, on the map (for clicks).
 static func dugout_centre(t: int) -> Vector2:
 	var y := 333.0
@@ -139,7 +139,8 @@ func _dugout(t: int) -> Node3D:
 	var place := func(lx: float, ly: float) -> Vector2:
 		return centre + across * lx + along * ly
 	var floor_h := TrenchTerrain.relief_at(Vector2(x, y)) * TrenchTerrain.LIFT
-	var top_h := TrenchTerrain.relief_at(centre) * TrenchTerrain.LIFT
+	# The heaped earth behind the doorway.
+	var top_h := TrenchTerrain.relief_at(place.call(-10.0, 0.0)) * TrenchTerrain.LIFT
 	var yaw := -atan2(across.y, across.x)
 	var basis := Basis(Vector3.UP, yaw)
 	var piece := func(size: Vector3, at: Vector2, h: float, colour: Color, tilt := 0.0) -> MeshInstance3D:
@@ -148,35 +149,49 @@ func _dugout(t: int) -> Node3D:
 		var m := _mesh(mesh, colour, TrenchTerrain.world(at.x, at.y, h), basis * Basis(Vector3.FORWARD, tilt))
 		m.reparent(node)
 		return m
-	# Earth bank and roof: a mound over the shelter, its face cut back to the
-	# frame. The bank reaches down to the trench floor, so it stands on the
-	# ground the whole way and never hangs out over the open trench.
-	var bank_top := top_h + 4.5 * S
-	piece.call(Vector3(23, (bank_top - floor_h) / S, 28), place.call(-1.5, 0), (bank_top + floor_h) / 2.0, Color("#5a4a39"))
-	piece.call(Vector3(23, 1.2, 24), place.call(-1.5, 0), bank_top + 0.4 * S, Color("#54503f"), -0.06)
-	# Sandbags over the iron, rounded like the ones on the parapets.
-	for row in 3:
-		for k in 4:
-			var bag := SphereMesh.new()
-			bag.radius = 0.5
-			bag.height = 1.0
-			bag.radial_segments = 12
-			bag.rings = 6
-			var at: Vector2 = place.call(-9.0 + row * 6.5, -9.5 + k * 6.2 + (row % 2) * 2.5)
-			var m := _mesh(bag, Color("#86734f") if (row + k) % 2 else Color("#736241"),
-				TrenchTerrain.world(at.x, at.y, bank_top + 2.4 * S), basis.scaled_local(Vector3(6.4, 3.6, 8.6) * S))
-			m.reparent(node)
-	# The doorway, from the trench floor up to the lintel.
-	var door_h := top_h + 4.0 * S - floor_h
-	var door_at: Vector2 = place.call(7.0, 0)
-	piece.call(Vector3(1.0, door_h / S, 13), door_at, floor_h + door_h / 2.0, Color("#231e19"))
+	# A round pole from one point to another, by the local frame.
+	var pole := func(a: Vector2, ha: float, b: Vector2, hb: float, thick: float, colour: Color) -> void:
+		var pa: Vector2 = place.call(a.x, a.y)
+		var pb: Vector2 = place.call(b.x, b.y)
+		var from := TrenchTerrain.world(pa.x, pa.y, ha)
+		var to := TrenchTerrain.world(pb.x, pb.y, hb)
+		var mesh := CylinderMesh.new()
+		mesh.top_radius = thick * S
+		mesh.bottom_radius = thick * S
+		mesh.height = from.distance_to(to)
+		mesh.radial_segments = 10
+		var up := (to - from).normalized()
+		var side := up.cross(Vector3.BACK if absf(up.z) < 0.9 else Vector3.RIGHT).normalized()
+		_mesh(mesh, colour, (from + to) / 2.0, Basis(side, up, side.cross(up))).reparent(node)
+	var bag := func(at: Vector2, h: float, turned: bool, shade: int) -> void:
+		var mesh := SphereMesh.new()
+		mesh.radius = 0.5
+		mesh.height = 1.0
+		mesh.radial_segments = 12
+		mesh.rings = 6
+		var q: Vector2 = place.call(at.x, at.y)
+		var size := Vector3(8.2, 3.6, 5.0) if turned else Vector3(5.0, 3.6, 8.2)
+		_mesh(mesh, [Color("#86734f"), Color("#7a6845"), Color("#6f5e3f")][shade % 3],
+			TrenchTerrain.world(q.x, q.y, h), basis.scaled_local(size * S)).reparent(node)
+	# The earth itself is heaped and cut in the relief (TrenchTerrain): here
+	# stand the doorway at the foot of the way down, the logs of the roof
+	# showing over it, and the sandbags that hold the earth back.
+	var lintel := top_h + 1.5 * S
+	piece.call(Vector3(1.0, (lintel - floor_h) / S, 14), place.call(-2.0, 0), (lintel + floor_h) / 2.0, Color("#0e0b09"))
 	for side in [-1, 1]:
-		piece.call(Vector3(3, door_h / S, 3), place.call(8.0, side * 8.0), floor_h + door_h / 2.0, Color("#80674a"))
-	piece.call(Vector3(4, 3, 20), place.call(8.0, 0), floor_h + door_h, Color("#7c5f42"))
-	# Steps down, and a blanket half drawn across the door.
+		pole.call(Vector2(0.5, side * 7.0), floor_h, Vector2(0.5, side * 7.0), lintel, 1.4, Color("#80674a"))
 	for k in 3:
-		piece.call(Vector3(3, 1.2, 12), place.call(10.0 + k * 3.0, 0), floor_h + (2.5 - k) * 2.0 * S, Color("#5d503a"))
-	piece.call(Vector3(0.6, door_h / S * 0.85, 5), place.call(8.6, 4.0), floor_h + door_h * 0.45, Color("#48503b"))
+		pole.call(Vector2(0.8 - k * 3.4, -11.0 + k), lintel + (1.2 + k * 0.5) * S, Vector2(0.8 - k * 3.4, 11.0 - k), lintel + (1.2 + k * 0.5) * S, 1.75,
+			[Color("#9a7c57"), Color("#8a6e4d"), Color("#7c6345")][k])
+	# Two courses along the back of the logs, one down either side of the cut.
+	for k in 4:
+		bag.call(Vector2(-10.0, -10.5 + k * 7.0), lintel + 2.4 * S, false, k)
+	for k in 3:
+		bag.call(Vector2(-10.6, -7.0 + k * 7.0), lintel + 5.0 * S, false, k + 1)
+	for side in [-1, 1]:
+		for k in 2:
+			bag.call(Vector2(4.6 + k * 6.2, side * 10.2), top_h + (0.6 - k * 1.6) * S, true, k + side + 1)
+		bag.call(Vector2(7.6, side * 10.4), top_h + 2.6 * S, true, side + 1)
 	return node
 
 
@@ -245,7 +260,7 @@ func refresh(top_view: bool) -> void:
 				crate.rotation.y = -atan(slope)
 				crate.scale = Vector3.ONE * 1.25
 			n += 1
-	var relief := str([TrenchTerrain.with_sap, TrenchTerrain.built_front])
+	var relief := str([TrenchTerrain.with_sap, TrenchTerrain.built_front, TrenchTerrain.built_dugouts])
 	if _dugout_relief != relief:
 		_dugout_relief = relief
 		for t in _dugouts.keys():

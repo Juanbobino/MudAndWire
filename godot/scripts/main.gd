@@ -309,8 +309,6 @@ func _parse_capture_args() -> void:
 		_stage_closing()
 	if _capture.has("select"):
 		Game.select_trench(_capture.select)
-	if _capture.has("move"):
-		Game.order_move(_capture.move)
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--zoom="):
 			# --zoom=Z,X,Y: zoom the camera in on map point (X, Y).
@@ -348,13 +346,23 @@ func _parse_capture_args() -> void:
 		if arg.begins_with("--upgrades="):
 			for T in Game.G.trenches:
 				T.upgrade = int(arg.get_slice("=", 1))
-	if "--captured" in OS.get_cmdline_user_args():
+	for arg in OS.get_cmdline_user_args():
+		if arg != "--captured" and not arg.begins_with("--captured="):
+			continue
 		# The enemy front line taken: its garrison gone, our front moved up.
 		for e in Game.G.men:
 			if e.side == 1 and e.t == 3:
 				e.alive = false
 		Game.G.trenches[3].captured = true
 		Game.G.F = 3
+		if arg.contains("="):
+			# --captured=PERCENT: only so far consolidated, its links as far dug.
+			Game.G.trenches[3].consol = float(arg.get_slice("=", 1))
+			for kind in ["top", "bottom"]:
+				Game.G.links[2].routes[kind].hp = Game.G.trenches[3].consol
+			Game.G.links[2].hp = Game.G.trenches[3].consol
+	if _capture.has("move"):
+		Game.order_move(_capture.move, "--over" in OS.get_cmdline_user_args())
 	if "--pinned" in OS.get_cmdline_user_args():
 		# The front line under machine-gun fire: heads down.
 		for m in Game.in_t(Game.G.F, 0):

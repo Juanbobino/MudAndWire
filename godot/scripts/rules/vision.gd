@@ -522,7 +522,7 @@ func can_see(obs: Dictionary, target: Dictionary) -> bool:
 
 
 func can_target(obs: Dictionary, target: Dictionary) -> bool:
-	if not can_see(obs, target):
+	if not can_see(obs, target) and not OverTheTop.seen_by(obs, target):
 		return false
 	var a := Game.pos_of(obs)
 	var b := Game.pos_of(target)

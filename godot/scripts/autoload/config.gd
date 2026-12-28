@@ -115,9 +115,6 @@ const CONNECTION_PATHS: Array[String] = [
 	"M935 80L895 64 855 80 795 80 755 64 715 80 675 80L675 130",
 ]
 
-## The central sap across no man's land, dug only when ordered.
-const SAP_PATH := "M325 470L365 454 405 470 465 470 505 454 545 470 605 470 645 454 675 470"
-
 ## Sprite frames: region on the PNG (pixels) and placement in map units relative
 ## to the soldier's position. The original SVG sheets were drawn at 4x the PNG size.
 const SHEET_SCALE := 4.0

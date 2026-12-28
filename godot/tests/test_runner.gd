@@ -34,6 +34,8 @@ func _ready() -> void:
 		_test_trench_capture,
 		_test_trench_fight,
 		_test_battle_camera,
+		_test_over_the_top,
+		_test_link_digging,
 		_test_enemy_assault,
 		_test_friendly_assault,
 		_test_artillery,
@@ -411,6 +413,108 @@ func _stage_fight(side: int, men: int, foes: int) -> Dictionary:
 	a.pos = 1.0
 	Game.combat.begin_trench_fight(side, a)
 	return a
+
+
+## The enemy front line newly ours, so far consolidated.
+func _stage_captured(consol: float) -> Dictionary:
+	Game.new_game("classic", "line")
+	var G := Game.G
+	for e in G.men:
+		if e.side == 1 and e.t == 3:
+			e.alive = false
+	G.F = 3
+	G.trenches[3].captured = true
+	G.trenches[3].consol = consol
+	for kind in ["top", "bottom"]:
+		G.links[2].routes[kind].hp = consol
+	G.links[2].hp = consol
+	return G
+
+
+## Men reach the next line over the open ground, with no connection dug, and
+## are fired on as they go.
+func _test_over_the_top() -> void:
+	var G := _stage_captured(0.0)
+	G.dayMinute = 720.0
+	var men: Array = Game.in_t(2, 0).filter(func(s): return s.role == "line")
+	Game.set_selection(men.map(func(s): return s.id))
+	check(not (3 in Game.move_destinations()) and 3 in Game.over_destinations(), "no connection yet, but the way over the top is open")
+	check(Game.order_move(3) == 0, "nobody goes by a connection that is not there")
+	Game.set_selection(men.map(func(s): return s.id))
+	check(Game.order_move(3, true) == men.size(), "they go over the top")
+	var last := {}
+	var worst := 0.0
+	var climbed := false
+	var opened := false
+	var shots := 0
+	var hits := 0
+	for trial in 6:
+		if trial > 0:
+			G = _stage_captured(0.0)
+			G.dayMinute = 720.0
+			men = Game.in_t(2, 0).filter(func(s): return s.role == "line")
+			Game.set_selection(men.map(func(s): return s.id))
+			Game.order_move(3, true)
+			last = {}
+		G.nextFlare = 100000.0
+		var seen := {}
+		for i in 600:
+			Game.tick(0.05)
+			for b in G.bullets:
+				if b.side == 1 and not seen.has(b):
+					seen[b] = true
+			for s in men:
+				if s.alive and s.role == "move":
+					var p := Game.pos_of(s)
+					climbed = climbed or p.has("climb")
+					opened = opened or OverTheTop.in_open(s)
+					if last.has(s.id):
+						worst = maxf(worst, last[s.id].distance_to(Vector2(p.x, p.y)))
+					last[s.id] = Vector2(p.x, p.y)
+			if not men.any(func(s): return s.alive and s.role == "move"):
+				break
+		hits += men.filter(func(s): return not s.alive or s.wounded).size()
+		check(men.all(func(s): return not s.alive or s.wounded or s.t == 3), "whoever is not hit gets there")
+	check(climbed and opened, "up the ladder and out into the open")
+	check(worst < 4.0, "nobody jumps on the way (longest step %.1f)" % worst)
+	print("over the top by day: %d hit of %d" % [hits, 6 * men.size()])
+	check(hits > 0 and hits < 5 * men.size(), "it is dangerous, not hopeless (%d hit of %d)" % [hits, 6 * men.size()])
+	# Hit in the open he is no longer of the party, and lies or crawls there.
+	G = _stage_captured(0.0)
+	men = Game.in_t(2, 0).filter(func(s): return s.role == "line")
+	Game.set_selection(men.map(func(s): return s.id))
+	Game.order_move(3, true)
+	for i in 1200:
+		Game.tick(0.02)
+		if OverTheTop.in_open(men[0]) or not men[0].alive or men[0].wounded:
+			break
+	if OverTheTop.in_open(men[0]):
+		var at := Game.pos_of(men[0])
+		Game.combat.wound(men[0], at.x, at.y, "by rifle fire")
+		var now := Game.pos_of(men[0])
+		check(men[0].role in ["down", "retreat"] and Vector2(at.x, at.y).distance_to(Vector2(now.x, now.y)) < 1.0, "hit on the way he falls where he is")
+		check(not G.moves.any(func(m): return m.ids.has(men[0].id)), "and the others go on without him")
+
+
+## The ways through to a captured line are dug from both ends, clear of the
+## connections behind, and are open once they meet.
+func _test_link_digging() -> void:
+	var G := _stage_captured(12.0)
+	var parts := Game.raids.link_diggings()
+	check(parts.size() == 4, "each way through is dug from both ends")
+	var near: Vector2 = parts[0][-1]
+	var far: Vector2 = parts[1][-1]
+	check(near.x > Config.XS[2] + 30.0 and far.x < Config.XS[3] - 30.0 and near.x < far.x, "the two parties work toward each other")
+	check(not Game.central_sap_built() and Game.link_state(2) == "cut", "no way through before they meet")
+	G = _stage_captured(31.0)
+	check(Game.central_sap_built() and Game.link_state(2) != "cut" and Game.raids.link_diggings().is_empty(), "it is open once they have met")
+	for kind in ["top", "bottom"]:
+		for p in Game.connection_travel_points(2, 3, kind):
+			check(p.y > 150.0 and p.y < 400.0, "the way through is not in line with the connections (row %.0f)" % p.y)
+			break
+	var t0 := Time.get_ticks_msec()
+	TrenchTerrain.build_relief(false)
+	print("relief built in %d ms" % (Time.get_ticks_msec() - t0))
 
 
 ## The camera goes to the fighting by itself, gives way to the player, and

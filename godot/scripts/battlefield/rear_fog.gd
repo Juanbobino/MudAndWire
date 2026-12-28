@@ -15,11 +15,11 @@ const S := TrenchTerrain.S
 ## Heights of the layers (world units) and how much each one hides.
 const LAYERS := [[0.12, 0.5], [0.65, 0.4], [1.3, 0.34], [2.1, 0.3]]
 ## The fog begins this far behind the enemy's front trench, fades in over
-## FADE map units, and thickens from THIN of its full weight there to all of
-## it at their last line, a little more beyond.
+## FADE map units, and is all but full weight (THIN) from there on, so that
+## their next trench is hidden, not just hazy; a little thicker still beyond.
 const BEHIND := 30.0
-const FADE := 45.0
-const THIN := 0.22
+const FADE := 30.0
+const THIN := 0.85
 ## Seconds for the fog to thin away or roll back in.
 const ROLL := 3.5
 
@@ -155,7 +155,8 @@ func refresh(light: Color, delta: float) -> void:
 		var m: ShaderMaterial = node.material_override
 		m.set_shader_parameter("tint", Vector3(tint.r, tint.g, tint.b))
 		m.set_shader_parameter("density", float(spec[1]) * _shown)
-		m.set_shader_parameter("edge_x", start * S)
+		# The ragged front swings 0.8 of FADE either way: kept within the layer.
+		m.set_shader_parameter("edge_x", (start + 0.8 * FADE) * S)
 		m.set_shader_parameter("soft", FADE * S)
 		m.set_shader_parameter("full_x", (last + 20.0) * S)
 		m.set_shader_parameter("thin", THIN)

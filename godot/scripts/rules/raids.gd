@@ -121,17 +121,17 @@ static func reach(r: Dictionary) -> float:
 # ---------- the sap ----------
 
 ## The sap's course across no man's land, zigzagging every 28 units.
-static func sap_route() -> Array:
-	var a := Game.trench_x_at(SAP_FROM, SAP_Y)
-	var b := Game.trench_x_at(SAP_FROM + 1, SAP_Y)
-	var pts: Array = [Vector2(a, SAP_Y)]
+static func sap_route(row := SAP_Y) -> Array:
+	var a := Game.trench_x_at(SAP_FROM, row)
+	var b := Game.trench_x_at(SAP_FROM + 1, row)
+	var pts: Array = [Vector2(a, row)]
 	var x := a + 22.0
 	var i := 0
 	while x < b - 10.0:
-		pts.append(Vector2(x, SAP_Y + (7.0 if i % 2 == 0 else -7.0)))
+		pts.append(Vector2(x, row + (7.0 if i % 2 == 0 else -7.0)))
 		x += 28.0
 		i += 1
-	pts.append(Vector2(b, SAP_Y))
+	pts.append(Vector2(b, row))
 	return pts
 
 
@@ -141,16 +141,19 @@ func sap_length() -> float:
 
 
 ## The sap's course as far as it is dug (share `upto` of the way).
-static func sap_points(upto: float) -> Array:
-	var route := sap_route()
+static func sap_points(upto: float, row := SAP_Y, from_far := false) -> Array:
+	var route := sap_route(row)
+	if from_far:
+		route.reverse()
 	var a: float = route[0].x
+	var way := signf(route[-1].x - a)
 	var end_x: float = a + (route[-1].x - a) * upto
 	var out: Array = [route[0]]
 	for i in range(1, route.size()):
 		var q: Vector2 = route[i]
-		if q.x >= end_x:
+		if (q.x - end_x) * way >= 0.0:
 			var p: Vector2 = route[i - 1]
-			out.append(p.lerp(q, (end_x - p.x) / maxf(0.001, q.x - p.x)))
+			out.append(p.lerp(q, absf(end_x - p.x) / maxf(0.001, absf(q.x - p.x))))
 			break
 		out.append(q)
 	return out
@@ -164,9 +167,41 @@ static func sap_point(at: float) -> Vector2:
 
 ## How far the sap is dug, to draw: kept while we hold its trench.
 func sap_drawn() -> float:
-	if G.is_empty():
+	if G.is_empty() or Game.central_sap_built():
 		return 0.0
 	return snappedf(float(G.get("sap", 0.0)), 0.01) if G.F >= SAP_FROM else 0.0
+
+
+## The two ways through to a captured enemy front line, by their rows. They
+## keep well away from the connections behind (rows 80 and 470), which the
+## enemy could otherwise fire straight down, and they zigzag. The upper one
+## takes up our night sap where it was left.
+const LINK_ROWS := {"top": SAP_Y, "bottom": 298.0}
+## How far the captured line is consolidated when the diggers meet.
+const LINK_THROUGH := 30.0
+## The digging is drawn in so many stages.
+const LINK_STAGES := 8
+
+
+## How far the ways through to the captured line are dug (0 to 1), from both
+## ends at once; 1 is never drawn so, for then they are trenches.
+func link_dug() -> float:
+	if G.is_empty() or G.F < SAP_FROM + 1 or not G.trenches[SAP_FROM + 1].captured or Game.central_sap_built():
+		return 0.0
+	return floorf(clampf(G.trenches[SAP_FROM + 1].consol / LINK_THROUGH, 0.0, 1.0) * LINK_STAGES) / LINK_STAGES
+
+
+## What is dug of them so far: a course from either end of each.
+func link_diggings() -> Array:
+	var dug := link_dug()
+	if dug <= 0.0:
+		return []
+	var out: Array = []
+	for kind in LINK_ROWS:
+		var ours: float = maxf(dug / 2.0, sap_drawn() if kind == "top" else 0.0)
+		out.append(sap_points(ours, LINK_ROWS[kind]))
+		out.append(sap_points(minf(dug / 2.0, 1.0 - ours), LINK_ROWS[kind], true))
+	return out
 
 
 ## How many men of an assault from trench t can go up the sap: none

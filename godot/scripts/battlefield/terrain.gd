@@ -195,10 +195,15 @@ static func front() -> int:
 static var built_front := 2
 
 
-static func is_open(y: float) -> bool:
+static func is_open(y: float, t := -1) -> bool:
 	for o in OPENINGS:
 		if y > o[0] and y < o[1]:
 			return true
+	# The ways through to a captured line, dug or being dug.
+	if (with_sap or built_link > 0.0) and (t == Raids.SAP_FROM or t == Raids.SAP_FROM + 1):
+		for row in Raids.LINK_ROWS.values():
+			if absf(y - row) < 13.0:
+				return true
 	return false
 
 
@@ -218,7 +223,7 @@ static func fire_step_lines() -> Array:
 		var line := []
 		var y := 0.0
 		while y <= 520.0:
-			if is_open(y):
+			if is_open(y, t):
 				if line.size() > 1:
 					lines.append(line)
 				line = []
@@ -237,6 +242,10 @@ static var ny := 0
 static var with_sap := false
 ## How far our night sap is dug (share of no man's land) in the built relief.
 static var built_dig := 0.0
+## The same for the ways through to a captured line (Raids.link_dug), and the
+## trenches with dugouts.
+static var built_link := 0.0
+static var built_dugouts := ""
 ## How far each grid point is open ground (1) rather than trench, bank or
 ## parapet (0): only open ground takes lumps and shell holes.
 static var surface := PackedFloat32Array()
@@ -289,13 +298,18 @@ static func relief_document(sap: bool) -> String:
 		for route in MapArt.link_paths(2):
 			lines.append(route.pts)
 	var dig := Game.raids.sap_drawn()
-	if dig > 0.0:
+	if dig > 0.0 and Game.raids.link_dug() <= 0.0:
 		lines.append(Raids.sap_points(dig))
+	lines.append_array(Game.raids.link_diggings())
 	var d := PackedStringArray()
 	for line in lines:
 		d.append(MapArt.path_d(line))
 	var path := "".join(d)
 	var strokes := PackedStringArray()
+	# The earth heaped over each dugout, behind the trench it opens on.
+	for t in Game.G.trenches.size():
+		if Game.G.trenches[t].dugout:
+			strokes.append("<g transform=\"%s\" stroke=\"none\"><ellipse cx=\"-9\" cy=\"0\" rx=\"25\" ry=\"24\" fill=\"rgb(0,70,0)\"/><ellipse cx=\"-9\" cy=\"0\" rx=\"20\" ry=\"19\" fill=\"rgb(0,170,0)\"/><ellipse cx=\"-9\" cy=\"0\" rx=\"14\" ry=\"14\" fill=\"rgb(0,255,0)\"/></g>" % MapArt.dugout_transform(t))
 	for course in [[48, "rgb(0,65,0)"], [38, "rgb(0,160,0)"], [30, "rgb(40,0,0)"], [24, "rgb(180,0,0)"], [18, "rgb(255,0,0)"]]:
 		strokes.append("<path d=\"%s\" stroke=\"%s\" stroke-width=\"%d\"/>" % [path, course[1], course[0]])
 	# The fire step: a ledge cut along the enemy-facing wall, half way up.
@@ -307,6 +321,10 @@ static func relief_document(sap: bool) -> String:
 	for i in range(Config.XS.size(), lines.size()):
 		joins.append(MapArt.path_d(lines[i]))
 	strokes.append("<path d=\"%s\" stroke=\"rgb(255,0,0)\" stroke-width=\"18\"/>" % "".join(joins))
+	# The way down into each dugout, cut back through the rear wall.
+	for t in Game.G.trenches.size():
+		if Game.G.trenches[t].dugout:
+			strokes.append("<path transform=\"%s\" d=\"M16 -7H-3V7H16Z\" fill=\"rgb(255,0,0)\" stroke=\"none\"/>" % MapArt.dugout_transform(t))
 	# The ammunition alcoves dug into the rear wall of the support lines.
 	for t in [0, 1]:
 		for y in CRATE_ROWS:
@@ -323,11 +341,23 @@ static func relief_document(sap: bool) -> String:
 		MapArt.n(R.position.x), MapArt.n(R.position.y), MapArt.n(R.size.x), MapArt.n(R.size.y), "".join(strokes), "".join(circles)]
 
 
+static func dugouts() -> String:
+	return str(Game.G.trenches.map(func(T): return bool(T.dugout)))
+
+
+## Whether the works have changed since the relief was built.
+static func out_of_date() -> bool:
+	return Game.central_sap_built() != with_sap or front() != built_front or Game.raids.sap_drawn() != built_dig \
+		or Game.raids.link_dug() != built_link or dugouts() != built_dugouts
+
+
 ## Samples the relief strokes into the height grid.
 static func build_relief(sap: bool) -> void:
 	with_sap = sap
 	built_front = front()
 	built_dig = Game.raids.sap_drawn()
+	built_link = Game.raids.link_dug()
+	built_dugouts = dugouts()
 	var image := Image.new()
 	image.load_svg_from_string(relief_document(sap), 1.0)
 	# Each grid point takes the mean of the ground around it, so that slanting

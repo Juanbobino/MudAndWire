@@ -151,7 +151,7 @@ func refresh() -> void:
 	for t in Config.XS.size():
 		var guns: Array = Game.combat.guns(t).map(func(gun): return gun.index)
 		var hits: Array = TrenchTerrain.breaches.filter(func(b): return absf(b.x - Config.XS[t]) < 75.0).map(func(b): return [b.x, b.y, b.radius, b.fill])
-		var key := str([G.trenches[t].upgrade, G.trenches[t].dugout, TrenchTerrain.with_sap, TrenchTerrain.built_front, guns, Game.owner(t), G.F, hits])
+		var key := str([G.trenches[t].upgrade, G.trenches[t].dugout, TrenchTerrain.with_sap, TrenchTerrain.built_link > 0.0, TrenchTerrain.built_front, guns, Game.owner(t), G.F, hits])
 		if key == _keys.get(t, ""):
 			continue
 		_keys[t] = key
@@ -301,7 +301,7 @@ func _sandbags(t: int) -> void:
 	var y := 4.0
 	var row := 0
 	while y < 516.0:
-		if TrenchTerrain.is_open(y) or _near(y, Combat.GUN_POSITIONS, 24.0) or _near(y, Combat.LADDER_ROWS, 7.0) \
+		if TrenchTerrain.is_open(y, t) or _near(y, Combat.GUN_POSITIONS, 24.0) or _near(y, Combat.LADDER_ROWS, 7.0) \
 				or (t == Raids.SAP_FROM and absf(y - Raids.SAP_Y) < 12.0):
 			y += BAG.x
 			row += 1
@@ -317,7 +317,7 @@ func _sandbags(t: int) -> void:
 		var back: Vector2 = TrenchTerrain.across(t, y, crest - 2.2).p
 		var top := maxf(_bag(front, along), _bag(back, along))
 		var mid: Vector2 = TrenchTerrain.across(t, y + BAG.x * 0.5, crest).p
-		if not TrenchTerrain.is_open(y + BAG.x * 0.5):
+		if not TrenchTerrain.is_open(y + BAG.x * 0.5, t):
 			var top2 := _bag(mid, along, top)
 			if row % 2 == 0:
 				_bag(TrenchTerrain.across(t, y, crest + 0.4).p, along, top2)
@@ -380,7 +380,7 @@ func _revetments(t: int) -> void:
 	for c in Game.rifle_crate_positions(t):
 		keep.append(c.y)
 	while y < 516.0:
-		if TrenchTerrain.is_open(y) or _near(y + board * 0.5, keep, 15.0):
+		if TrenchTerrain.is_open(y, t) or _near(y + board * 0.5, keep, 15.0):
 			y += board
 			continue
 		_planks(t, y, board, -1.0, 4)
@@ -452,7 +452,7 @@ func _step_boards(t: int, y: float, length: float) -> void:
 func _landings(t: int) -> void:
 	var y := 3.0
 	while y < 517.0:
-		if TrenchTerrain.is_open(y):
+		if TrenchTerrain.is_open(y, t):
 			y += 2.6
 			continue
 		var c: Dictionary = TrenchTerrain.across(t, y, 0.0)
@@ -471,7 +471,7 @@ func _landings(t: int) -> void:
 		y += 2.6
 	var y2 := 4.0
 	while y2 < 516.0:
-		if not TrenchTerrain.is_open(y2) and TrenchTerrain.facing(t) != 0:
+		if not TrenchTerrain.is_open(y2, t) and TrenchTerrain.facing(t) != 0:
 			var riser := TrenchTerrain.relief_at(TrenchTerrain.across(t, y2, TrenchTerrain.STEP_OFFSET).p)
 			if riser > -11.0 and riser < -4.0:
 				_step_boards(t, y2, 7.0)

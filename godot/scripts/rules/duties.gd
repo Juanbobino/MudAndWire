@@ -931,7 +931,7 @@ func run_rest_orders() -> void:
 		_replaying = true
 		match q.kind:
 			"move":
-				Game.order_move(q.data.to)
+				Game.order_move(q.data.to, q.data.get("over", false))
 			"work":
 				order_selection_work(q.data.work)
 			"stretcher":
@@ -1698,8 +1698,10 @@ func rescue_step(dt: float) -> void:
 				r.y += d.normalized().y * v
 		else:
 			var carrying: bool = w != null and w.alive and w.get("rescuedBy") == b.id
-			r.x -= (13.0 if carrying else 22.0) * dt
-			if r.x <= Game.trench_x_at(r.home, r.y) + 2:
+			# Home may lie either way: men are hit behind the front line too.
+			var home_x := Game.trench_x_at(r.home, r.y)
+			r.x = move_toward(r.x, home_x, (13.0 if carrying else 22.0) * dt)
+			if absf(r.x - home_x) <= 2.0:
 				b.fat = clampf(b.fat + 12, 0, 100)
 				if carrying:
 					var at := Game.pos_of(w)

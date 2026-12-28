@@ -677,7 +677,7 @@ static func trench_upgrade_art() -> String:
 		if T.dugout:
 			pieces.append("<use href=\"#trench-dugout\" transform=\"%s\"/>" % dugout_transform(t))
 		details.append("<g class=\"trench-upgrade trench-upgrade-%d\">%s</g>" % [level, "".join(pieces)])
-	return "<g><defs><g id=\"trench-sandbag\"><path d=\"M-2 -4.5H2L3.5 -3V2.8L2 4.5H-2L-3.5 3V-3Z\" fill=\"#ae9671\" stroke=\"#4d3c2d\"/><path d=\"M-2 -2.8L-1 -3.4H1.5\" fill=\"none\" stroke=\"#cfb78e\"/><path d=\"M1.8 1V2.8H-.5\" fill=\"none\" stroke=\"#887154\"/></g><g id=\"sandbag-bay\"><use href=\"#trench-sandbag\" y=\"-11\"/><use href=\"#trench-sandbag\"/><use href=\"#trench-sandbag\" y=\"11\"/></g><g id=\"timber-bay\"><path d=\"M-3.5 -13H3.5V13H-3.5Z\" fill=\"#795b40\" stroke=\"#392c21\"/><path d=\"M0 -12V12\" stroke=\"#493726\"/><path d=\"M2 -11V11\" stroke=\"#9c7a55\"/><path d=\"M-4 -9H4M-4 9H4\" stroke=\"#433325\" stroke-width=\"4\"/><path d=\"M-4 -9.5H4M-4 8.5H4\" stroke=\"#a18059\" stroke-width=\"2\"/></g><g id=\"board-landing\"><path d=\"M-3 -12V12M3 -12V12\" stroke=\"#46392b\" stroke-width=\"2\"/><path d=\"M-4 -10H4M-4 -5H4M-4 0H4M-4 5H4M-4 10H4\" stroke=\"#997a55\" stroke-width=\"3.5\"/></g><g id=\"trench-dugout\"><path d=\"M-13 -13H5L10 -8V10L5 13H-13Z\" fill=\"#40392d\" stroke=\"#28251e\" stroke-width=\"2\"/><path d=\"M-10 10H5V14H-10Z\" fill=\"#49473a\"/><path d=\"M-8 -8H6V8H-8Z\" fill=\"#231e19\"/><path d=\"M-8 9V-9H6M-8 9H6\" fill=\"none\" stroke=\"#967552\" stroke-width=\"3\"/><path d=\"M-6 6H3M-6 2H3M-6 -2H3\" stroke=\"#5d503a\" stroke-width=\"1.7\"/><path d=\"M5 -7V6\" stroke=\"#48503b\" stroke-width=\"2\"/></g></defs>%s</g>" % "".join(details)
+	return "<g><defs><g id=\"trench-sandbag\"><path d=\"M-2 -4.5H2L3.5 -3V2.8L2 4.5H-2L-3.5 3V-3Z\" fill=\"#ae9671\" stroke=\"#4d3c2d\"/><path d=\"M-2 -2.8L-1 -3.4H1.5\" fill=\"none\" stroke=\"#cfb78e\"/><path d=\"M1.8 1V2.8H-.5\" fill=\"none\" stroke=\"#887154\"/></g><g id=\"sandbag-bay\"><use href=\"#trench-sandbag\" y=\"-11\"/><use href=\"#trench-sandbag\"/><use href=\"#trench-sandbag\" y=\"11\"/></g><g id=\"timber-bay\"><path d=\"M-3.5 -13H3.5V13H-3.5Z\" fill=\"#795b40\" stroke=\"#392c21\"/><path d=\"M0 -12V12\" stroke=\"#493726\"/><path d=\"M2 -11V11\" stroke=\"#9c7a55\"/><path d=\"M-4 -9H4M-4 9H4\" stroke=\"#433325\" stroke-width=\"4\"/><path d=\"M-4 -9.5H4M-4 8.5H4\" stroke=\"#a18059\" stroke-width=\"2\"/></g><g id=\"board-landing\"><path d=\"M-3 -12V12M3 -12V12\" stroke=\"#46392b\" stroke-width=\"2\"/><path d=\"M-4 -10H4M-4 -5H4M-4 0H4M-4 5H4M-4 10H4\" stroke=\"#997a55\" stroke-width=\"3.5\"/></g><g id=\"trench-dugout\"><ellipse cx=\"-9\" cy=\"0\" rx=\"21\" ry=\"20\" fill=\"#5f4e3c\" opacity=\".55\"/><ellipse cx=\"-11\" cy=\"-1\" rx=\"14\" ry=\"13\" fill=\"#6a5743\" opacity=\".6\"/><path d=\"M-22 -9l3 -2M-17 8l3 1M-24 4l2 2M-14 -13l3 1M-20 13l3 -1\" stroke=\"#3f3328\" stroke-width=\"1.6\"/><path d=\"M17 -8.5H-4V8.5H17Z\" fill=\"#3b2f25\"/><path d=\"M-4 -7H6V7H-4Z\" fill=\"#120e0b\"/><path d=\"M15 -6V6M11.5 -6V6M8 -6V6\" stroke=\"#6d5a40\" stroke-width=\"2.2\"/></g></defs>%s</g>" % "".join(details)
 
 
 ## mwDugoutTransform(t).
@@ -722,52 +722,13 @@ static func sap_bag(x: float, y: float, rotation := 0.0, tone := "#a8916a") -> S
 	return "<g transform=\"translate(%s %s) rotate(%s)\"><rect x=\"-3.7\" y=\"-2.4\" width=\"7.4\" height=\"4.8\" rx=\"1.9\" fill=\"%s\" stroke=\"#3d3024\" stroke-width=\".7\"/><path d=\"M-2.4 -1.25H2.3\" stroke=\"#e0cca0\" stroke-opacity=\".5\" stroke-width=\".8\" stroke-linecap=\"round\"/><path d=\"M-2.6 1.4H2.5\" stroke=\"#4d3d2b\" stroke-opacity=\".55\" stroke-width=\".8\" stroke-linecap=\"round\"/></g>" % [f1(x), f1(y), f1(rotation), tone]
 
 
-static func _sap_tape(points: Array) -> String:
-	var pieces := PackedStringArray(["<path d=\"%s\" fill=\"none\" stroke=\"#9f966b\" stroke-width=\".9\" stroke-dasharray=\"7 3\" opacity=\".75\"/>" % path_d(points)])
-	for p in sample(points, 27, 20, length(points) - 20):
-		pieces.append("<path d=\"M%s %sl%s %s\" stroke=\"#8a6e4b\" stroke-width=\"1.6\"/>" % [f1(p.x - p.ty * 3), f1(p.y + p.tx * 3), f1(p.ty * 6), f1(-p.tx * 6)])
-	return "".join(pieces)
-
-
-static func _sap_holes(points: Array) -> String:
-	var pieces := PackedStringArray([_sap_tape(points)])
-	pieces.append("<path d=\"%s\" fill=\"none\" stroke=\"#54443a\" stroke-width=\"5\" stroke-linejoin=\"round\" opacity=\".7\"/>" % path_d(points))
-	for p in sample(points, 18, 24, length(points) - 24):
-		pieces.append("<g transform=\"translate(%s %s)\"><path d=\"M-12 -3L-7 -10 4 -11 12 -5 11 4 4 10-7 8-12 2Z\" fill=\"#5a4a3b\"/><path d=\"M-9 -3L-5 -7 3 -8 9 -4 8 3 3 7-5 5Z\" fill=\"#241b14\"/><path d=\"M-7 -1L-3 -4 3 -4 6 -1 4 4-3 3Z\" fill=\"#3d3127\"/></g>" % [f1(p.x), f1(p.y)])
-	return "".join(pieces)
-
-
-static func _sap_shallow(points: Array) -> String:
-	var d := path_d(points)
-	var pieces := PackedStringArray(["<g fill=\"none\" stroke-linejoin=\"round\" stroke-linecap=\"round\"><path d=\"%s\" stroke=\"#5a4a3b\" stroke-width=\"35\"/><path d=\"%s\" stroke=\"#54443a\" stroke-width=\"22\"/><path d=\"%s\" stroke=\"#3d3127\" stroke-width=\"14\"/></g>" % [d, d, d]])
-	for p in sample(points, 17, 24, length(points) - 24):
-		pieces.append("<g transform=\"translate(%s %s) rotate(%s)\"><rect x=\"-2\" y=\"-11\" width=\"4\" height=\"3\" fill=\"#7a6444\"/><rect x=\"-2\" y=\"8\" width=\"4\" height=\"3\" fill=\"#6b5236\"/></g>" % [f1(p.x), f1(p.y), f1(angle_of(p))])
-	return "".join(pieces)
-
-
-static func captured_link_mask() -> String:
-	var shapes := PackedStringArray()
-	for i in 5:
-		var progress = captured_link_progress(i)
-		if i == 2 or progress == null or progress >= 0.75:
-			continue
-		for route in link_paths(i):
-			var samples := sample(route.pts, 2, 24, length(route.pts) - 24)
-			if samples.size() > 1:
-				shapes.append("<path d=\"%s\" fill=\"none\" stroke=\"black\" stroke-width=\"72\" stroke-linejoin=\"round\" stroke-linecap=\"butt\"/>" % path_d(sample_points(samples)))
-	return "".join(shapes)
-
-
-static func captured_link_art() -> String:
+## The ways through to a captured line while they are dug: a narrow trench
+## coming out from either side, its spoil bagged along the lips and fresh
+## earth thrown up where the diggers have got to.
+static func link_diggings_art() -> String:
 	var out := PackedStringArray()
-	for i in 5:
-		var progress = captured_link_progress(i)
-		if progress == null or progress >= 0.75:
-			continue
-		for route in link_paths(i):
-			var points: Array = sample_points(sample(route.pts, 2, 30, length(route.pts) - 30)) if i == 2 else route.pts
-			var art := _sap_shallow(points) if progress >= 0.45 else (_sap_holes(points) if progress >= 0.2 else _sap_tape(points))
-			out.append("<g shape-rendering=\"geometricPrecision\">%s</g>" % art)
+	for points in Game.raids.link_diggings():
+		out.append(_digging_art(points))
 	return "".join(out)
 
 
@@ -813,7 +774,8 @@ static func damage_sites(i: int) -> Array:
 static func damage_shown(i: int, hp: float) -> bool:
 	if hp >= 70:
 		return false
-	return not (captured_link_progress(i) != null and hp >= Game.G.trenches[i + 1].consol - 0.5)
+	# The ways across no man's land are not broken but still to be dug.
+	return i != Raids.SAP_FROM or Game.central_sap_built() and not (captured_link_progress(i) != null and hp >= Game.G.trenches[i + 1].consol - 0.5)
 
 
 ## The broken ground of a damaged connection (TrenchTerrain.breaches): one wall
@@ -882,27 +844,51 @@ static func condition_defs() -> String:
 	var b := BOUNDS.grow(100)
 	var box := "x=\"%s\" y=\"%s\" width=\"%s\" height=\"%s\"" % [n(b.position.x), n(b.position.y), n(b.size.x), n(b.size.y)]
 	var white := "<rect %s fill=\"white\"/>" % box
-	return "<mask id=\"trench-condition-mask\" maskUnits=\"userSpaceOnUse\" %s>%s%s</mask>" % [box, white, captured_link_mask()]
+	return "<mask id=\"trench-condition-mask\" maskUnits=\"userSpaceOnUse\" %s>%s%s</mask>" % [box, white, ""]
 
 
 static func link_svg() -> String:
-	return "%s%s%s%s" % [captured_link_art(), damage_art(), consolidation_art(), night_sap_art()]
+	return "%s%s%s%s" % [link_diggings_art(), damage_art(), consolidation_art(), night_sap_art()]
 
 
 ## Our night sap: a narrow zigzag cut out from the front line, its spoil
 ## bagged along the lips and fresh earth thrown up at its head.
 static func night_sap_art() -> String:
 	var dig := Game.raids.sap_drawn()
-	if dig <= 0.0:
+	if dig <= 0.0 or Game.raids.link_dug() > 0.0:
 		return ""
-	var points := Raids.sap_points(dig)
-	var out := PackedStringArray(["<g shape-rendering=\"geometricPrecision\">", _sap_shallow(points)])
-	for p in sample(points, 9, 10, length(points) - 4):
-		var a := angle_of(p)
-		out.append(sap_bag(p.x - p.ty * 10.5, p.y + p.tx * 10.5, a, "#9c8660"))
-		out.append(sap_bag(p.x + p.ty * 10.5, p.y - p.tx * 10.5, a, "#8f7a56"))
-	var head: Vector2 = points[-1]
-	out.append("<ellipse cx=\"%s\" cy=\"%s\" rx=\"13\" ry=\"10\" fill=\"#6a563f\" opacity=\".85\"/>" % [f1(head.x + 6), f1(head.y)])
+	return _digging_art(Raids.sap_points(dig))
+
+
+## A trench being dug, from where it leaves its own line to the face the
+## diggers have reached. The relief gives it its walls; the paint is raw earth,
+## darker toward the bottom, and clods thrown out along the lips and the face.
+static func _digging_art(points: Array) -> String:
+	var total := length(points)
+	if total < 20.0:
+		return ""
+	var course: Array = sample_points(sample(points, 2, 15, total))
+	if course.size() < 2:
+		return ""
+	var d := path_d(course)
+	var out := PackedStringArray(["<g shape-rendering=\"geometricPrecision\"><g fill=\"none\" stroke-linejoin=\"round\" stroke-linecap=\"round\">"])
+	for layer in [[46, "#5b4a3a", 0.5], [39, "#665340", 0.75], [30, "#5a4838", 1.0], [22, "#3b2f25", 1.0], [13, "#2c231b", 1.0]]:
+		out.append("<path d=\"%s\" stroke=\"%s\" stroke-width=\"%d\" opacity=\"%s\"/>" % [d, layer[1], layer[0], f2(layer[2])])
+	out.append("</g>")
+	var random := FieldRandom.new(jr(points[0].x) * 31 + jr(points[0].y))
+	var clod := func(x: float, y: float) -> void:
+		var w := 1.4 + random.next() * 2.8
+		out.append("<path d=\"M%s %sl%s %sl%s %sl%s %sZ\" fill=\"%s\"/>" % [f1(x), f1(y), f1(w), f1(-w * 0.5), f1(w * 0.8), f1(w * 0.5), f1(-w * 0.9), f1(w * 0.6),
+			["#756049", "#6c5842", "#4a3b2e"][floori(random.next() * 3.0)]])
+	for p in sample(course, 4, 4, length(course)):
+		for side in [-1.0, 1.0]:
+			var off: float = side * (17.5 + random.next() * 6.0)
+			clod.call(p.x - p.ty * off, p.y + p.tx * off)
+	var head: Vector2 = course[-1]
+	var way := signf(head.x - points[0].x)
+	for k in 14:
+		var a := (random.next() - 0.5) * PI
+		clod.call(head.x + cos(a) * way * (17.0 + random.next() * 9.0), head.y + sin(a) * (17.0 + random.next() * 9.0))
 	out.append("</g>")
 	return "".join(out)
 
@@ -1018,7 +1004,7 @@ static func wire_svg(bounds: Rect2) -> String:
 	var defs := PackedStringArray()
 	var html := PackedStringArray()
 	var sap := central_sap_built()
-	var skip := func(y: float) -> bool: return sap and ((y > 438 and y < 490) or (y > 48 and y < 94))
+	var skip := func(y: float) -> bool: return sap and Raids.LINK_ROWS.values().any(func(row): return absf(y - row) < 24.0)
 	for t in 6:
 		var T: Dictionary = G.trenches[t]
 		var cx := Game.combat.wire_x(t)
@@ -1052,7 +1038,7 @@ static func wire_svg(bounds: Rect2) -> String:
 ## What the ground picture depends on: rebuild it when this changes.
 static func ground_key() -> String:
 	var G := Game.G
-	var parts := [central_sap_built(), G.F, G.craters.size(), G.craters.back().seed if not G.craters.is_empty() else 0, Game.raids.sap_drawn()]
+	var parts := [central_sap_built(), G.F, G.craters.size(), G.craters.back().seed if not G.craters.is_empty() else 0, Game.raids.sap_drawn(), Game.raids.link_dug()]
 	parts.append(G.craters.reduce(func(sum, c): return sum + TrenchTerrain.mend_stage(c), 0.0))
 	for T in G.trenches:
 		parts.append("%d/%d/%d/%d/%s" % [T.upgrade, int(T.dugout), floori(T.consol), int(T.get("captured", false)),

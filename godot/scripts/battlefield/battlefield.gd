@@ -270,8 +270,7 @@ func _update_ground(delta: float) -> void:
 	if _ground_check > 0:
 		return
 	_ground_check = 0.4
-	if Game.central_sap_built() != TrenchTerrain.with_sap or TrenchTerrain.front() != TrenchTerrain.built_front \
-			or Game.raids.sap_drawn() != TrenchTerrain.built_dig:
+	if TrenchTerrain.out_of_date():
 		_build_relief()
 	var key := MapArt.ground_key()
 	if key == _ground_key:
@@ -1552,5 +1551,8 @@ func _order_at(at: Vector2) -> void:
 		return
 	if nearest in Game.move_destinations():
 		Game.order_move(nearest)
+	elif nearest in Game.over_destinations():
+		# No way through the connection: over the open ground, then.
+		Game.order_move(nearest, true)
 	else:
 		Game.toast("Choose an adjacent friendly line that the selected men can reach.")

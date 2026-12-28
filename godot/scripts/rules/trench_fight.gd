@@ -448,7 +448,11 @@ func flee(s: Dictionary, to: int) -> void:
 		target = Game.trench_billet(to, Config.BILLET_ROWS[(s.id + 3) % Config.BILLET_ROWS.size()])
 	s.melee = null
 	var kind := ""
-	if from.y <= 80.0 + NEAR_LINK:
+	if mini(t, to) == Raids.SAP_FROM:
+		for k in Raids.LINK_ROWS:
+			if absf(from.y - Raids.LINK_ROWS[k]) <= NEAR_LINK:
+				kind = k
+	elif from.y <= 80.0 + NEAR_LINK:
 		kind = "top"
 	elif from.y >= 470.0 - NEAR_LINK:
 		kind = "bottom"

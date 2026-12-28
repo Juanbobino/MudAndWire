@@ -606,7 +606,9 @@ func wound(s: Dictionary, x: float, y: float, cause: String, gas := false) -> vo
 	if s.side == 0 and Game.sandbox.flag("immortal"):
 		return
 	var contact: bool = s.side == 0 and assault_in_trench(s)
-	var open: bool = s.side == 0 and s.role in OPEN_ROLES and not contact and s.get("rescuedBy") == null
+	var crossing: bool = s.side == 0 and OverTheTop.in_open(s)
+	var shelter: int = OverTheTop.nearest_trench(s) if crossing else G.F
+	var open: bool = s.side == 0 and (s.role in OPEN_ROLES or crossing) and not contact and s.get("rescuedBy") == null
 	if s.side == 0 and not s.wounded and s.alive:
 		G.serviceRecord.wounds += 1
 	s.wounded = true
@@ -618,10 +620,12 @@ func wound(s: Dictionary, x: float, y: float, cause: String, gas := false) -> vo
 	s.hitAt = G.seconds
 	s.hitLow = lying_flat(s)
 	leave_party(s)
+	if crossing:
+		Game.duties.leave_moves(s)
 	G.selection.erase(s.id)
 	if (open or contact) and not s.severe:
 		# Able to move: he makes his own way back over the open.
-		var home: int = clampi(G.assault[0].from if contact else G.F, 0, maxi(0, G.F))
+		var home: int = clampi(G.assault[0].from if contact else shelter, 0, maxi(0, G.F))
 		start_back(s, home, Vector2(x, y))
 		Game.msg("%s is %s and %s back to the trench." % [label(s), "caught by gas" if gas else "lightly wounded %s" % cause,
 			"crawls" if G.retreats.back().gait == "crawl" else "limps"])
@@ -630,7 +634,7 @@ func wound(s: Dictionary, x: float, y: float, cause: String, gas := false) -> vo
 		s.bleed = 0.0
 		s.injury = {"x": x, "y": y}
 		if open:
-			Game.msg("%s is badly wounded and lying out in no man's land. Only a stretcher party can bring him in." % label(s))
+			Game.msg("%s is badly wounded and lying out in the open. Only a stretcher party can bring him in." % label(s))
 		else:
 			Game.msg("%s is badly wounded %s and lies where he fell." % [label(s), cause])
 	else:

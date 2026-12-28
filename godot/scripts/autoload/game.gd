@@ -322,9 +322,9 @@ func flare_light_at(x: float, y: float) -> bool:
 
 
 ## Ports centralSapBuilt(): the sap across no man's land once the enemy front line is ours.
-## The original measures the sap's digging; until sap digging is ported it follows consolidation.
+## It is through once the parties digging from either end have met (Raids.link_dug).
 func central_sap_built() -> bool:
-	return G.trenches[3].captured and G.F >= 3 and G.trenches[3].consol >= 75
+	return G.trenches[3].captured and G.F >= 3 and G.trenches[3].consol >= Raids.LINK_THROUGH
 
 
 func gun_crew(t: int, index := 0) -> Array:
@@ -607,12 +607,7 @@ func connection_travel_points(from: int, to: int, kind: String) -> Array:
 	var friendly := from <= 2 and to <= 2
 	var enemy := from >= 3 and to >= 3
 	if not friendly and not enemy:
-		var y := 80.0 if top else 470.0
-		var points := [
-			Vector2(trench_x_at(2, y), y), Vector2(365, y - 16), Vector2(405, y),
-			Vector2(465, y), Vector2(505, y - 16), Vector2(545, y), Vector2(605, y),
-			Vector2(645, y - 16), Vector2(trench_x_at(3, y), y),
-		]
+		var points := Raids.sap_route(Raids.LINK_ROWS[kind])
 		if from > to:
 			points.reverse()
 		return points
@@ -678,17 +673,18 @@ func make_move_route(start: Vector2, end: Vector2, from: int, to: int, usable_on
 
 
 ## Ports startMove(): sends riflemen to an adjacent line held by their side.
-func start_move(ids: Array, from: int, to: int, side: int) -> int:
+## `over`: out of the trench and across the open ground (OverTheTop).
+func start_move(ids: Array, from: int, to: int, side: int, over := false) -> int:
 	var candidates := []
 	for id in ids:
 		var s = by_id(id)
-		if s and s.alive and s.side == side and s.t == from and s.role == "line":
+		if s and s.alive and s.side == side and s.t == from and s.role == "line" and not (over and s.wounded):
 			candidates.append(s)
 	if candidates.is_empty() or to == from or to < 0 or to > 5 or absi(to - from) != 1 or owner(to) != side:
 		if side == 0:
 			toast("Choose available riflemen and an adjacent friendly line.")
 		return 0
-	if link_state(mini(from, to)) == "cut":
+	if not over and link_state(mini(from, to)) == "cut":
 		if side == 0:
 			toast("That connection is cut. Repair it before moving.")
 		return 0
@@ -719,7 +715,8 @@ func start_move(ids: Array, from: int, to: int, side: int) -> int:
 		men.append(s)
 		homes.append(home.duplicate())
 		stops.append(stop.duplicate())
-		routes.append(make_move_route(Vector2(start.x, start.y), Vector2(stop.x, stop.y), from, to, true))
+		routes.append(OverTheTop.route(Vector2(start.x, start.y), Vector2(stop.x, stop.y), from, to) if over
+			else make_move_route(Vector2(start.x, start.y), Vector2(stop.x, stop.y), from, to, true))
 	if men.is_empty():
 		if side == 0:
 			msg("Destination trench is full or has no free billets. The soldiers remain at their original waiting spots.")
@@ -735,6 +732,8 @@ func start_move(ids: Array, from: int, to: int, side: int) -> int:
 	var dur := 16.0
 	for route in routes:
 		dur = maxf(dur, route.total / 24.0 * route.get("penalty", 1.0) * weather)
+	if over:
+		dur = OverTheTop.time(routes, weather)
 	for j in men.size():
 		var s: Dictionary = men[j]
 		s.role = "move"
@@ -744,7 +743,7 @@ func start_move(ids: Array, from: int, to: int, side: int) -> int:
 	G.moves.append({
 		"ids": men.map(func(s): return s.id), "from": from, "to": to, "side": side,
 		"age": 0.0, "dur": dur, "routes": routes, "homeSpots": homes, "targetSpots": stops,
-		"done": false,
+		"done": false, "over": over,
 	})
 	return men.size()
 
@@ -837,6 +836,8 @@ func pos_of(s: Dictionary) -> Dictionary:
 		for m in G.moves:
 			var j: int = m.ids.find(s.id)
 			if j >= 0:
+				if m.routes[j].has("climbAt"):
+					return OverTheTop.pose(m, j)
 				var p := move_pos(m, j)
 				return {"x": p.x, "y": p.y, "walk": true, "flip": (m.to < m.from) == (s.side == 0)}
 	if s.role == "mg":
@@ -883,17 +884,25 @@ func move_destinations() -> Array:
 	return [t - 1, t + 1].filter(func(d): return d >= 0 and d <= G.F and link_state(mini(t, d)) != "cut")
 
 
+## The lines they can reach over the open ground, connection or none.
+func over_destinations() -> Array:
+	var men := selected_men().filter(func(s): return s.role == "line" and not s.wounded)
+	if men.is_empty() or men.any(func(s): return s.t != men[0].t):
+		return []
+	return [men[0].t - 1, men[0].t + 1].filter(func(d): return d >= 0 and d <= G.F)
+
+
 ## Orders the selection to an adjacent line; returns how many set off.
-func order_move(to: int) -> int:
-	if duties.hold_for_sleepers("move", {"to": to}, selected_men()):
+func order_move(to: int, over := false) -> int:
+	if duties.hold_for_sleepers("move", {"to": to, "over": over}, selected_men()):
 		return 0
 	var men := selected_men().filter(func(s): return s.role == "line")
 	if men.is_empty():
 		toast("Select riflemen first.")
 		return 0
-	var moved := start_move(men.map(func(s): return s.id), men[0].t, to, 0)
+	var moved := start_move(men.map(func(s): return s.id), men[0].t, to, 0, over)
 	if moved > 0:
-		msg("%d men set off for the %s." % [moved, tn(to)])
+		msg(("%d men go over the top for the %s. They are in the open until they reach it." if over else "%d men set off for the %s.") % [moved, tn(to)])
 		set_selection([])
 	return moved
 
@@ -924,6 +933,7 @@ func tick(dt: float) -> void:
 	for p in due:
 		_dispatch_pending(p)
 	combat.advance_retreat_walks(dt)
+	OverTheTop.step(dt)
 	combat.assault_step(dt)
 	artillery.step(dt)
 	if G.result != "":
