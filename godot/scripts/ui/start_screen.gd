@@ -29,33 +29,56 @@ func _draw() -> void:
 	draw_rect(Rect2(0, line - 1.0, size.x, size.y - line + 1.0), GLOW)
 	var random := RandomNumberGenerator.new()
 	random.seed = 1916
-	_ridge(random, line, 14.0, RIDGE)
+	var far := _ridge(random, line, 14.0, RIDGE)
 	for i in 9:
-		_stump(random, Vector2(size.x * (i + random.randf_range(0.2, 0.8)) / 9.0, line + 8.0), size.y * random.randf_range(0.05, 0.13), RIDGE)
+		_stump(random, far, size.x * (i + random.randf_range(0.2, 0.8)) / 9.0, size.y * random.randf_range(0.05, 0.13), RIDGE)
 	var front := size.y * 0.86
-	_ridge(random, front, 20.0, NEAR)
+	var close := _ridge(random, front, 20.0, NEAR)
 	for i in 4:
-		_stump(random, Vector2(size.x * [0.05, 0.17, 0.85, 0.95][i], front + 12.0), size.y * random.randf_range(0.16, 0.3), NEAR)
-	_wire(random, front - 4.0)
+		_stump(random, close, size.x * [0.05, 0.17, 0.85, 0.95][i], size.y * random.randf_range(0.16, 0.3), NEAR)
+	_wire(random, close)
 
 
 ## Broken ground from one side of the window to the other, filled to the foot.
-func _ridge(random: RandomNumberGenerator, y: float, rough: float, colour: Color) -> void:
-	var step := 22.0
+## Gives back its height at every STEP, for what stands on it.
+const STEP := 22.0
+
+func _ridge(random: RandomNumberGenerator, y: float, rough: float, colour: Color) -> PackedFloat32Array:
+	var heights := PackedFloat32Array([y])
 	var a := Vector2(0, y)
 	while a.x < size.x:
-		var b := Vector2(a.x + step, y + random.randf_range(-rough, rough))
+		var b := Vector2(a.x + STEP, y + random.randf_range(-rough, rough))
 		draw_colored_polygon(PackedVector2Array([a, b, Vector2(b.x, size.y + 1.0), Vector2(a.x, size.y + 1.0)]), colour)
+		heights.append(b.y)
 		a = b
+	return heights
+
+
+## The height of a ridge at x.
+static func _ground(heights: PackedFloat32Array, x: float) -> float:
+	var at := clampf(x / STEP, 0.0, heights.size() - 1.0)
+	var i := int(at)
+	return lerpf(heights[i], heights[mini(i + 1, heights.size() - 1)], at - i)
 
 
 ## A shelled tree: a tapering trunk, snapped off, with a limb or two left.
-func _stump(random: RandomNumberGenerator, foot: Vector2, high: float, colour: Color) -> void:
+## It stands on the ridge at x: the trunk goes on below the ground, whose colour
+## it shares, and spreads into roots, so that no slope shows under it.
+func _stump(random: RandomNumberGenerator, ground: PackedFloat32Array, x: float, high: float, colour: Color) -> void:
 	var lean := random.randf_range(-0.12, 0.12) * high
 	var wide := high * 0.07 + 2.0
+	var foot := Vector2(x, _ground(ground, x))
 	var top := foot + Vector2(lean, -high)
+	var deep := foot.y
+	for k in range(-5, 6):
+		deep = maxf(deep, _ground(ground, x + wide * 0.38 * k))
+	deep += 2.0
+	for side: float in [-1.0, 1.0]:
+		var root := x + side * wide * 1.9
+		draw_colored_polygon(PackedVector2Array([Vector2(x, deep), foot + Vector2(0, -wide * 1.6), foot + Vector2(side * wide * 0.85, -wide * 1.6),
+			foot + Vector2(side * wide * 1.15, -wide * 0.5), Vector2(root, _ground(ground, root) + 1.0), Vector2(root, deep + 1.0)]), colour)
 	draw_colored_polygon(PackedVector2Array([foot + Vector2(-wide, 0), top + Vector2(-wide * 0.5, 4), top + Vector2(-wide * 0.1, -wide),
-		top + Vector2(wide * 0.5, 2), foot + Vector2(wide, 0)]), colour)
+		top + Vector2(wide * 0.5, 2), foot + Vector2(wide, 0), Vector2(x + wide, deep), Vector2(x - wide, deep)]), colour)
 	for k in random.randi_range(1, 3):
 		var from := foot.lerp(top, random.randf_range(0.45, 0.85))
 		var way := -1.0 if random.randf() < 0.5 else 1.0
@@ -63,12 +86,12 @@ func _stump(random: RandomNumberGenerator, foot: Vector2, high: float, colour: C
 
 
 ## Leaning pickets with wire looped between them.
-func _wire(random: RandomNumberGenerator, y: float) -> void:
+func _wire(random: RandomNumberGenerator, ground: PackedFloat32Array) -> void:
 	var last := Vector2.INF
 	var x := -20.0
 	while x < size.x + 80.0:
-		var foot := Vector2(x, y + 16.0)
-		var head := foot + Vector2(random.randf_range(-8, 8), -random.randf_range(38, 52))
+		var foot := Vector2(x, _ground(ground, x) + 6.0)
+		var head := foot + Vector2(random.randf_range(-8, 8), -random.randf_range(44, 58))
 		draw_line(foot, head, NEAR, 3.0)
 		if last != Vector2.INF:
 			for drop: float in [8.0, 20.0]:
