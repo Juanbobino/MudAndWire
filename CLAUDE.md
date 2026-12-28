@@ -19,6 +19,7 @@ The field is pixel art, laid piece by piece. No texture is baked into another, s
 - **Marks and objects** are laid by `ground_pieces.gd`, trees by `landscape_view.gd`. A new kind of thing gets its own picture, its own `_add` and its own `_lay_if` with only the state it depends on.
 - **The howitzers, their shells and the tents** are pictures like the rest, but drawn from simple solid models (`tools/pixel_models.py`). Where they stand is `GroundPieces.CAMP_PIECES`; its `below` must match the picture's. A tent's canvas and the dark inside it (`tent_inside`) are two pictures, and the men who go in pass between them. If their shape changes, move the crew's places, the door and the muzzle with it (`camp_crew.gd`).
 - **The flags** are a cloth in greys (`flag`: eight frames by three winds), coloured in the game by `trench_flag.gd`, on a pole of its own (`flag_pole`).
+- **Smoke and gas** are not pictures but painted as they move, at the field's pixel size (`smoke_banks.gd`), in the tones of `smoke_tones`. Nothing about a bank may be worked out from its place on the map: it drifts, and would flicker.
 - **Sandbag walls, ladders, crates and dugouts** are 3D models (`trench_props.gd`, `rear_area.gd`), not textures.
 - **Thin models and detailed pictures shimmer too.** The ladders soften their own edges (`TrenchProps.ROD`); the machine guns take the mean of their texels (`MachineGuns.SHADER`). Do not go back to plain boxes or nearest filtering for them.
 

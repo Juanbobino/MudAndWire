@@ -1,15 +1,12 @@
 class_name OrdnanceEffects
 extends Node3D
 ## Draws the artillery: shells in flight with their shadows, the guns' muzzle
-## flashes, shell bursts with their earth fountains, lasting craters, smoke and
-## gas clouds, Very lights and the trench lamps at night. Ports
+## flashes, shell bursts with their earth fountains, lasting craters,
+## Very lights and the trench lamps at night. Ports
 ## ordnance-effects.js, shellCraterArt(), flareSvg() and trenchLights().
 ## Everything is read from Game.G; nothing here changes the rules.
 
 const S := TrenchTerrain.S
-## MW_CLOUD_PUFFS: x, y, rx, ry of each puff in a cloud, in map units.
-const CLOUD_PUFFS := [[0, 0, 42, 61], [-23, -42, 33, 45], [20, -63, 31, 40], [-24, 47, 35, 48],
-	[22, 62, 31, 43], [-43, 3, 28, 40], [39, -17, 30, 44], [14, 20, 37, 48]]
 const GAS_COLOURS := [Color("#939b6c"), Color("#b3b786"), Color("#757e52")]
 const SMOKE_COLOURS := [Color("#b4b1a6"), Color("#cfcbbe"), Color("#92928a")]
 const LAMP_COLOUR := Color(1.0, 0.72, 0.36)
@@ -32,10 +29,13 @@ var _crater_layer: Node3D
 var _crater_key := ""
 var _flare_light: OmniLight3D
 var _lamps: Array = []
+## Smoke and gas.
+var banks := SmokeBanks.new()
 
 
 func _ready() -> void:
 	_soft = CombatEffects._soft_texture()
+	add_child(banks)
 	_quad = QuadMesh.new()
 	_shell_mesh = CapsuleMesh.new()
 	_shell_mesh.radius = 0.06
@@ -96,6 +96,7 @@ func reset() -> void:
 	_muzzles.clear()
 	_crater_key = ""
 	_flare_light.visible = false
+	banks.reset()
 
 
 func _height(x: float, y: float, lift: float) -> float:
@@ -141,7 +142,7 @@ func _process(delta: float) -> void:
 	_draw_shells()
 	_draw_muzzles()
 	_draw_bursts()
-	_draw_clouds()
+	banks.draw(_clock)
 	_draw_flare()
 	_draw_lamps()
 
@@ -269,7 +270,7 @@ func _draw_bursts() -> void:
 		var earth_alpha := clampf(1.0 - age / 0.95, 0.0, 1.0) * (1.0 if he else 0.55)
 		if earth_alpha > 0:
 			# Four columns of thrown earth (the original's earth-fountain shapes).
-			var clods := 8 if he else 3
+			var clods := 8 if he else (0 if b.kind in ["smoke", "gas"] else 3)
 			for i in clods:
 				var angle: float = i * 2.399 + b.seed * 0.71
 				var speed := (2.6 + (i % 3) * 1.1) * size
@@ -283,9 +284,10 @@ func _draw_bursts() -> void:
 				e.scale = Vector3(1.0, 1.7, 1.0) * size * (0.55 + progress * 0.7)
 				e.transparency = 1.0 - earth_alpha
 				counts["burst-earth"] += 1
-		var dust_colour := Color("#81715b") if he else (Color("#9ca578") if b.kind == "gas" else Color("#b8b5a9"))
+		var dust_colour := Color("#81715b") if he else Color("#b8b5a9")
 		var dust_alpha := clampf(age / 0.14, 0.0, 1.0) * fade * (0.8 if he else 0.55)
-		for i in 4:
+		# Smoke and gas well up by themselves (SmokeBanks).
+		for i in 0 if b.kind in ["smoke", "gas"] else 4:
 			var offsets := [Vector2(-17, 1), Vector2(0, -7), Vector2(20, 5), Vector2(4, 13)]
 			var radii := [18.0, 23.0, 19.0, 25.0]
 			var k := (0.22 + progress * 1.18) * size
@@ -312,113 +314,6 @@ func _draw_bursts() -> void:
 				counts["burst-debris"] += 1
 	for pool in counts:
 		_hide_from(pool, counts[pool])
-
-
-# ---------- smoke and gas clouds (mwOrdnancePaintCloud) ----------
-
-func _draw_clouds() -> void:
-	var G := Game.G
-	var n := 0
-	var entries: Array = []
-	for c in G.smoke:
-		entries.append([c, false])
-	for c in G.gas:
-		entries.append([c, true])
-	# In the 2.5D view a billboard shows the map's depth foreshortened.
-	var squash := 1.0 if top_view else sin(deg_to_rad(52.0))
-	for entry in entries:
-		var cloud: Dictionary = entry[0]
-		var gas: bool = entry[1]
-		var age := maxf(0.0, cloud.age)
-		var lifetime := 11.0 if gas else 45.0
-		var fade := clampf((lifetime - age) / (1.0 if gas else 8.0), 0.0, 1.0)
-		var grow := _ease(age / 0.9)
-		var alpha := (0.35 + 0.65 * grow) * (0.78 if gas else 0.85) * fade
-		var phase := float(int(cloud.x * 7.0 + cloud.y) % 11)
-		var colours: Array = GAS_COLOURS if gas else SMOKE_COLOURS
-		var puffs := PackedVector4Array()
-		var shades := PackedFloat32Array()
-		for i in CLOUD_PUFFS.size():
-			var p: Array = CLOUD_PUFFS[i]
-			var progress := _ease((age - (i % 3) * 0.06) / 0.85)
-			var size := 0.13 + 0.87 * progress
-			var wave := sin(_clock * 0.58 + i * 1.7 + phase)
-			var roll := 1.0 + 0.025 * cos(_clock * 0.65 + i * 1.3 + phase)
-			var spread := 0.93 if gas else 1.0
-			var x: float = p[0] * size * spread + wave * 2.4 * progress
-			var y: float = p[1] * size + cos(_clock * 0.46 + i + phase) * 2.0 * progress
-			puffs.append(Vector4(x, y, p[2] * size * roll, p[3] * size * roll))
-			shades.append(0.5 + (0.18 if i == 0 else 0.0) + 0.07 * wave)
-		var node := _take("cloud", n, _quad, _cloud_material(n))
-		var m: ShaderMaterial = node.material_override
-		m.set_shader_parameter("puffs", puffs)
-		m.set_shader_parameter("shades", shades)
-		m.set_shader_parameter("colours", PackedColorArray(colours))
-		m.set_shader_parameter("alpha", alpha)
-		m.set_shader_parameter("extent", CLOUD_EXTENT)
-		node.position = TrenchTerrain.world(cloud.x, cloud.y, _height(cloud.x, cloud.y, 0.6))
-		node.scale = Vector3(2.0 * CLOUD_EXTENT * S, 2.0 * CLOUD_EXTENT * S * squash, 1.0)
-		node.transparency = 0.0
-		n += 1
-	_hide_from("cloud", n)
-
-
-## Half the side of the square a whole cloud is drawn in (map units): the
-## farthest puff's reach (63 + 61) and the soft edge.
-const CLOUD_EXTENT := 140.0
-## Smoke and gas, as the original drew them: the puffs of a cloud merged
-## into one soft shape (a group blurred, then faded as a whole), not a heap
-## of separately see-through balls. One billboard per cloud; the puffs are
-## ellipses in map units about its centre.
-const CLOUD_SHADER := """
-shader_type spatial;
-render_mode unshaded, cull_disabled, depth_draw_never, depth_test_disabled, blend_mix;
-uniform vec4 puffs[8];
-uniform float shades[8];
-uniform vec4 colours[3];
-uniform float alpha = 1.0;
-uniform float extent = 140.0;
-// The original's Gaussian blur (3.2) over its ellipses, in map units.
-const float SOFT = 9.0;
-
-void vertex() {
-	MODELVIEW_MATRIX = VIEW_MATRIX * mat4(INV_VIEW_MATRIX[0], INV_VIEW_MATRIX[1], INV_VIEW_MATRIX[2], MODEL_MATRIX[3]);
-	MODELVIEW_MATRIX = MODELVIEW_MATRIX * mat4(vec4(length(MODEL_MATRIX[0].xyz), 0.0, 0.0, 0.0),
-		vec4(0.0, length(MODEL_MATRIX[1].xyz), 0.0, 0.0), vec4(0.0, 0.0, 1.0, 0.0), vec4(0.0, 0.0, 0.0, 1.0));
-	MODELVIEW_NORMAL_MATRIX = mat3(MODELVIEW_MATRIX);
-}
-
-void fragment() {
-	vec2 p = (UV - 0.5) * 2.0 * extent;
-	vec3 colour = vec3(0.0);
-	float cover = 0.0;
-	// Painted in order, each puff over the last, as the SVG group was.
-	for (int i = 0; i < 8; i++) {
-		vec4 e = puffs[i];
-		vec2 q = (p - e.xy) / max(e.zw, vec2(1.0));
-		float r = length(q);
-		float edge = SOFT / max(min(e.z, e.w), 1.0);
-		float a = (1.0 - smoothstep(1.0 - edge, 1.0 + edge, r)) * shades[i];
-		colour = mix(colour, colours[i % 3].rgb, a / max(cover + a * (1.0 - cover), 0.001));
-		cover = cover + a * (1.0 - cover);
-	}
-	ALBEDO = colour;
-	ALPHA = cover * alpha;
-}
-"""
-var _cloud_shader: Shader
-var _cloud_materials: Array = []
-
-
-func _cloud_material(index: int) -> ShaderMaterial:
-	if _cloud_shader == null:
-		_cloud_shader = Shader.new()
-		_cloud_shader.code = CLOUD_SHADER
-	while _cloud_materials.size() <= index:
-		var m := ShaderMaterial.new()
-		m.shader = _cloud_shader
-		_cloud_materials.append(m)
-	return _cloud_materials[index]
 
 
 # ---------- Very lights (flareSvg) ----------

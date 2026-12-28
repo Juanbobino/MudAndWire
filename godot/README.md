@@ -94,7 +94,8 @@ godot --path godot -- --capture=/tmp/shot.png --select=1 --move=2
 | `scripts/battlefield/trench_flag.gd` | Ownership flags with a wind-driven cloth shader |
 | `scripts/battlefield/camera_rig.gd` | Orthographic camera at the original 2.5D angle (10° turn, 52° elevation) |
 | `scripts/battlefield/combat_effects.gd` | Tracers, muzzle flashes, impact dust, grenades, the fallen and barbed wire |
-| `scripts/battlefield/ordnance_effects.gd` | Shells in flight, gun flashes, shell bursts, craters, smoke and gas clouds, Very lights, trench lamps at night |
+| `scripts/battlefield/ordnance_effects.gd` | Shells in flight, gun flashes, shell bursts, craters, Very lights, trench lamps at night |
+| `scripts/battlefield/smoke_banks.gd` | Smoke and gas: low pixel-art banks that roll over the ground with the wind, with men standing among them |
 | `scripts/battlefield/rear_area.gd` | 3D shell boxes and dugouts; rear crews and labels (officers, cannons, hospital); works-in-progress labels |
 | `scripts/battlefield/machine_guns.gd` | The machine-gun sprites in their emplacements, dimmed while uncrewed |
 | `scripts/battlefield/trench_props.gd` | Models built into the trenches: the scaling ladders on the fire steps, and the trench upgrades (sandbag parapet, timber revetments, plank landings) |

@@ -242,7 +242,7 @@ func process_calendar_events(day: int) -> void:
 ## Ports supplyDeliveryPath(): from the hospital road up a rear trench into the reserve line.
 func delivery_path(side: String) -> Array:
 	var y := 80.0 if side == "top" else 470.0
-	var pts: Array = Array(Duties.REAR_TOP if side == "top" else Duties.REAR_BOTTOM)
+	var pts: Array = (Duties.REAR_TOP if side == "top" else Duties.REAR_BOTTOM).duplicate()
 	pts.reverse()
 	pts += Game.trench_route_points(0, y, 258.0)
 	return pts

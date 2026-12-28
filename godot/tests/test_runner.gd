@@ -698,6 +698,9 @@ func _test_ground_pieces() -> void:
 				for gun in MapArt.FIELD_GUNS:
 					clear = clear and not Rect2(gun - Vector2(40, 18), Vector2(68, 36)).has_point(p)
 		check(clear, "the way to the hospital goes round the tents and the guns")
+	for side in ["top", "bottom"]:
+		var path: Array = Game.command.delivery_path(side)
+		check(path[0] == Duties.HOSPITAL and path[-1].x > 0.0, "a supply party walks from the hospital to the trenches")
 	pieces.highlight(["howitzer"])
 	check(pieces._line_nodes.keys() == ["howitzer"], "the chosen guns alone have a line round them")
 	pieces.highlight([])
@@ -972,6 +975,22 @@ func _test_artillery() -> void:
 	G.wind = 1
 	A.impact({"tx": 500.0, "ty": 260.0, "y": 260.0, "side": 0, "kind": "ground", "idx": 2, "gas": true})
 	check(G.gas.size() == 1, "a gas shell releases a cloud")
+	# Its bank stays the same one as it drifts and as others come and go.
+	var banks := SmokeBanks.new()
+	add_child(banks)
+	banks.draw(0.0)
+	var number: int = G.gas[0].bank
+	var others: int = banks._banks.size()
+	var drawn: Dictionary = banks._banks[number]
+	G.smoke.append({"x": 300.0, "y": 200.0, "age": 0.0, "wind": 1})
+	G.gas[0].x += 0.37
+	banks.draw(0.1)
+	check(banks._banks.size() == others + 1 and G.gas[0].bank == number and is_same(banks._banks[number], drawn), "a drifting cloud keeps its bank")
+	G.gas[0].x -= 0.37
+	G.smoke.pop_back()
+	banks.draw(0.2)
+	check(banks._banks.size() == others and is_same(banks._banks[number], drawn), "a cloud that is gone takes only its own bank away")
+	banks.queue_free()
 	var x0: float = G.gas[0].x
 	run_for(1.0)
 	near(G.gas[0].x - x0, 40.0, "gas drifts 40 a second with the wind", 2.5)

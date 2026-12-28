@@ -43,6 +43,8 @@ PALETTE = {
     "rope": ["#3f3525", "#5a4c35", "#75654a", "#8e7c5c", "#a08d6b", "#b09d79"],
     "cloth": ["#7a705a", "#938870", "#aca085", "#c0b496", "#cec3a5", "#d8ceb2"],
     "red": ["#4a1c18", "#63251f", "#7c2f27", "#8f3a30", "#9c453a", "#a85146"],
+    "smoke": ["#5b5852", "#77736b", "#938f85", "#aeaa9e", "#c6c2b5", "#dad6c9"],
+    "gas": ["#4b5032", "#636a3f", "#7d844f", "#979d61", "#b0b476", "#c6c88e"],
     "ash": ["#17130f", "#1f1a15", "#29221c", "#332a22"],
 }
 
@@ -782,9 +784,17 @@ def flag_pole():
     return a
 
 
+# ---------- smoke and gas ----------
+
+def smoke_tones():
+    """The tones smoke is painted in, dark to light, and those of gas under
+    them. The game draws the rolling bank itself (smoke_banks.gd)."""
+    return np.array([[rgb(name, k) + (255,) for k in range(6)] for name in ("smoke", "gas")], np.uint8)
+
+
 ALL = [dirt, mud, bank, floor, spoil, wall, wall_side, boards, crater, crater_wet, shadow, wire, grass,
        yard, pad, scorch, pit, puddle, duckwalk, stairs, bags, litter, snag, stump, tree, bush, log,
-       howitzer, shells, tent, tent_hospital, tent_inside, flag, flag_pole]
+       howitzer, shells, tent, tent_hospital, tent_inside, flag, flag_pole, smoke_tones]
 
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
