@@ -1,7 +1,9 @@
 class_name JournalPanel
 extends PaperSheet
-## The company journal, laid out as the original's newsprint return
-## (companyMarkup in field-book.js, companyOverviewMarkup in company-journal.js):
+## The company journal, made up from the army's own paper: the cover and type of
+## a General Staff booklet, the return filled in as an army form, and below it a
+## message slip, a telegram and the post (ArmyPrint). It keeps what the original
+## says ## (companyMarkup in field-book.js, companyOverviewMarkup in company-journal.js):
 ## the captain's overview with its status cards; then what is told nowhere
 ## else: the day as it went, word from Battalion and the other fronts, the
 ## company's post, and its roll of honour. (Each trench's figures are at its
@@ -18,18 +20,18 @@ signal command_requested(page: String)
 ## Select a trench's riflemen and open their orders.
 signal sector_requested(t: int)
 
-## The journal's paper (styles/25-journal-newsprint.css).
-const J_PAPER := Color("#e4d1a3")
+## The journal's paper: the buff cover of a General Staff booklet.
+const J_PAPER := Color("#d3bb8f")
 const J_BORDER := Color("#b29a6c")
 const J_INK := Color("#30271c")
-const J_MUTED := Color("#655239")
+const J_MUTED := Color("#4a3a26")
 const J_RULE := Color("#8a704b")
-const J_FAINT := Color(156 / 255.0, 131 / 255.0, 92 / 255.0, 0.44)
+const J_FAINT := Color(0.19, 0.15, 0.11, 0.4)
 const J_LINK := Color("#483620")
 const FLAGS := {
-	"healthy": [Color("#36592c"), Color("#dce5cb"), "✓"],
-	"warning": [Color("#785005"), Color("#f5e4b0"), "△"],
-	"urgent": [Color("#8a2d22"), Color("#f3d3c7"), "!"],
+	"healthy": [Color("#36592c"), Color(0, 0, 0, 0), "✓"],
+	"warning": [ArmyPrint.VIOLET, Color(0, 0, 0, 0), "△"],
+	"urgent": [ArmyPrint.RED, Color(0, 0, 0, 0), "!"],
 }
 
 ## "journal", "guides" or "dispatches".
@@ -54,6 +56,7 @@ func _init() -> void:
 	paper.add_theme_stylebox_override("panel", b)
 	_body = body
 	_body.add_theme_constant_override("separation", 10)
+	paper.draw.connect(func(): ArmyPrint.wear(paper, paper.size, 1915, 700, 4))
 	_close = Button.new()
 	_close.text = "Close · Tab"
 	UiTheme._states(_close, UiTheme.box(Color("#54432d"), Color("#806b48"), 1, 9, 5), UiTheme.box(Color("#6a5638"), Color("#806b48"), 1, 9, 5), Color("#fff5dd"), 11, UiTheme.label_font())
@@ -119,13 +122,13 @@ func _place_close() -> void:
 # ---------- building blocks on the journal's paper ----------
 
 func _text(text: String, size := 14, colour := J_INK, f: Font = null) -> Label:
-	var label := UiTheme.text_label(text, size, colour, f)
+	var label := UiTheme.text_label(text, size, colour, f if f != null else ArmyPrint.text())
 	label.add_theme_constant_override("line_spacing", 3)
 	return label
 
 
 func _heading(text: String, parent: Control = null) -> Label:
-	var label := _text(text, 22, J_INK, UiTheme.bold())
+	var label := _text(text.to_upper(), 23, J_INK, ArmyPrint.form())
 	(parent if parent != null else _body).add_child(label)
 	return label
 
@@ -135,16 +138,7 @@ func _para(text: String, bright := false) -> Label:
 
 
 func _muted(text: String, size := 14, italic := false) -> Label:
-	return _text(text, size, J_MUTED, UiTheme.italic() if italic else null)
-
-
-func _small_caps(text: String, size := 11) -> Label:
-	var label := _text(text, size, J_MUTED, null)
-	var f := FontVariation.new()
-	f.base_font = UiTheme.label_font()
-	f.spacing_glyph = 2
-	label.add_theme_font_override("font", f)
-	return label
+	return _text(text, size, J_MUTED, ArmyPrint.slanted() if italic else null)
 
 
 ## A label whose text is recomputed four times a second.
@@ -186,7 +180,7 @@ func _row(parent: Control = null) -> HFlowContainer:
 func _flag(level: String, label: String) -> PanelContainer:
 	var f: Array = FLAGS[level]
 	var p := PanelContainer.new()
-	p.add_theme_stylebox_override("panel", UiTheme.box(f[1], f[0], 2, 5, 2))
+	p.add_theme_stylebox_override("panel", UiTheme.box(f[1], f[0], 0, 5, 2))
 	p.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
 	p.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	var text := _text("%s %s" % [f[2], label], 10, f[0], UiTheme.bold())
@@ -510,33 +504,82 @@ func _attention_box() -> void:
 func _build_journal() -> void:
 	var G := Game.G
 	record_snapshot(G.get("journalHistory", []).is_empty())
-	# The heading (.journal-heading).
-	var heading := VBoxContainer.new()
-	heading.add_theme_constant_override("separation", 6)
-	_body.add_child(heading)
-	heading.add_child(rule(1, J_RULE))
-	var small := _small_caps("FIELD NOTES · DAY %d" % G.dayCount)
-	small.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	heading.add_child(small)
-	var title := _text("COMPANY JOURNAL", 54, J_INK, null)
-	var tf := FontVariation.new()
-	tf.base_font = UiTheme.bold()
-	tf.spacing_glyph = 2
-	title.add_theme_font_override("font", tf)
-	title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	heading.add_child(title)
-	var sub := _muted("%s · Company return" % long_date(G.dayCount), 15, true)
-	sub.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	heading.add_child(sub)
-	var double := VBoxContainer.new()
-	double.add_theme_constant_override("separation", 2)
-	double.add_child(rule(1, J_RULE))
-	double.add_child(rule(2, J_RULE))
-	heading.add_child(double)
-	_body.add_child(_spacer(8))
+	_cover()
 	_overview()
 	_today()
 	_honour()
+
+
+## A line of type in the middle of the page.
+func _centred(text: String, size: int, f: Font, parent: Control = null, colour := J_INK) -> Label:
+	var label := _text(text, size, colour, f)
+	label.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	(parent if parent != null else _body).add_child(label)
+	return label
+
+
+## The booklet's short rule, single or double, in the middle of the page.
+func _short_rule(double := false, parent: Control = null) -> void:
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 2)
+	box.size_flags_horizontal = Control.SIZE_SHRINK_CENTER
+	box.custom_minimum_size = Vector2(150, 0)
+	box.add_child(rule(1 if double else 2, J_INK))
+	if double:
+		box.add_child(rule(1, J_INK))
+	(parent if parent != null else _body).add_child(box)
+
+
+## The cover of a booklet of the General Staff: signed in the corner, the notice
+## in its box, the date stamped, and the title between short rules.
+func _cover() -> void:
+	var day: int = Game.G.dayCount
+	var top := HBoxContainer.new()
+	_body.add_child(top)
+	var left := ArmyPrint.Signature.new()
+	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	left.custom_minimum_size = Vector2(300, 100)
+	top.add_child(left)
+	var notice := PanelContainer.new()
+	notice.add_theme_stylebox_override("panel", UiTheme.box(Color(0, 0, 0, 0), J_INK, 0, 12, 7))
+	notice.custom_minimum_size = Vector2(390, 0)
+	top.add_child(notice)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 4)
+	notice.add_child(box)
+	_centred("FOR OFFICIAL USE ONLY.", 14, ArmyPrint.caps(), box)
+	_short_rule(false, box)
+	_centred("THIS DOCUMENT IS THE PROPERTY\nOF H.B.M. GOVERNMENT.", 11, ArmyPrint.caps(), box)
+	_centred("NOTE.", 11, ArmyPrint.caps(), box)
+	var note := _text("The information given in this document is not to be communicated, either directly or indirectly, to the Press or to any person not holding an official position in His Majesty’s Service.", 12)
+	note.horizontal_alignment = HORIZONTAL_ALIGNMENT_FILL
+	note.add_theme_constant_override("line_spacing", 0)
+	box.add_child(note)
+	var right := CenterContainer.new()
+	right.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	right.custom_minimum_size = Vector2(300, 0)
+	top.add_child(right)
+	right.add_child(ArmyPrint.Stamp.new(["COMPANY H.Q.", _stamp_date(day), "DAY %d" % day], ArmyPrint.VIOLET, -0.05, 15))
+	_centred("COMPANY JOURNAL.", 46, ArmyPrint.title())
+	_short_rule(true)
+	_centred("NOTES ON THE STATE OF THE COMPANY.", 25, ArmyPrint.narrow())
+	_short_rule()
+	var foot := VBoxContainer.new()
+	foot.add_theme_constant_override("separation", 0)
+	_body.add_child(foot)
+	_centred("COLLATED BY THE COMPANY COMMANDER.", 13, ArmyPrint.title(), foot)
+	_centred("%s, 1916." % long_date(day), 14, UiTheme.bold(), foot)
+	_body.add_child(_spacer(2))
+
+
+## A day and month as a rubber stamp has them: "1 JUN".
+static func _short_date(day: int) -> String:
+	var parts := long_date(day).split(" ")
+	return "%s %s" % [parts[1], parts[2].left(3).to_upper()]
+
+
+static func _stamp_date(day: int) -> String:
+	return _short_date(day) + " 1916"
 
 
 func _spacer(h: int) -> Control:
@@ -590,10 +633,17 @@ func _overview() -> void:
 	var head := VBoxContainer.new()
 	head.add_theme_constant_override("separation", 4)
 	_body.add_child(head)
-	head.add_child(_small_caps("CAPTAIN’S RETURN", 10))
-	head.add_child(_text("Company Overview", 29, J_INK, UiTheme.bold()))
+	head.add_child(rule(1, J_INK))
+	var top := HBoxContainer.new()
+	head.add_child(top)
+	for part in [["IF FOUND, please return this journal to the Company Commander.", HORIZONTAL_ALIGNMENT_LEFT], ["Army Form C. 2118.", HORIZONTAL_ALIGNMENT_RIGHT]]:
+		var small := _text(part[0], 12)
+		small.horizontal_alignment = part[1]
+		small.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		top.add_child(small)
+	_centred("COMPANY OVERVIEW AND CAPTAIN’S RETURN", 30, ArmyPrint.form(), head)
 	var b = baseline()
-	head.add_child(_muted("Live figures · %s. Percentage changes are shown in percentage points." % ("changes since " + record_date(b.minute) if b != null else "history begins now"), 14, true))
+	_centred("Live figures · %s. Percentage changes are shown in percentage points." % ("changes since " + record_date(b.minute) if b != null else "history begins now"), 14, ArmyPrint.slanted(), head, J_MUTED)
 	if G.standTo or G.get("fog", 0.0) > 0.2:
 		_body.add_child(_muted(("Stand-to in effect. Front-line defence improves and fatigue rises faster. " if G.standTo else "") + ("Mist reduces the accuracy of small-arms fire." if G.get("fog", 0.0) > 0.2 else "")))
 	_body.add_child(rule(1, J_FAINT))
@@ -707,7 +757,7 @@ func _overview() -> void:
 func _cell_head(box: Control, title: String) -> void:
 	var h := _text(title.to_upper(), 12, J_MUTED, null)
 	var hf := FontVariation.new()
-	hf.base_font = UiTheme.bold()
+	hf.base_font = ArmyPrint.caps()
 	hf.spacing_glyph = 1
 	h.add_theme_font_override("font", hf)
 	box.add_child(h)
@@ -716,10 +766,19 @@ func _cell_head(box: Control, title: String) -> void:
 func _card(grid: GridContainer, title: String, value: String, level: String, detail: String, trend_text := "") -> void:
 	var box := _cell(grid)
 	_cell_head(box, title)
-	var colour: Color = J_INK if level == "healthy" else (Color("#785005") if level == "warning" else Color("#8a2d22"))
-	box.add_child(_text(value, 23, colour, UiTheme.bold()))
+	# Typed on the dotted line; the stamp says what needs seeing to.
+	var line := HBoxContainer.new()
+	line.custom_minimum_size = Vector2(0, 32)
+	box.add_child(line)
+	var entry := _text(value, 21, ArmyPrint.RED if level == "urgent" else ArmyPrint.PEN, UiTheme.heading_font())
+	entry.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	entry.size_flags_vertical = Control.SIZE_SHRINK_END
+	line.add_child(entry)
+	if level != "healthy":
+		line.add_child(ArmyPrint.Stamp.new(["URGENT" if level == "urgent" else "WARNING"], ArmyPrint.RED if level == "urgent" else ArmyPrint.VIOLET, -0.07, 12))
+	box.add_child(ArmyPrint.Dots.new())
 	if trend_text != "":
-		box.add_child(_text(trend_text, 12, J_MUTED, UiTheme.label_font()))
+		box.add_child(_text(trend_text, 12, J_MUTED, UiTheme.heading_font()))
 	box.add_child(_text(detail, 14, J_INK))
 
 
@@ -738,83 +797,136 @@ func _show_guide(page: String) -> void:
 	open("guides")
 
 
-## The day as it went, what Battalion and the papers say, and the post.
+## The day as it went on a message slip, what Battalion and the papers say as a
+## telegram, and the post.
 func _today() -> void:
 	var G := Game.G
-	_body.add_child(_spacer(8))
-	_body.add_child(rule(1, J_RULE))
-	var grid := _columns()
-	var col := _cell(grid, 16)
-	_column_head(col, "The day so far")
+	_body.add_child(_spacer(6))
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 22)
+	_body.add_child(row)
+
+	var col := _slip(row, Color("#e2d5ba"), 6)
+	_form_cells(col, [["HEADQUARTERS of", "The Company"], ["TO", "Battalion"]])
+	_slip_head(col, "THE DAY SO FAR.")
+	_form_cells(col, [["No.", str(G.dayCount)], ["Date", _short_date(G.dayCount).capitalize()], ["MESSAGE SERVICE", "Signals"]])
 	if G.feed.is_empty():
 		col.add_child(_muted("Nothing to report yet."))
 	for entry in G.feed.slice(0, 8):
 		var minute := int(entry.minute)
-		_entry(col, "%02d:%02d" % [minute / 60, minute % 60], entry.text)
-	col = _cell(grid, 16)
-	_column_head(col, "Word from outside")
+		_entry(col, "%02d:%02d" % [minute / 60, minute % 60], entry.text, ArmyPrint.slanted(), 15)
+	_form_cells(col, [["FROM", "Front line"], ["TIME", Game.clock_text()]])
+
+	col = _slip(row, Color("#ebe4d3"), 18)
+	_centred("ARMY FIELD TELEGRAPHS", 25, ArmyPrint.form(), col)
+	_form_cells(col, [["Class", "Priority"], ["Received", _short_date(G.dayCount).capitalize()], ["Charge", "O.H.M.S."]])
+	_slip_head(col, "WORD FROM OUTSIDE.")
+	var typed := UiTheme.heading_font()
 	var said := false
 	var C := Game.campaign
 	for op in G.companyEvents.operations.filter(func(op): return C.operation_known(op) and (op.status == "active" or op.status == "expected" and op.day <= G.dayCount + 3)):
 		var what := "Our offensive" if op.kind == "friendly" else "Enemy offensive"
 		_entry(col, what, ("expected %s" % Command.date_text(op.day) if op.status == "expected" else "until %s" % Command.date_text(C.deadline(op)))
-			+ (" · assaults launched %d of %d" % [op.attacks, op.requiredAttacks] if op.kind == "friendly" else ""))
+			+ (" · assaults launched %d of %d" % [op.attacks, op.requiredAttacks] if op.kind == "friendly" else ""), typed, 13)
 		said = true
 	var reports: Array = G.companyEvents.reports.slice(-3)
 	reports.reverse()
 	for r in reports:
-		_entry(col, "%s · day %d" % [r.title, r.day], r.text)
+		_entry(col, "%s · day %d" % [r.title, r.day], r.text, typed, 13)
 		said = true
 	for n in G.news.slice(0, 2):
-		_entry(col, "Other fronts · day %d" % n.day, n.text)
+		_entry(col, "Other fronts · day %d" % n.day, n.text, typed, 13)
 		said = true
 	if not said:
-		col.add_child(_muted("No word from Battalion or the other fronts."))
-	col = _cell(grid, 16)
-	_column_head(col, "The company’s post")
+		col.add_child(_text("No word from Battalion or the other fronts.", 13, J_INK, typed))
+
+	col = _slip(row, Color("#dfcfac"), 31)
+	_centred("ARMY POSTAL SERVICE", 21, ArmyPrint.form(), col)
+	_centred("The Postmaster will stamp a ring for each delivery made.", 12, ArmyPrint.text(), col)
+	var marks := HBoxContainer.new()
+	marks.alignment = BoxContainer.ALIGNMENT_CENTER
+	marks.add_theme_constant_override("separation", 10)
+	marks.custom_minimum_size = Vector2(0, 78)
+	col.add_child(marks)
+	var days: Array = []
+	for m in G.mail:
+		if not days.has(m.day) and days.size() < 3:
+			days.append(m.day)
+	days.reverse()
+	for day in days:
+		var parts := _short_date(day).split(" ")
+		marks.add_child(ArmyPrint.Postmark.new("FIELD POST OFFICE", [parts[0], parts[1], "16"]))
+	_slip_head(col, "THE COMPANY’S POST.")
 	if G.mail.is_empty():
 		col.add_child(_muted("No letters yet. The post comes up with the rations."))
 	for m in G.mail.slice(0, 6):
-		_entry(col, "Day %d" % m.day, m.text)
+		_entry(col, "Day %d" % m.day, m.text, ArmyPrint.text(), 14)
 
 
-func _column_head(col: Control, text: String) -> void:
-	col.add_child(_text(text, 19, J_INK, UiTheme.bold()))
-	col.add_child(rule(1, J_FAINT))
+## A slip of paper laid on the page.
+func _slip(parent: Control, colour: Color, number: int) -> VBoxContainer:
+	var p := ArmyPrint.slip(colour, number)
+	p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+	p.custom_minimum_size = Vector2(345, 0)
+	parent.add_child(p)
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 8)
+	p.add_child(box)
+	return box
 
 
-func _entry(col: Control, head: String, text: String) -> void:
+func _slip_head(col: Control, text: String) -> void:
+	_centred(text, 17, ArmyPrint.title(), col)
+
+
+## A row of ruled boxes on a form: what is printed, and what is filled in.
+func _form_cells(col: Control, cells: Array) -> void:
+	var row := HBoxContainer.new()
+	row.add_theme_constant_override("separation", 0)
+	col.add_child(row)
+	for i in cells.size():
+		var p := PanelContainer.new()
+		var b := UiTheme.box(Color(0, 0, 0, 0), J_INK, 0, 7, 3, 0)
+		b.border_width_top = 2
+		b.border_width_bottom = 1
+		b.border_width_left = 1 if i else 0
+		p.add_theme_stylebox_override("panel", b)
+		p.size_flags_horizontal = Control.SIZE_EXPAND_FILL
+		row.add_child(p)
+		var box := VBoxContainer.new()
+		box.add_theme_constant_override("separation", -2)
+		p.add_child(box)
+		for part in [[cells[i][0], 11, J_INK, ArmyPrint.caps()], [cells[i][1], 17, ArmyPrint.PEN, ArmyPrint.slanted()]]:
+			var label := _text(part[0], part[1], part[2], part[3])
+			label.autowrap_mode = TextServer.AUTOWRAP_OFF
+			box.add_child(label)
+
+
+func _entry(col: Control, head: String, text: String, f: Font, size: int) -> void:
 	var box := VBoxContainer.new()
 	box.add_theme_constant_override("separation", 0)
 	col.add_child(box)
-	box.add_child(_text(head, 12, J_MUTED, UiTheme.bold()))
-	box.add_child(_text(text, 14, J_INK))
+	box.add_child(_text(head, 12, J_INK, UiTheme.bold()))
+	box.add_child(_text(text, size, ArmyPrint.PEN, f))
 
 
-## The names of the dead and of the missing, set as a paper sets them.
+## The names of the dead and of the missing.
 func _honour() -> void:
 	var roster: Array = Game.campaign.memorial()
 	roster.reverse()
 	var dead: Array = roster.filter(func(x): return x.fate == "dead")
 	var missing: Array = roster.filter(func(x): return x.fate != "dead")
-	_body.add_child(rule(2, J_RULE))
-	var head := _text("Roll of honour", 26, J_INK, UiTheme.bold())
-	head.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-	_body.add_child(head)
+	_body.add_child(_spacer(12))
+	_short_rule(true)
+	_centred("ROLL OF HONOUR.", 30, ArmyPrint.title())
+	_short_rule()
 	if dead.is_empty() and missing.is_empty():
-		var none := _muted("Every man of the company still answers his name.", 15, true)
-		none.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		_body.add_child(none)
-		return
-	for group in [["Killed", dead], ["Missing or captured", missing]]:
+		_centred("Every man of the company still answers his name.", 16, ArmyPrint.slanted())
+	for group in [["KILLED", dead], ["MISSING OR CAPTURED", missing]]:
 		if group[1].is_empty():
 			continue
-		var title := _small_caps("%s · %d" % [group[0].to_upper(), group[1].size()])
-		title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		_body.add_child(title)
-		var names := _text(" · ".join(group[1].map(func(x): return "%s, %s" % [x.name, x.cause])), 15, J_INK)
-		names.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
-		_body.add_child(names)
+		_centred("%s · %d" % [group[0], group[1].size()], 13, ArmyPrint.caps())
+		_centred(" · ".join(group[1].map(func(x): return "%s, %s" % [x.name, x.cause])), 16, ArmyPrint.text())
 
 
 func _ledger() -> void:
@@ -862,7 +974,8 @@ func _build_guides() -> void:
 	_button("← Company Journal", func(): open("journal"), "", "", row)
 	_button(("● " if guide == "morale" else "") + "Morale", func(): guide = "morale", "", "Rules and a live breakdown by trench", row)
 	_button(("● " if guide == "rations" else "") + "Rations & ledger", func(): guide = "rations", "", "Consumption, deliveries and the daily stores ledger", row)
-	_body.add_child(rule(1, J_RULE))
+	_centred("NOTES ON MORALE." if guide == "morale" else "NOTES ON RATIONS.", 38, ArmyPrint.title())
+	_short_rule(true)
 	if guide == "morale":
 		_build_morale_guide()
 	else:
@@ -976,6 +1089,8 @@ func _build_dispatches() -> void:
 		_build_scene(sc)
 		return
 	scene_id = ""
+	_centred("CAMPAIGN DISPATCHES.", 38, ArmyPrint.title())
+	_short_rule(true)
 	var c: Dictionary = Campaign.CHAPTERS[t.chapter]
 	var review = null
 	for r in t.reviews:
