@@ -36,6 +36,7 @@ func _ready() -> void:
 		_test_battle_camera,
 		_test_over_the_top,
 		_test_link_digging,
+		_test_sap_heads,
 		_test_enemy_assault,
 		_test_friendly_assault,
 		_test_artillery,
@@ -515,6 +516,79 @@ func _test_link_digging() -> void:
 	var t0 := Time.get_ticks_msec()
 	TrenchTerrain.build_relief(false)
 	print("relief built in %d ms" % (Time.get_ticks_msec() - t0))
+
+
+## The saps leave the ladders and the wire alone, and men are seen at work at
+## every face; they go back to their places when there is danger.
+func _test_sap_heads() -> void:
+	for consol in [14.0, 40.0]:
+		_stage_captured(consol)
+		TrenchTerrain.build_relief(Game.central_sap_built())
+		var props := TrenchProps.new()
+		add_child(props)
+		props.refresh()
+		for t in [2, 3]:
+			for y in Combat.LADDER_ROWS:
+				var l: Dictionary = TrenchProps.ladders["%d:%d" % [t, int(y)]]
+				var high: float = (l.high - l.low) / TrenchTerrain.S
+				check(high > 14.0, "the ladder of trench %d at row %.0f stands its full height (%.0f) at %.0f%%" % [t, y, high, consol])
+		props.free()
+		var gaps := MapArt.wire_gaps(Game.combat.wire_x(2))
+		for row in Raids.LINK_ROWS.values():
+			check(gaps.any(func(g): return g.x < row - 24.0 and g.y > row + 24.0), "no wire hangs over the sap at row %.0f" % row)
+	TrenchTerrain.build_relief(false)
+	var G := _stage_captured(14.0)
+	var moved := 0
+	for s in Game.in_t(1, 0) + Game.in_t(0, 0):
+		if s.role == "line" and moved < 6:
+			s.t = 3
+			s.fixedSpot = null
+			Game.place_in_friendly_trench(s, 3)
+			moved += 1
+	var last := {}
+	var jump := {"most": 0.0}
+	var watch := func() -> void:
+		for s in G.men:
+			if s.side == 0 and s.alive and s.role == "line":
+				var p := Game.pos_of(s)
+				if last.has(s.id):
+					jump.most = maxf(jump.most, last[s.id].distance_to(Vector2(p.x, p.y)))
+				last[s.id] = Vector2(p.x, p.y)
+	var at_work: Array = []
+	for i in 1600:
+		Game.tick(0.05)
+		watch.call()
+		at_work = G.men.filter(func(s): return s.alive and s.side == 0 and TrenchLife.digging(s) and Game.pos_of(s).get("frame", "") == "work/dig")
+		if at_work.any(func(s): return s.t == 2) and at_work.any(func(s): return s.t == 3):
+			break
+	check(at_work.any(func(s): return s.t == 2) and at_work.any(func(s): return s.t == 3), "men dig from both ends (%d at work)" % at_work.size())
+	for s in at_work:
+		var p := Game.pos_of(s)
+		var face: Vector2 = Game.raids.link_faces()[s.idle.face].pts[-1]
+		check(Vector2(p.x, p.y).distance_to(face) < 9.0 + TrenchLife.DIG_ROOM + 6.0, "he digs at the head of the sap")
+	# Sent off from there, he comes back down the sap first.
+	for s in at_work:
+		var p := Game.pos_of(s)
+		var face: Dictionary = Game.raids.link_faces()[s.idle.face]
+		var way: Array = Game.trench_way(s.t, Vector2(p.x, p.y), 128.0)
+		check(way.any(func(q): return q.distance_to(face.pts[0]) < 1.0), "his way out is by the mouth of the sap")
+	var called: Dictionary = at_work.filter(func(s): return s.t == 2)[0]
+	Game.start_move([called.id], 2, 1, 0)
+	check(called.role == "move", "a man at the digging takes an order")
+	for i in 40:
+		Game.tick(0.05)
+		watch.call()
+		var p := Game.pos_of(called)
+		if last.has(called.id):
+			jump.most = maxf(jump.most, last[called.id].distance_to(Vector2(p.x, p.y)))
+		last[called.id] = Vector2(p.x, p.y)
+	G.trenches[2].supp = 5.0
+	G.trenches[3].supp = 5.0
+	for i in 20:
+		Game.tick(0.05)
+		watch.call()
+	check(not G.men.any(func(s): return s.side == 0 and TrenchLife.digging(s)), "under fire they leave the digging")
+	check(jump.most < 6.0, "nobody jumps on the way there or back (%.1f)" % jump.most)
 
 
 ## The camera goes to the fighting by itself, gives way to the player, and

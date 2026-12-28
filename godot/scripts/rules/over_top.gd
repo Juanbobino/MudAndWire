@@ -34,7 +34,7 @@ static func route(start: Vector2, stop: Vector2, from: int, to: int) -> Dictiona
 	var lip := Vector2(Game.trench_x_at(from, row) + LIP * way, row)
 	var far_y := lerpf(row, clampf(stop.y, 100.0, 450.0), 0.35)
 	var edge := Vector2(Game.trench_x_at(to, far_y) - LIP * way, far_y)
-	var before: Array = [start] + Game.trench_route_points(from, start.y, row) + [foot]
+	var before: Array = [start] + Game.trench_way(from, start, row) + [foot]
 	var after: Array = [Vector2(Game.trench_x_at(to, far_y), far_y)] + Game.trench_route_points(to, far_y, stop.y) + [stop]
 	var pts := before + [lip, edge] + after
 	return {"pts": pts, "total": Combat.path_length_of(pts), "connection": "over", "before": before, "after": [edge] + after,

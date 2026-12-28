@@ -601,6 +601,13 @@ func trench_route_points(t: int, y1: float, y2: float, lane := 0.0) -> Array:
 	return points
 
 
+## The way from `start` to row y of trench t. A man out at the head of a sap
+## comes back down it first, instead of cutting across the ground.
+func trench_way(t: int, start: Vector2, y: float) -> Array:
+	var out: Array = raids.way_out(t, start)
+	return out + trench_route_points(t, out[-1].y if not out.is_empty() else start.y, y)
+
+
 ## Ports connectionTravelPoints(): the communication trench between two lines.
 func connection_travel_points(from: int, to: int, kind: String) -> Array:
 	var top := kind == "top"
@@ -659,7 +666,7 @@ func make_move_route(start: Vector2, end: Vector2, from: int, to: int, usable_on
 		var push := func(p: Vector2):
 			if pts[pts.size() - 1].distance_to(p) > 0.01:
 				pts.append(p)
-		for p in trench_route_points(from, start.y, connection[0].y):
+		for p in trench_way(from, start, connection[0].y):
 			push.call(p)
 		for p in connection:
 			push.call(p)
@@ -774,6 +781,10 @@ func pos_of(s: Dictionary) -> Dictionary:
 			# Along the trench to his place in the ladder queue.
 			var to: Dictionary = stage.targets[s.id]
 			var q := clampf(stage.age / float(stage.durations[s.id]), 0.0, 1.0)
+			if stage.has("ways") and stage.ways.has(s.id) and q < 1.0:
+				# He was digging at the head of a sap.
+				var w := Combat.route_point(stage.ways[s.id], q)
+				return {"x": w.x, "y": w.y, "walk": true, "flip": to.x < from.x}
 			var moving := q < 1.0 and Vector2(from.x, from.y).distance_to(Vector2(to.x, to.y)) > 0.5
 			return {"x": from.x + (to.x - from.x) * q, "y": from.y + (to.y - from.y) * q, "walk": moving,
 				"flip": moving and (to.x < from.x) == (s.side == 0) and absf(to.x - from.x) > absf(to.y - from.y)}

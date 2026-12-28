@@ -78,7 +78,7 @@ func reset() -> void:
 
 func _geometry_key() -> String:
 	var G := Game.G
-	var parts := [str(G.F), str(Game.central_sap_built())]
+	var parts := [str(G.F), str(Game.central_sap_built()), str(Game.raids.link_dug())]
 	for t in G.trenches:
 		parts.append("%s:%s:%s:%d" % [t.dugout, t.op, t.captured, floori(t.consol / 25.0)])
 	for l in G.links:
@@ -141,6 +141,8 @@ func _build_cover() -> void:
 	if Game.central_sap_built():
 		for kind in ["top", "bottom"]:
 			routes.append({"t": -1, "pts": Game.connection_travel_points(2, 3, kind)})
+	for pts in Game.raids.link_diggings():
+		routes.append({"t": -1, "pts": pts})
 	for d in REAR_PATHS:
 		routes.append({"t": -1, "pts": Array(Config.parse_path(d))})
 	floors.clear()

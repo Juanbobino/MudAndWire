@@ -18,7 +18,9 @@ const WIRE_SECTIONS := 20
 const GUN_POSITIONS: Array[float] = [264.0, 370.0, 159.0]
 ## The scaling ladders on each trench's fire step, clear of the guns: an
 ## assault party climbs out two at a time at the nearest one.
-const LADDER_ROWS: Array[float] = [128.0, 217.0, 315.0, 410.0]
+## The rows of the ladders, clear of the guns (GUN_POSITIONS) and of the saps
+## (Raids.LINK_ROWS), whose banks reach 24 units either side.
+const LADDER_ROWS: Array[float] = [128.0, 228.0, 339.0, 410.0]
 const GUN_CAPACITY := 120
 const GUN_REBUILD_DAYS := 3
 const ENEMY_GUN_COUNTS := {"reserve": 1, "line": 1, "front": 2, "verdun": 3}
@@ -1652,12 +1654,17 @@ func stage_attack(ids: Array, starts: Dictionary) -> void:
 	var plan := ladder_plan(G.F, ids, starts)
 	var targets := {}
 	var durations := {}
+	var ways := {}
 	for id in ids:
 		var q := ladder_queue_point(G.F, plan[id])
 		targets[id] = {"x": q.x, "y": q.y}
 		durations[id] = maxf(1.8, Vector2(starts[id].x, starts[id].y).distance_to(q) / 30.0)
+		var at := Vector2(starts[id].x, starts[id].y)
+		if not Game.raids.way_out(G.F, at).is_empty():
+			ways[id] = [at] + Game.trench_way(G.F, at, q.y) + [q]
+			durations[id] = maxf(1.8, path_length_of(ways[id]) / 48.0)
 	G.attackStage = {"ids": ids.duplicate(), "starts": starts, "origins": starts.duplicate(true), "from": G.F, "age": 0.0,
-		"dur": 1.8, "plan": plan, "targets": targets, "durations": durations, "pace": G.get("attackPace", "steady")}
+		"dur": 1.8, "plan": plan, "targets": targets, "durations": durations, "ways": ways, "pace": G.get("attackPace", "steady")}
 	G.attackPending = true
 	G.timeSpeed = 1
 	Game.sound_event.emit("whistle", Config.XS[G.F], 0)

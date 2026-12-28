@@ -170,7 +170,7 @@ func assign_work_party(crew: Array, job: Dictionary) -> float:
 				# Work from this bank of a cut; never walk through the blocked crater.
 				var centre := length * (0.53 if s.t == job.idx else 0.47)
 				var approach := 24.0 if G.links[job.idx].routes[kind].hp < 30 else 8.0
-				var to_site := work_route([start] + Game.trench_route_points(s.t, start.y, entry.y) + route_prefix(connection, maxf(0.0, centre - approach)))
+				var to_site := work_route([start] + Game.trench_way(s.t, start, entry.y) + route_prefix(connection, maxf(0.0, centre - approach)))
 				for slot in crew.size() + 3:
 					var candidate := work_route(route_prefix(to_site.pts, maxf(0.0, to_site.total - slot * 35.0)))
 					var target: Vector2 = candidate.pts[candidate.pts.size() - 1]
@@ -197,7 +197,7 @@ func assign_work_party(crew: Array, job: Dictionary) -> float:
 					and not used.any(func(u): return Game.standing_overlap(q, _spot(u))))
 			free.sort_custom(func(a, b): return absf(a.y - preferred_y) < absf(b.y - preferred_y))
 			var target: Dictionary = free[0] if not free.is_empty() else home
-			route = work_route([start] + Game.trench_route_points(s.t, start.y, target.y) + [Vector2(target.x + 5.0, target.y)])
+			route = work_route([start] + Game.trench_way(s.t, start, target.y) + [Vector2(target.x + 5.0, target.y)])
 		used.append(route.pts[route.pts.size() - 1])
 		Game.clear_billet_movement(s)
 		s.role = "work"
@@ -241,7 +241,7 @@ func _walk_to_hole(s: Dictionary, hole: Dictionary, slot: int, home: Dictionary)
 	var start := Vector2(p.x, p.y)
 	var side: float = [-0.75, 0.75, -1.6][slot % 3]
 	var y := clampf(hole.y + side * maxf(float(hole.radius), 12.0), 8.0, 512.0)
-	var route := work_route([start] + Game.trench_route_points(s.t, start.y, y))
+	var route := work_route([start] + Game.trench_way(s.t, start, y))
 	s.workTravel = {
 		"phase": "out", "home": home.duplicate(), "pts": route.pts, "hole": [hole.x, hole.y], "slot": slot,
 		"startedAt": G.adminSeconds, "duration": work_travel_duration(s, route),
@@ -799,6 +799,10 @@ func rest_danger(s: Dictionary) -> String:
 func rest_path(s: Dictionary) -> Array:
 	var home: Dictionary = Game.ensure_waiting_spot(s)
 	var end := Vector2(Game.trench_x_at(s.t, 333.0) - 17.0, 333.0)
+	if TrenchLife.digging(s):
+		var p := Game.pos_of(s)
+		var at := Vector2(p.x, p.y)
+		return work_route([at] + Game.trench_way(s.t, at, 333.0) + [end]).pts
 	return work_route([Vector2(home.x, home.y)] + Game.trench_route_points(s.t, home.y, 333.0) + [end]).pts
 
 
@@ -1045,7 +1049,7 @@ func rest_step(dt: float) -> void:
 			if resting >= limit:
 				continue
 			var candidates: Array = all.filter(func(s):
-				return s.role == "line" and not (s.id in G.selection) and G.seconds >= s.get("nextRestAt", 0.0) \
+				return s.role == "line" and not TrenchLife.digging(s) and not (s.id in G.selection) and G.seconds >= s.get("nextRestAt", 0.0) \
 					and rest_danger(s) == "" and (s.fat >= (20 if front else 12) or Game.is_night()))
 			candidates.sort_custom(func(a, b): return a.fat > b.fat or (a.fat == b.fat and a.id < b.id))
 			for s in candidates.slice(0, mini(1, limit - resting)):
@@ -1056,7 +1060,12 @@ func rest_step(dt: float) -> void:
 func order_rest() -> int:
 	var n := 0
 	for s in Game.selected_men():
-		if s.role == "line" and not s.wounded and rest_danger(s) == "" and begin_rest(s):
+		if TrenchLife.digging(s) and not G.trenches[s.t].dugout:
+			# He walks back first, and lies down in his own place after.
+			Game.life.clear_idle(s)
+			s.nextRestAt = 0.0
+			n += 1
+		elif s.role == "line" and not s.wounded and rest_danger(s) == "" and begin_rest(s):
 			n += 1
 	if n:
 		Game.msg("%d %s stood down to rest." % [n, "man is" if n == 1 else "men are"])

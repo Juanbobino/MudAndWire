@@ -41,7 +41,7 @@ const TASK_TIME := {"scout": 20.0, "wire": 42.0, "mg": 12.0, "wiring": 45.0, "li
 ## it and over from its head.
 const SAP_FROM := 2
 ## Clear of the gun emplacement (Combat.GUN_POSITIONS) and the ladders.
-const SAP_Y := 188.0
+const SAP_Y := 186.0
 const SAP_PER_MAN := 0.03
 const SAP_MAX := 0.6
 const SAP_COVER := 0.2
@@ -120,14 +120,15 @@ static func reach(r: Dictionary) -> float:
 
 # ---------- the sap ----------
 
-## The sap's course across no man's land, zigzagging every 28 units.
+## The sap's course across no man's land, zigzagging every 28 units once it is
+## clear of the ladders and guns on either side.
 static func sap_route(row := SAP_Y) -> Array:
 	var a := Game.trench_x_at(SAP_FROM, row)
 	var b := Game.trench_x_at(SAP_FROM + 1, row)
 	var pts: Array = [Vector2(a, row)]
-	var x := a + 22.0
+	var x := a + 50.0
 	var i := 0
-	while x < b - 10.0:
+	while x < b - 40.0:
 		pts.append(Vector2(x, row + (7.0 if i % 2 == 0 else -7.0)))
 		x += 28.0
 		i += 1
@@ -176,7 +177,7 @@ func sap_drawn() -> float:
 ## keep well away from the connections behind (rows 80 and 470), which the
 ## enemy could otherwise fire straight down, and they zigzag. The upper one
 ## takes up our night sap where it was left.
-const LINK_ROWS := {"top": SAP_Y, "bottom": 298.0}
+const LINK_ROWS := {"top": SAP_Y, "bottom": 305.0}
 ## How far the captured line is consolidated when the diggers meet.
 const LINK_THROUGH := 30.0
 ## The digging is drawn in so many stages.
@@ -189,6 +190,35 @@ func link_dug() -> float:
 	if G.is_empty() or G.F < SAP_FROM + 1 or not G.trenches[SAP_FROM + 1].captured or Game.central_sap_built():
 		return 0.0
 	return floorf(clampf(G.trenches[SAP_FROM + 1].consol / LINK_THROUGH, 0.0, 1.0) * LINK_STAGES) / LINK_STAGES
+
+
+## The faces being dug now: {t, pts}, the trench each party comes from and
+## the course from it to its face.
+func link_faces() -> Array:
+	var courses := link_diggings()
+	var out: Array = []
+	for k in courses.size():
+		# Once a party has met the other's work there is no more for it to do.
+		if courses[k].size() > 1:
+			out.append({"t": SAP_FROM + k % 2, "pts": courses[k]})
+	return out
+
+
+## From a man out in one of the diggings of trench t back to its mouth; empty
+## for a man in the trench itself.
+func way_out(t: int, start: Vector2) -> Array:
+	if absf(start.x - Game.trench_x_at(t, start.y)) < 16.0:
+		return []
+	for face in link_faces():
+		if face.t != t:
+			continue
+		for i in range(1, face.pts.size()):
+			var near := Geometry2D.get_closest_point_to_segment(start, face.pts[i - 1], face.pts[i])
+			if near.distance_to(start) < 12.0:
+				var back: Array = face.pts.slice(0, i)
+				back.reverse()
+				return back
+	return []
 
 
 ## What is dug of them so far: a course from either end of each.

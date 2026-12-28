@@ -361,6 +361,11 @@ func _parse_capture_args() -> void:
 			for kind in ["top", "bottom"]:
 				Game.G.links[2].routes[kind].hp = Game.G.trenches[3].consol
 			Game.G.links[2].hp = Game.G.trenches[3].consol
+			# The men who took it, from the lines behind.
+			for man in (Game.in_t(1, 0) + Game.in_t(0, 0)).filter(func(m): return m.role == "line").slice(0, 5):
+				man.t = 3
+				man.fixedSpot = null
+				Game.place_in_friendly_trench(man, 3)
 	if _capture.has("move"):
 		Game.order_move(_capture.move, "--over" in OS.get_cmdline_user_args())
 	if "--pinned" in OS.get_cmdline_user_args():

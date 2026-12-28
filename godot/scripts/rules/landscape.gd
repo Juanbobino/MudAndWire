@@ -96,8 +96,9 @@ static func plant(random: RandomNumberGenerator) -> Array:
 	for i in 17:
 		var p := Vector2(random.randf_range(XS[2] + 75, XS[3] - 75), random.randf_range(25, 495))
 		var r := random.randf()
-		# None where the ways through to a captured line will be dug.
-		if Raids.LINK_ROWS.values().any(func(row): return absf(p.y - row) < 24.0):
+		# None where the ways through to a captured line will be dug, nor so
+		# close in front of them that its crown would stand over the digging.
+		if Raids.LINK_ROWS.values().any(func(row): return p.y > row - 30.0 and p.y < row + 62.0):
 			continue
 		add.call(p, "snag" if r < 0.45 else ("stump" if r < 0.8 else "log"), random.randf_range(26, 46) if r < 0.45 else random.randf_range(6, 12))
 	# Between the lines on either side: a few broken trees.

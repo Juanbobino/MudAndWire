@@ -998,13 +998,51 @@ static func wire_off(t: int) -> float:
 	return 75.0 if (Game.owner(t) == 0 and t == 2) or (Game.owner(t) == 1 and t == 3) else 50.0
 
 
+## The rows at which a belt of wire at x is taken up, because a trench, a sap or
+## its digging runs through there: none hangs over the hole. Each [from, to].
+static func wire_gaps(x: float) -> Array:
+	var courses: Array = Game.raids.link_diggings()
+	var dig := Game.raids.sap_drawn()
+	if dig > 0.0:
+		courses.append(Raids.sap_points(dig))
+	if central_sap_built():
+		for route in link_paths(2):
+			courses.append(route.pts)
+	for d in connection_paths():
+		courses.append(pts(d))
+	var out: Array = []
+	for course in courses:
+		var low := INF
+		var high := -INF
+		for p in sample(course, 5, 0, length(course)) + [{"x": course[-1].x, "y": course[-1].y}]:
+			# As wide as the belt strays, and room for the face to be dug on.
+			if absf(p.x - x) < WIRE_REACH:
+				low = minf(low, p.y)
+				high = maxf(high, p.y)
+		if high >= low:
+			out.append(Vector2(low - WIRE_CLEAR, high + WIRE_CLEAR))
+	# A scrap of wire left standing between two holes is taken up as well.
+	out.sort_custom(func(a, b): return a.x < b.x)
+	var merged: Array = []
+	for g in out:
+		if not merged.is_empty() and g.x - merged[-1].y < WIRE_SCRAP:
+			merged[-1].y = maxf(merged[-1].y, g.y)
+		else:
+			merged.append(g)
+	return merged
+
+
+const WIRE_REACH := 34.0
+## Half the width of a trench with its banks, and a little over.
+const WIRE_CLEAR := 29.0
+const WIRE_SCRAP := 60.0
+
+
 ## The wire belts, in sections that shellfire and raids cut (mwWireSvgUncached).
 static func wire_svg(bounds: Rect2) -> String:
 	var G := Game.G
 	var defs := PackedStringArray()
 	var html := PackedStringArray()
-	var sap := central_sap_built()
-	var skip := func(y: float) -> bool: return sap and Raids.LINK_ROWS.values().any(func(row): return absf(y - row) < 24.0)
 	for t in 6:
 		var T: Dictionary = G.trenches[t]
 		var cx := Game.combat.wire_x(t)
@@ -1014,9 +1052,11 @@ static func wire_svg(bounds: Rect2) -> String:
 		var sections: int = T.wireSections.size()
 		for k in xs.size():
 			var x: float = xs[k]
+			var gaps := wire_gaps(x)
+			var skip := func(y: float) -> bool: return gaps.any(func(g): return y > g.x and y < g.y)
 			var seed := (t + 1) * 40503 + (k + 3) * 9157 + jr(x * 13)
 			var id := "mw-wire-art-%d-%d" % [t, k]
-			var key := "wire-%d-%s-%s-%s" % [seed, n(bounds.position.y), n(bounds.size.y), sap]
+			var key := "wire-%d-%s-%s-%s" % [seed, n(bounds.position.y), n(bounds.size.y), gaps]
 			if not _cache.has(key):
 				_cache[key] = organic_wire(x, bounds.position.y - 30, bounds.end.y + 30, 100, seed, skip)
 			defs.append("<g id=\"%s\">%s</g>" % [id, _cache[key]])
@@ -1028,7 +1068,7 @@ static func wire_svg(bounds: Rect2) -> String:
 				if strength > 12:
 					defs.append("<clipPath id=\"%s\"><rect x=\"%s\" y=\"%s\" width=\"64\" height=\"%s\"/></clipPath>" % [clip, n(x - 32), n(y0), n(maxf(0.0, y1 - y0))])
 					html.append("<use href=\"#%s\" clip-path=\"url(#%s)\" opacity=\"%s\"/>" % [id, clip, f2(0.45 + 0.55 * strength / 100.0)])
-				elif T.get("wireWasBuilt", false):
+				elif T.get("wireWasBuilt", false) and not skip.call(s * 26.0 + 12.0):
 					html.append("<g transform=\"translate(%s %s)\" opacity=\".7\"><path d=\"M-6 -7l4 5m5 3l4 6M-8 7l5 -2m4 -7l5 -3\" fill=\"none\" stroke=\"#272923\" stroke-width=\"1.4\"/><path d=\"M-6 1l4 -2 2 3 5 -3\" fill=\"none\" stroke=\"#79766b\" stroke-width=\".9\"/></g>" % [n(x), n(s * 26 + 12)])
 	return "<g><defs>%s</defs>%s</g>" % ["".join(defs), "".join(html)]
 

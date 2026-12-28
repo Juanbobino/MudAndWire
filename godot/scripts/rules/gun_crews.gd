@@ -38,7 +38,7 @@ func changing_crew(t: int, index: int) -> bool:
 ## neighbouring trench, freshest first.
 func relief_candidates(t: int) -> Array:
 	var men: Array = G.men.filter(func(s): return s.alive and s.side == 0 and not s.wounded and s.role == "line" \
-		and not s.has("localWalk") and absi(s.t - t) <= 1 and s.fat < 70 and Game.soldier_morale(s) >= 40 \
+		and not s.has("localWalk") and not TrenchLife.digging(s) and absi(s.t - t) <= 1 and s.fat < 70 and Game.soldier_morale(s) >= 40 \
 		and (s.t == t or Game.link_state(mini(t, s.t)) != "cut"))
 	men.sort_custom(func(a, b): return a.fat < b.fat if a.fat != b.fat else Game.soldier_morale(a) > Game.soldier_morale(b))
 	return men

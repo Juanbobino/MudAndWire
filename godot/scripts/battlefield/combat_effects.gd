@@ -554,9 +554,10 @@ func _draw_dead() -> void:
 ## Concertina coils along each wired line, thinned where the wire is cut.
 func _draw_wire() -> void:
 	var G := Game.G
+	var holes := str([G.F, Game.raids.link_dug(), Game.raids.sap_drawn(), Game.central_sap_built()])
 	for t in Config.XS.size():
 		var T: Dictionary = G.trenches[t]
-		var key := "%s:%d:%s" % [top_view, G.F, ",".join(T.wireSections.map(func(v): return str(roundi(v / 10.0))))]
+		var key := "%s:%s:%s" % [top_view, holes, ",".join(T.wireSections.map(func(v): return str(roundi(v / 10.0))))]
 		if key == _wire_keys[t]:
 			continue
 		_wire_keys[t] = key
@@ -580,6 +581,8 @@ func _build_wire(t: int, sections: Array) -> MultiMesh:
 	var transforms := []
 	var x := Game.combat.wire_x(t)
 	var per := 520.0 / sections.size()
+	# None hangs over a trench or a sap.
+	var gaps := MapArt.wire_gaps(x)
 	for i in sections.size():
 		var v: float = sections[i]
 		if v < 6.0:
@@ -587,6 +590,8 @@ func _build_wire(t: int, sections: Array) -> MultiMesh:
 		var loops := maxi(1, roundi(v / 100.0 * 4.0))
 		for k in loops:
 			var y := (i + (k + 0.5) / loops) * per
+			if gaps.any(func(g): return y > g.x and y < g.y):
+				continue
 			var jitter := sin(y * 0.37 + t) * 2.0
 			var scale := 0.6 + 0.4 * v / 100.0
 			var basis := Basis(Vector3.RIGHT, PI / 2.0).rotated(Vector3.UP, 0.25 * sin(y)).scaled(Vector3(scale, scale, scale))

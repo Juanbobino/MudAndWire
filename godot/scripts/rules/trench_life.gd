@@ -10,7 +10,15 @@ extends RefCounted
 
 const NAMES := {"smoke": "having a smoke", "walk": "walking the trench", "look": "looking about", "cards": "playing cards", "chase": "chasing a rat",
 	"letter": "writing a letter home", "clean": "cleaning his rifle", "brew": "brewing tea",
-	"doze": "dozing", "watch": "on the periscope"}
+	"doze": "dozing", "watch": "on the periscope", "dig": "digging the sap"}
+## Digging at the faces of the saps: men at each, never more than half of a
+## trench's fit men; the length of a spell; how far apart they work; and how
+## fast they walk to it, or run from it when there is danger.
+const DIGGERS := 2
+const DIG_SPELL := Vector2(35.0, 60.0)
+const DIG_ROOM := 15.0
+const DIG_WALK := 24.0
+const DIG_RUN := 48.0
 ## A letter written lifts a man's spirits a little; a clean rifle steadies him.
 const LETTER_MORALE := 3.0
 ## A mug of tea warms a man a little; a doze takes the edge off his fatigue.
@@ -42,7 +50,9 @@ func init_state() -> void:
 
 ## Ports trenchLifeDanger(): true when a man must stay at his post.
 func danger(s: Dictionary) -> bool:
-	if G.result != "" or s.role != "line" or s.id in G.selection or (G.standTo and s.t == G.F) \
+	if s.id in G.selection and not digging(s):
+		return true
+	if G.result != "" or s.role != "line" or (G.standTo and s.t == G.F) \
 			or G.attackPending or G.raid != null or G.assault[0] != null or G.assault[1] != null:
 		return true
 	if s.t < 0 or s.t >= G.trenches.size() or G.trenches[s.t].get("supp", 0.0) > 0:
@@ -84,6 +94,9 @@ static func ducking(a: Variant, now: float) -> bool:
 
 
 func clear_idle(s: Dictionary, delay := true) -> void:
+	if digging(s):
+		_leave_face(s)
+		return
 	var partner = _partner(s)
 	s.idle = null
 	if partner != null:
@@ -120,6 +133,8 @@ func begin_cards(a: Dictionary, b: Dictionary) -> void:
 ## Where a man at cards sits, easing there from his place and back at the end;
 ## or {} when he is not at cards.
 func idle_position(s: Dictionary, base: Dictionary) -> Dictionary:
+	if digging(s):
+		return dig_position(s)
 	var a = visible_idle(s)
 	if a != null and a.kind == "chase":
 		return chase_position(s, base)
@@ -135,6 +150,100 @@ func idle_position(s: Dictionary, base: Dictionary) -> Dictionary:
 		var leaving := out < into
 		return {"x": p.x, "y": p.y, "walk": true, "flip": (seat.y < home.y) != leaving}
 	return {"x": p.x, "y": p.y, "walk": false, "flip": a.seat > 0.0, "frame": "cards"}
+
+
+# ---------- digging the saps ----------
+
+static func digging(s: Dictionary) -> bool:
+	var a = s.get("idle")
+	return a != null and a.kind == "dig"
+
+
+## Sends men to the faces that want them (Raids.link_faces).
+func _man_faces() -> void:
+	var faces: Array = Game.raids.link_faces()
+	if faces.is_empty():
+		return
+	for t in [Raids.SAP_FROM, Raids.SAP_FROM + 1]:
+		var fit: Array = Game.in_t(t, 0).filter(func(s): return s.role == "line" and not s.wounded)
+		var busy := fit.filter(digging)
+		var want := mini(ceili(fit.size() / 2.0), DIGGERS * 2)
+		var free: Array = fit.filter(func(s): return s.get("idle") == null and not s.has("localWalk") and not s.id in G.selection \
+			and s.get("resupplyTarget") == null and s.get("sleepOrder") == null and not danger(s) and G.seconds >= s.get("digNext", 0.0))
+		# One man to every face first, then a mate for each.
+		for place in DIGGERS:
+			for k in faces.size():
+				if faces[k].t != t or busy.size() >= want or free.is_empty():
+					continue
+				if busy.any(func(s): return s.idle.face == k and s.idle.place == place):
+					continue
+				if Combat.path_length_of(faces[k].pts) < 12.0 + place * DIG_ROOM + 9.0:
+					continue
+				var mouth: float = faces[k].pts[0].y
+				free.sort_custom(func(a, b): return absf(Game.pos_of(a).y - mouth) < absf(Game.pos_of(b).y - mouth))
+				var s: Dictionary = free.pop_front()
+				var here := Game.pos_of(s)
+				var way: Array = [Vector2(here.x, here.y)] + Game.trench_route_points(t, here.y, mouth)
+				var spell := Game.rnd(DIG_SPELL.x, DIG_SPELL.y)
+				set_idle(s, "dig", spell)
+				s.idle.merge({"face": k, "place": place, "way": way, "row": mouth, "far": t != Raids.SAP_FROM, "gone": 0.0, "pts": way + faces[k].pts.slice(1)})
+				busy.append(s)
+
+
+## How far along his way a man at the digging is to stand.
+func _dig_end(a: Dictionary) -> float:
+	return maxf(0.0, Combat.path_length_of(a.pts) - 9.0 - a.place * DIG_ROOM)
+
+
+func _advance_digging(dt: float) -> void:
+	var faces: Array = []
+	var asked := false
+	for s in G.men:
+		if not s.alive or s.role != "line" or not digging(s):
+			continue
+		if not asked:
+			asked = true
+			faces = Game.raids.link_faces()
+		var a: Dictionary = s.idle
+		if a.face < faces.size():
+			# The face moves on as they dig, and they with it.
+			a.pts = a.way + faces[a.face].pts.slice(1)
+		a.gone = move_toward(a.gone, _dig_end(a), DIG_WALK * dt)
+
+
+func dig_position(s: Dictionary) -> Dictionary:
+	var a: Dictionary = s.idle
+	var total := Combat.path_length_of(a.pts)
+	var p := Combat.route_point(a.pts, a.gone / maxf(0.01, total))
+	var there: bool = a.gone >= _dig_end(a) - 0.5
+	return {"x": p.x, "y": p.y, "walk": not there, "flip": a.far, "frame": "work/dig" if there else ""}
+
+
+## He goes back to his place: at a walk when his spell is up, at a run when
+## there is danger.
+func _leave_face(s: Dictionary) -> void:
+	var a: Dictionary = s.idle
+	var from := dig_position(s)
+	var hurry := danger(s)
+	s.idle = null
+	s.idleNext = G.seconds + Game.rnd(8, 28)
+	s.digNext = G.seconds + Game.rnd(20, 40)
+	if s.role != "line" or not s.fixedSpot is Dictionary or not Game.valid_trench_billet(s.fixedSpot, s.t):
+		return
+	var pts: Array = [Vector2(from.x, from.y)]
+	var left: float = a.gone
+	var back: Array = []
+	for i in range(1, a.pts.size()):
+		var leg: float = (a.pts[i] as Vector2).distance_to(a.pts[i - 1])
+		if left < leg:
+			break
+		left -= leg
+		back.append(a.pts[i])
+	back.reverse()
+	pts.append_array(back)
+	pts.append(Vector2(s.fixedSpot.x, s.fixedSpot.y))
+	s.walkTarget = s.fixedSpot.duplicate()
+	s.localWalk = {"pts": pts, "age": 0.0, "dur": maxf(0.6, Combat.path_length_of(pts) / (DIG_RUN if hurry else DIG_WALK)), "gait": "run" if hurry else ""}
 
 
 ## The rats about now: [{t, i}] by trench and number.
@@ -228,6 +337,7 @@ func walk_position(s: Dictionary) -> Dictionary:
 
 ## Ports advanceWaitingSpotWalks(), every frame.
 func step(dt: float) -> void:
+	_advance_digging(dt)
 	for s in G.men:
 		if not s.alive or not s.has("localWalk"):
 			continue
@@ -246,8 +356,9 @@ func step(dt: float) -> void:
 ## Ports updateTrenchLife(), on the simulation step.
 func sim_step(dt: float) -> void:
 	for s in G.men:
-		if s.get("idle") != null and (s.role != "line" or danger(s) or G.seconds >= s.idle.end):
+		if s.get("idle") != null and (s.role != "line" or danger(s) or (digging(s) and s.wounded) or G.seconds >= s.idle.end):
 			clear_idle(s)
+	_man_faces()
 	G.lifeClock = maxf(0.0, G.get("lifeClock", 0.0) - dt)
 	if G.lifeClock > 0.0:
 		return
