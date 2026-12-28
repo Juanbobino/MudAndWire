@@ -16,11 +16,12 @@ const STRIDE := SoldierView.STRIDE * SCALE
 ## The guns' places and the shell boxes by them.
 const GUN_A: Vector2 = MapArt.FIELD_GUNS[0]
 const GUN_B: Vector2 = MapArt.FIELD_GUNS[1]
-## The mouth of the raised barrel: how far ahead of the gun's place, and how
-## high to be drawn where the picture has it (map units); and the way it points.
-const MUZZLE := 22.0
-const MUZZLE_HIGH := 35.7
-const AIM := Vector3(0.81, 0.58, 0.0)
+## The mouth of the raised barrel on the howitzer's picture, from the gun's
+## place: across and up it, in map units; and the way the barrel points on it.
+## Both follow from the model (howitzer() in tools/pixel_models.py): its mouth
+## is 22 ahead and 30.4 up, seen from 42 degrees above.
+const MUZZLE := Vector2(22.0, 22.6)
+const BARREL := Vector2(0.884, 0.468)
 const SHELL_BOX := Vector2(-118, 293)
 const OFFICERS := RearArea.OFFICERS
 const HOSPITAL := RearArea.HOSPITAL
@@ -255,17 +256,46 @@ static func _crosses(a: Vector2, b: Vector2, box: Rect2) -> bool:
 	return false
 
 
-## A shot from the battery: the friendly gun's reload jumps back up.
+## An order to fire: the reload jumps back up. The gunners lay the guns until
+## the shell goes.
 func _watch_battery() -> void:
 	var reload: float = Game.G.sides[0].get("gunReload", 0.0)
-	var fired := reload > _last_reload + 0.5
+	var ordered := reload > _last_reload + 0.5
 	_last_reload = reload
-	if not fired:
+	if not ordered:
 		return
+	for m in men:
+		if m.role.begins_with("gunner"):
+			m.order.erase("lay the gun")
+			m.steps = [{"to": m.home}, {"pose": "gunner", "time": 4.0}]
+			m.task = ""
+			m.held = 0.0
+
+
+## Where the shell leaves a gun, in the scene: the end of its barrel as drawn.
+func muzzle(gun: Vector2) -> Vector3:
+	var view := GroundStyle.facing()
+	return _at(gun) + (view.x * MUZZLE.x + view.y * MUZZLE.y) * S
+
+
+## The way a barrel points, in the scene: forward and up, as steeply as it is
+## drawn. One long along the map.
+static func barrel() -> Vector3:
+	var view := GroundStyle.facing()
+	var ahead := TrenchTerrain.world(1.0, 0.0).normalized()
+	var rise := ahead.dot(view.x) * BARREL.y / BARREL.x - ahead.dot(view.y)
+	return ahead + Vector3.UP * rise / view.y.y
+
+
+## The guns fire by turns as each shell goes: flash and smoke at the mouth,
+## and the crew duck. Returns where the shell leaves from.
+func fire() -> Vector3:
 	var gun := GUN_A if _next_gun == 0 else GUN_B
 	_next_gun = 1 - _next_gun
+	var mouth := muzzle(gun)
 	if effects != null:
-		effects.cannon_blast(_at(gun + Vector2(MUZZLE, 0), MUZZLE_HIGH * S), Vector2(gun.x + MUZZLE, gun.y), AIM)
+		# A little toward the camera, so that the barrel does not cut into it.
+		effects.cannon_blast(mouth + GroundStyle.facing().z * 0.6, Vector2(gun.x + MUZZLE.x, gun.y), barrel().normalized())
 	for m in men:
 		# Everyone ducks from the blast where he stands...
 		var duck := [{"pose": "gunner", "time": 1.3}]
@@ -280,6 +310,7 @@ func _watch_battery() -> void:
 		else:
 			m.steps = duck + (m.steps as Array)
 		m.held = 0.0
+	return mouth
 
 
 # ---------- drawing ----------

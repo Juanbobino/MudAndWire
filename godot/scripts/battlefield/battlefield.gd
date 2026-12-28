@@ -104,6 +104,7 @@ func _ready() -> void:
 	rear.ground = _ground
 	add_child(rear)
 	rear.crew.effects = effects
+	ordnance.fire_gun = rear.crew.fire
 	landscape = LandscapeView.new()
 	landscape.ground = _ground
 	add_child(landscape)

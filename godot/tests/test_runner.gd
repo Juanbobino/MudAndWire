@@ -2728,6 +2728,32 @@ func _test_camp_crew() -> void:
 	Game.G.sides[0].gunReload = 20.0
 	crew.step(0.1)
 	var gunners: Array = crew.men.filter(func(m): return m.role.begins_with("gunner"))
+	check(gunners.all(func(m): return m.steps[-1].get("time", 0.0) == 4.0), "an order to fire has the gunners lay the guns")
+	# The shell leaves by the end of a barrel, the way it points, the guns in turn.
+	var ordnance := OrdnanceEffects.new()
+	ordnance.ground = func(_p): return 0.0
+	ordnance.top_view = false
+	ordnance.fire_gun = crew.fire
+	add_child(ordnance)
+	ordnance.set_process(false)
+	for gun: Vector2 in [CampCrew.GUN_A, CampCrew.GUN_B]:
+		var shell := {"x": -42.0, "y": 274.0, "ox": -42.0, "oy": 274.0, "tx": 700.0, "ty": 150.0, "flight": 1.4, "elapsed": 0.0, "arc": 48.0, "side": 0}
+		Game.G.shells = [shell]
+		ordnance._track_new()
+		ordnance._draw_shells()
+		var drawn: MeshInstance3D = ordnance._pools["shell"][0]
+		var start := drawn.position
+		shell.elapsed = 0.02
+		ordnance._draw_shells()
+		var view := GroundStyle.facing()
+		var way := drawn.position - start
+		check(start.distance_to(crew.muzzle(gun)) < 0.001, "a shell leaves from the mouth of the gun")
+		check(absf(way.dot(view.y) / way.dot(view.x) - CampCrew.BARREL.y / CampCrew.BARREL.x) < 0.05, "it flies the way the barrel points")
+		shell.elapsed = 1.4
+		ordnance._draw_shells()
+		check(drawn.position.distance_to(TrenchTerrain.world(700.0, 150.0, 0.2)) < 0.001, "and comes down where it strikes")
+	Game.G.shells = []
+	ordnance.queue_free()
 	check(gunners.all(func(m): return m.steps[0].get("pose", "") == "gunner" and m.order[0] == "fetch a shell"), "a shot sends the gunners to duck, then fetch a shell")
 	crew.queue_free()
 

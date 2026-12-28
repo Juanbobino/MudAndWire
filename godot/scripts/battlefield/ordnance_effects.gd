@@ -13,6 +13,8 @@ const LAMP_COLOUR := Color(1.0, 0.72, 0.36)
 
 var ground: Callable
 var top_view := true
+## Fires one of our guns and gives the end of its barrel in the scene.
+var fire_gun: Callable
 
 var _soft: Texture2D
 var _quad: QuadMesh
@@ -85,6 +87,24 @@ func _material(key: String, colour: Color, additive := false, billboard := true,
 		m.billboard_mode = BaseMaterial3D.BILLBOARD_ENABLED
 	_materials[key] = m
 	return m
+
+
+## A shell's metal: solid, with a dark line round it as all standing things have.
+func _shell_material(colour: Color) -> StandardMaterial3D:
+	var key := "shell-" + colour.to_html()
+	if not _materials.has(key):
+		var m := StandardMaterial3D.new()
+		m.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		var edge := StandardMaterial3D.new()
+		edge.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
+		edge.albedo_color = Color("#1d1b11")
+		edge.cull_mode = BaseMaterial3D.CULL_FRONT
+		edge.grow = true
+		edge.grow_amount = GroundStyle.PIXEL * S
+		m.next_pass = edge
+		_materials[key] = m
+	_materials[key].albedo_color = colour * NightDim.tint
+	return _materials[key]
 
 
 ## Clears per-battle effects.
@@ -162,6 +182,10 @@ func _track_new() -> void:
 		shell.fx = true
 		if shell.get("elapsed", 0.0) > shell.get("flight", 1.0) * 0.3:
 			continue
+		if shell.side == 0 and fire_gun.is_valid() and not top_view:
+			var mouth: Vector3 = fire_gun.call()
+			shell.mz = [mouth.x, mouth.y, mouth.z]
+			continue
 		_muzzles.append({"x": shell.ox, "y": shell.oy, "at": _clock})
 	_bursts = _bursts.filter(func(b): return _clock - b.at < b.life)
 	_muzzles = _muzzles.filter(func(m): return _clock - m.at < 0.65)
@@ -202,8 +226,8 @@ func _draw_shells() -> void:
 		var gx: float = lerpf(sh.ox, sh.tx, p)
 		var gy: float = lerpf(sh.oy, sh.ty, p)
 		var lift := sin(p * PI)
-		var band := GAS_COLOURS[0] if sh.get("gas", false) else (SMOKE_COLOURS[1] if sh.get("smoke", false) else Color("#5f6650"))
-		var body := _take("shell", n, _shell_mesh, _material("shell-" + band.to_html(), band.darkened(0.25), false, false))
+		var band := GAS_COLOURS[0] if sh.get("gas", false) else (SMOKE_COLOURS[1] if sh.get("smoke", false) else Color("#8b9166"))
+		var body := _take("shell", n, _shell_mesh, _shell_material(band))
 		var shadow := _take("shell-shadow", n, _quad, _material("shadow", Color(0.07, 0.08, 0.06, 0.3)))
 		var pos: Vector3
 		var next: Vector3
@@ -213,6 +237,16 @@ func _draw_shells() -> void:
 			var q := minf(1.0, p + 0.02)
 			next = TrenchTerrain.world(lerpf(sh.ox, sh.tx, q), lerpf(sh.oy, sh.ty, q) - sin(q * PI) * sh.arc, 1.2)
 			shadow.position = TrenchTerrain.world(gx, gy + 5.0, 0.65)
+		elif sh.has("mz"):
+			# One of ours: out of the barrel's mouth the way it points, and over.
+			var mouth := Vector3(sh.mz[0], sh.mz[1], sh.mz[2])
+			var end := TrenchTerrain.world(sh.tx, sh.ty, ground.call(Vector2(sh.tx, sh.ty)) + 0.2)
+			var top := mouth + CampCrew.barrel() * absf(end.x - mouth.x) * 0.5
+			pos = mouth.lerp(top, p).lerp(top.lerp(end, p), p)
+			next = pos + (top - mouth).lerp(end - top, p)
+			gx = pos.x / S
+			gy = pos.z / S
+			shadow.position = TrenchTerrain.world(gx, gy, ground.call(Vector2(gx, gy)) + 0.05)
 		else:
 			var arc: float = (sh.arc + Vector2(sh.tx - sh.ox, sh.ty - sh.oy).length() * 0.22) * S
 			pos = TrenchTerrain.world(gx, gy, ground.call(Vector2(gx, gy)) + 0.2 + lift * arc)
