@@ -19,6 +19,7 @@ The field is pixel art, laid piece by piece. No texture is baked into another, s
 - **Marks and objects** are laid by `ground_pieces.gd`, trees by `landscape_view.gd`. A new kind of thing gets its own picture, its own `_add` and its own `_lay_if` with only the state it depends on.
 - **The tents and cannons** are SVG in `map_art.gd` (`rear_art`), shown by `GroundPieces.camp_picture` on a layer of their own.
 - **Sandbag walls, ladders, crates and dugouts** are 3D models (`trench_props.gd`, `rear_area.gd`), not textures.
+- **Thin models and detailed pictures shimmer too.** The ladders soften their own edges (`TrenchProps.ROD`); the machine guns take the mean of their texels (`MachineGuns.SHADER`). Do not go back to plain boxes or nearest filtering for them.
 
 After any change to a texture, compare before and after, and look at the picture it makes:
 

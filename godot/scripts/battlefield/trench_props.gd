@@ -31,6 +31,91 @@ const COLOURS := {
 ## Boards and sacking after a shell: caked in the earth they lie in.
 const MUDDY: Array[Color] = [Color("#5a4732"), Color("#493a2a"), Color("#66513a"), Color("#5f5039")]
 
+## The ladders' rails and rungs are one or two screen pixels thick, too thin for
+## the scene's own smoothing: their edges glittered as the view zoomed. Each is
+## drawn as the box it is, seen from the camera, on a strip along its length,
+## and works out itself how much of every screen pixel it covers and with which
+## of its three faces (in NightDim's tones). First their look is laid, then how
+## near they are, as with the wire (GroundPieces), so that a man behind a ladder
+## is behind it. The pieces go from the far rail to the near one.
+const ROD := "
+shader_type spatial;
+render_mode unshaded, cull_disabled, shadows_disabled, world_vertex_coords, %s;
+uniform vec3 tint = vec3(1.0);
+uniform vec4 tones; // up, front, side, away
+varying flat vec2 ex;
+varying flat vec2 ey;
+varying flat vec2 ez;
+varying flat vec3 turned;
+varying flat float pixel;
+varying vec2 at;
+void vertex() {
+	vec3 r = INV_VIEW_MATRIX[0].xyz;
+	vec3 u = INV_VIEW_MATRIX[1].xyz;
+	vec3 o = INV_VIEW_MATRIX[2].xyz;
+	pixel = 2.0 / (abs(PROJECTION_MATRIX[1][1]) * VIEWPORT_SIZE.y);
+	vec3 a[3] = vec3[3](MODEL_MATRIX[0].xyz * 0.5, MODEL_MATRIX[1].xyz * 0.5, MODEL_MATRIX[2].xyz * 0.5);
+	ex = vec2(dot(a[0], r), dot(a[0], u));
+	ey = vec2(dot(a[1], r), dot(a[1], u));
+	ez = vec2(dot(a[2], r), dot(a[2], u));
+	turned = vec3(dot(a[0], o), dot(a[1], o), dot(a[2], o));
+	// Along the longest edge, and across it on the screen.
+	int k = length(a[0]) > length(a[1]) ? 0 : 1;
+	vec2 run = k == 0 ? ex : ey;
+	float reach = max(length(run), 1e-5);
+	vec2 dir = run / reach;
+	vec2 n = vec2(-dir.y, dir.x);
+	float far = abs(dot(ex, dir)) + abs(dot(ey, dir)) + abs(dot(ez, dir)) + pixel;
+	float wide = abs(dot(ex, n)) + abs(dot(ey, n)) + abs(dot(ez, n)) + pixel;
+	vec2 corner = sign(UV - 0.5) * vec2(far, wide);
+	at = dir * corner.x + n * corner.y;
+	VERTEX = MODEL_MATRIX[3].xyz + a[k] * (corner.x / reach) + (r * n.x + u * n.y) * corner.y + o * (abs(turned.x) + abs(turned.y) + abs(turned.z) - abs(turned[k]));
+}
+// How much of a pixel at x lies between -h and h.
+float covered(float x, float h) {
+	x /= pixel;
+	h /= pixel;
+	return clamp(min(x + 0.5, h) - max(x - 0.5, -h), 0.0, 1.0);
+}
+vec2 across(vec2 e) {
+	return vec2(-e.y, e.x) / max(length(e), 1e-6);
+}
+float whole(vec2 e, vec2 b, vec2 c) {
+	vec2 n = across(e);
+	return length(e) < 1e-5 ? 1.0 : covered(dot(at, n), abs(dot(b, n)) + abs(dot(c, n)));
+}
+float face(vec2 middle, vec2 b, vec2 c) {
+	vec2 n = across(b);
+	vec2 m = across(c);
+	return covered(dot(at - middle, n), abs(dot(c, n))) * covered(dot(at - middle, m), abs(dot(b, m)));
+}
+void fragment() {
+	vec3 part = vec3(face(ex * sign(turned.x), ey, ez), face(ey * sign(turned.y), ex, ez), face(ez * sign(turned.z), ex, ey));
+	vec3 tone = vec3(tones.z, turned.y > 0.0 ? tones.x : tones.w, turned.z > 0.0 ? tones.y : tones.w);
+	float sum = part.x + part.y + part.z;
+	ALBEDO = COLOR.rgb * tint * (dot(part, tone) + 1e-4 * tone.y) / (sum + 1e-4);
+	float cover = whole(ex, ey, ez) * whole(ey, ex, ez) * whole(ez, ex, ey);
+	%s
+}
+"
+static var _rod: ShaderMaterial
+
+
+static func _rod_material() -> ShaderMaterial:
+	if _rod == null:
+		_rod = ShaderMaterial.new()
+		_rod.shader = Shader.new()
+		_rod.shader.code = ROD % ["depth_draw_never", "ALPHA = cover;"]
+		_rod.render_priority = GroundStyle.LAYER_STANDING
+		_rod.set_shader_parameter("tones", Vector4(NightDim.UP, NightDim.FRONT, NightDim.SIDE, NightDim.AWAY))
+		var depth := ShaderMaterial.new()
+		depth.shader = Shader.new()
+		depth.shader.code = ROD % ["depth_draw_always", "if (cover < 0.5) { discard; }\n\tALPHA = 0.0;"]
+		depth.render_priority = GroundStyle.LAYER_STANDING_DEPTH
+		_rod.next_pass = depth
+	return _rod
+
+
 ## What each trench was last built from, and the breaches the wreckage was.
 var _keys := {}
 var _wreck_version := -1
@@ -63,7 +148,7 @@ static func ladder_at_foot(p: Vector2, reach := 6.0) -> Dictionary:
 
 ## The built nodes by trench (-1 for the wreckage).
 var _layers := {}
-## Collected pieces by mesh ("box" or "bag"): [transform, colour] pairs.
+## Collected pieces by mesh ("box", "bag" or "rod"): [transform, colour] pairs.
 var _parts: Dictionary = {}
 var _random := RandomNumberGenerator.new()
 
@@ -76,6 +161,8 @@ static func _mesh(kind: String) -> Mesh:
 		sphere.radial_segments = 12
 		sphere.rings = 6
 		return NightDim.painted(sphere)
+	if kind == "rod":
+		return QuadMesh.new()
 	var box := BoxMesh.new()
 	box.size = Vector3.ONE
 	return NightDim.painted(box)
@@ -101,12 +188,12 @@ func _vary(name: String, amount := 0.08) -> Color:
 
 ## Collects one box: size in map units (along the trench, high, across), the
 ## centre as a map point and a relief height, turned with the trench line.
-func _add(colour: String, size: Vector3, p: Vector2, height: float, angle: float, tilt := 0.0) -> void:
+func _add(colour: String, size: Vector3, p: Vector2, height: float, angle: float, tilt := 0.0, kind := "box") -> void:
 	# Local x runs down the trench line (map direction (sin a, cos a)), y up,
 	# z across it; tilt leans y about the trench line.
 	var basis := Basis(Vector3.UP, angle - PI / 2.0) * Basis(Vector3.RIGHT, tilt)
 	basis = basis.scaled_local(Vector3(size.x * S, size.y * S, size.z * S))
-	_put("box", COLOURS[colour], TrenchTerrain.world(p.x, p.y, height), basis.x, basis.y, basis.z)
+	_put(kind, COLOURS[colour], TrenchTerrain.world(p.x, p.y, height), basis.x, basis.y, basis.z)
 
 
 func _build(group: int) -> void:
@@ -125,10 +212,13 @@ func _build(group: int) -> void:
 			mm.set_instance_color(i, list[i][1])
 		var node := MultiMeshInstance3D.new()
 		node.multimesh = mm
-		var m := StandardMaterial3D.new()
-		m.vertex_color_use_as_albedo = true
-		m.roughness = 1.0
-		node.material_override = NightDim.register(m)
+		if kind == "rod":
+			node.material_override = _rod_material()
+		else:
+			var m := StandardMaterial3D.new()
+			m.vertex_color_use_as_albedo = true
+			m.roughness = 1.0
+			node.material_override = NightDim.register(m)
 		node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 		add_child(node)
 		_layers[group].append(node)
@@ -146,6 +236,7 @@ func refresh() -> void:
 	var G := Game.G
 	if G.is_empty() or TrenchTerrain.heights.is_empty():
 		return
+	_rod_material().set_shader_parameter("tint", NightDim.tint)
 	# Each trench is rebuilt only when it has changed itself: a barrage would
 	# otherwise rebuild them all at every hit.
 	for t in Config.XS.size():
@@ -239,15 +330,17 @@ func _ladders(t: int) -> void:
 		var length := a.distance_to(b) / S
 		var tilt := atan2((b - a).y, Vector2(b.x - a.x, b.z - a.z).length())
 		var facing := TrenchTerrain.facing(t)
-		for side in [-4.0, 4.0]:
+		var rail := func(side: float) -> void:
 			var mid: Vector2 = (foot.p + head.p) / 2.0 + along * side
-			_add("ladder", Vector3(1.5, length, 1.5), mid, (low + high) / 2.0, foot.angle, -facing * (PI / 2.0 - tilt))
+			_add("ladder", Vector3(1.5, length, 1.5), mid, (low + high) / 2.0, foot.angle, -facing * (PI / 2.0 - tilt), "rod")
+		rail.call(-4.0)
 		# A broken wall takes a shorter climb, and fewer rungs.
 		var rungs := clampi(roundi(length / RUNG_GAP), 3, 7)
 		for k in rungs:
 			var f := (k + 0.6) / (rungs + 0.6)
 			var p: Vector2 = foot.p.lerp(head.p, f)
-			_add("rung", Vector3(9.0, 1.1, 1.1), p, lerpf(low, high, f), foot.angle)
+			_add("rung", Vector3(6.5, 1.1, 1.1), p, lerpf(low, high, f), foot.angle, 0.0, "rod")
+		rail.call(4.0)
 
 
 ## The highest ground under a ladder's two rails and its middle at p.

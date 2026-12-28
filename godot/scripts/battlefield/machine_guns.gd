@@ -37,6 +37,36 @@ const SCREEN_TRADE := 1.624 * 0.7813
 const NUDGE := 0.06
 ## How far the chosen gun's glow reaches beyond its outline, in picture texels.
 const GLOW_TEXELS := 12
+## The picture has several texels to a screen pixel, at any zoom. Read one at a
+## time, others come up with every step of a zoom and the gun glitters; so each
+## screen pixel takes the mean of all the texels under it, and no more than
+## those, which keeps the dark outline (the smaller copies are from _steady).
+const SHADER := "
+shader_type spatial;
+render_mode unshaded, cull_disabled, shadows_disabled, depth_prepass_alpha;
+uniform sampler2D sheet : source_color, filter_linear_mipmap, repeat_disable;
+void vertex() {
+	if (!OUTPUT_IS_SRGB) {
+		COLOR.rgb = mix(pow((COLOR.rgb + vec3(0.055)) / 1.055, vec3(2.4)), COLOR.rgb / 12.92, lessThan(COLOR.rgb, vec3(0.04045)));
+	}
+}
+void fragment() {
+	vec2 dx = dFdx(UV);
+	vec2 dy = dFdy(UV);
+	vec2 whole = vec2(textureSize(sheet, 0));
+	float wide = max(length(dx * whole), length(dy * whole));
+	float lod = max(0.0, log2(max(wide, 1e-5)) - 1.0);
+	vec4 sum = vec4(0.0);
+	for (int i = 0; i < 4; i++) {
+		vec2 at = UV + (float(i % 2) - 0.5) * 0.5 * dx + (float(i / 2) - 0.5) * 0.5 * dy;
+		vec4 c = textureLod(sheet, at, lod);
+		sum += vec4(c.rgb * c.a, c.a) * 0.25;
+	}
+	ALBEDO = sum.rgb / max(sum.a, 1e-4) * COLOR.rgb;
+	ALPHA = sum.a * COLOR.a;
+}
+"
+static var _shader: Shader
 
 ## The gun blown apart. It comes to bits that turn over in the air and come
 ## down as the wreck has them: each [its part of the gun's picture, its middle
@@ -69,13 +99,12 @@ func _sprite() -> Sprite3D:
 		_texture.atlas = load(SHEET)
 		_texture.region = REGION
 	var s := Sprite3D.new()
-	s.texture = SoldierView.outlined(_texture, WIDTH / REGION.size.x)
+	_show(s, SoldierView.outlined(_texture, WIDTH / REGION.size.x))
 	s.pixel_size = S * WIDTH / REGION.size.x
 	# Upright in the east-west plane, so the barrel runs along the line of fire
 	# toward the opposite trench; stretched so it stands as tall as a figure.
 	s.billboard = BaseMaterial3D.BILLBOARD_DISABLED
 	s.scale = Vector3(1.0, 1.0 / cos(deg_to_rad(52.0)), 1.0)
-	s.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 	s.shaded = false
 	s.double_sided = true
 	# Depth-tested like the soldiers, so a man in front of the gun is drawn in
@@ -161,6 +190,34 @@ const SLEEVE := Rect2i(54, 34, 14, 10)
 const SKIN: Array[Color] = [Color("#efd0b3"), Color("#efd0b3")]
 
 
+## Shows a picture on a sprite, read as SHADER does.
+static func _show(s: Sprite3D, texture: Texture2D) -> void:
+	if _shader == null:
+		_shader = Shader.new()
+		_shader.code = SHADER
+	if s.material_override == null:
+		s.material_override = ShaderMaterial.new()
+		s.material_override.shader = _shader
+	s.texture = _steady(texture)
+	s.material_override.set_shader_parameter("sheet", s.texture)
+
+
+static var _steadied := {}
+
+
+## A picture with its smaller copies, made once. What is clear takes the colour
+## beside it, so no pale rim is blended in.
+static func _steady(texture: Texture2D) -> Texture2D:
+	var key := texture.get_instance_id()
+	if not _steadied.has(key):
+		var picture := texture.get_image()
+		picture.convert(Image.FORMAT_RGBA8)
+		picture.fix_alpha_edges()
+		picture.generate_mipmaps()
+		_steadied[key] = ImageTexture.create_from_image(picture)
+	return _steadied[key]
+
+
 ## The gun's picture: alone, or with the gunner's fists round its grips.
 func _art(side: int) -> Texture2D:
 	if side == WRECKED:
@@ -243,9 +300,8 @@ func _blow_up(key: String, t: int, index: int, d: float) -> void:
 	var parts: Array[Sprite3D] = []
 	for i in PIECES.size():
 		var s := Sprite3D.new()
-		s.texture = _pieces()[i]
+		_show(s, _pieces()[i])
 		s.pixel_size = S * WIDTH / REGION.size.x
-		s.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST
 		s.shaded = false
 		s.double_sided = true
 		s.alpha_cut = SpriteBase3D.ALPHA_CUT_OPAQUE_PREPASS
@@ -351,7 +407,7 @@ func refresh(light: Color, top_view := false, step := 0.0) -> void:
 			if s.get_meta("lit", false) != lit or s.get_meta("by", -1) != by:
 				s.set_meta("lit", lit)
 				s.set_meta("by", by)
-				s.texture = _glowing(by) if lit else SoldierView.outlined(_art(by), WIDTH / REGION.size.x)
+				_show(s, _glowing(by) if lit else SoldierView.outlined(_art(by), WIDTH / REGION.size.x))
 	for key in _sprites.keys():
 		if not seen.has(key):
 			_whole.erase(key)
