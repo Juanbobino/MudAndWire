@@ -65,8 +65,9 @@ const ACTIONS := {
 	"immortal": ["Toggles", "Our men can't be hit"],
 	"frozen": ["Toggles", "Enemy holds unless told"],
 	"no_end": ["Toggles", "The game can't end"],
+	"new_ground": ["Toggles", "Pixel art ground (test stretch)"],
 }
-const TOGGLES: Array[String] = ["immortal", "frozen", "no_end"]
+const TOGGLES: Array[String] = ["immortal", "frozen", "no_end", "new_ground"]
 
 var G: Dictionary:
 	get:
@@ -78,7 +79,7 @@ static func active() -> bool:
 
 
 func init_state() -> void:
-	G.sandbox = {"immortal": false, "frozen": true, "no_end": true, "endingAllowed": false, "blockedAt": -1000.0}
+	G.sandbox = {"immortal": false, "frozen": true, "no_end": true, "new_ground": GroundStyle.on, "endingAllowed": false, "blockedAt": -1000.0}
 
 
 func flag(key: String) -> bool:
@@ -289,6 +290,7 @@ func _run(id: String) -> String:
 			return "a wounded man and two dead lie out in front. Send a stretcher party at night."
 		"wire_down":
 			G.trenches[G.F].wire = 20.0
+			Game.combat.sync_wire(G.F)
 			return "our wire is cut to 20%. Send a wiring party at night."
 		"scouted":
 			G.intel = G.seconds + Raids.INTEL_TIME
@@ -345,6 +347,10 @@ func _run(id: String) -> String:
 		"immortal", "frozen", "no_end":
 			G.sandbox[id] = not bool(G.sandbox[id])
 			return "%s: %s." % [ACTIONS[id][1], "on" if G.sandbox[id] else "off"]
+		"new_ground":
+			GroundStyle.on = not GroundStyle.on
+			G.sandbox.new_ground = GroundStyle.on
+			return "the pixel art ground is %s, on the front line round the upper gun." % ("laid" if GroundStyle.on else "taken up")
 	return ""
 
 

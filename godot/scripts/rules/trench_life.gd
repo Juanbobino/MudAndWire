@@ -34,6 +34,7 @@ const RAT_LEG := 3.4
 const RAT_DASH := 0.32
 ## How far behind his rat a chasing man runs, in seconds of its track.
 const CHASE_LAG := 0.55
+const CHASE_RUN := 60.0
 ## Card players sit this far either side of the trench line, facing each other.
 const CARD_SEAT := 9.0
 ## Seconds to get up or sit down for a game.
@@ -97,6 +98,9 @@ func clear_idle(s: Dictionary, delay := true) -> void:
 	if digging(s):
 		_leave_face(s)
 		return
+	if chasing(s):
+		_leave_chase(s)
+		return
 	var partner = _partner(s)
 	s.idle = null
 	if partner != null:
@@ -135,9 +139,9 @@ func begin_cards(a: Dictionary, b: Dictionary) -> void:
 func idle_position(s: Dictionary, base: Dictionary) -> Dictionary:
 	if digging(s):
 		return dig_position(s)
-	var a = visible_idle(s)
-	if a != null and a.kind == "chase":
+	if chasing(s):
 		return chase_position(s, base)
+	var a = visible_idle(s)
 	if a == null or a.kind != "cards" or _partner(s) == null:
 		return {}
 	var seat := Vector2(Game.trench_x_at(s.t, a.y) + CARD_SEAT * a.seat, a.y)
@@ -289,26 +293,50 @@ func begin_chase(s: Dictionary) -> bool:
 		if absf(p.y - here.y) < 110.0:
 			set_idle(s, "chase", Game.rnd(6, 10))
 			s.idle.rat = r.i
+			s.idle.y = here.y
+			s.idle.ahead = here.y
 			s.idleNext = G.seconds + Game.rnd(120, 300)
 			return true
 	return false
 
 
-## Where a man chasing a rat is, easing off from his place and back.
+static func chasing(s: Dictionary) -> bool:
+	var a = s.get("idle")
+	return a != null and a.kind == "chase"
+
+
+## A man after a rat runs along the trench toward where it was a moment ago,
+## no faster than a man can.
+func _advance_chases(dt: float) -> void:
+	for s in G.men:
+		if s.alive and s.role == "line" and chasing(s):
+			var a: Dictionary = s.idle
+			var r := rat_point(s.t, a.rat, maxf(a.start, G.seconds - CHASE_LAG))
+			a.y = move_toward(float(a.y), r.y, CHASE_RUN * dt)
+			a.ahead = r.y
+
+
+## Where a man chasing a rat is, easing off from his place.
 func chase_position(s: Dictionary, base: Dictionary) -> Dictionary:
-	var a = visible_idle(s)
-	if a == null or a.kind != "chase":
-		return {}
-	var at: float = maxf(a.start, G.seconds - CHASE_LAG)
-	var r := rat_point(s.t, a.rat, at)
-	var home := Vector2(base.x, base.y)
-	var into := clampf((G.seconds - a.start) / 1.2, 0.0, 1.0)
-	var out := clampf((a.end - G.seconds) / 1.6, 0.0, 1.0)
-	var target := Vector2(Game.trench_x_at(s.t, r.y), r.y)
-	var p := home.lerp(target, minf(into, out))
-	var leaving := out < into
-	var ahead: Vector2 = target if not leaving else home
-	return {"x": p.x, "y": p.y, "walk": true, "flip": ahead.y < p.y if absf(ahead.y - p.y) > 0.5 else r.flip}
+	var a: Dictionary = s.idle
+	var on := Vector2(Game.trench_x_at(s.t, a.y), a.y)
+	# He leaves the side of the trench he stood at for the middle of it.
+	var aside: float = float(base.x) - Game.trench_x_at(s.t, base.y)
+	var p := on + Vector2(aside * (1.0 - clampf((G.seconds - a.start) / 1.2, 0.0, 1.0)), 0.0)
+	return {"x": p.x, "y": p.y, "walk": true, "flip": a.ahead < a.y}
+
+
+## The rat got away, or there is danger: he goes back along the trench.
+func _leave_chase(s: Dictionary) -> void:
+	var a: Dictionary = s.idle
+	var from := Vector2(Game.trench_x_at(s.t, a.y), a.y)
+	var hurry := danger(s)
+	s.idle = null
+	if s.role != "line" or not s.fixedSpot is Dictionary or not Game.valid_trench_billet(s.fixedSpot, s.t):
+		return
+	var pts: Array = [from] + Game.trench_route_points(s.t, from.y, s.fixedSpot.y) + [Vector2(s.fixedSpot.x, s.fixedSpot.y)]
+	s.walkTarget = s.fixedSpot.duplicate()
+	s.localWalk = {"pts": pts, "age": 0.0, "dur": maxf(0.6, Combat.path_length_of(pts) / (DIG_RUN if hurry else DIG_WALK)), "gait": "run" if hurry else ""}
 
 
 ## Ports beginWaitingSpotWalk(): a stroll along the trench to a free place.
@@ -338,6 +366,7 @@ func walk_position(s: Dictionary) -> Dictionary:
 ## Ports advanceWaitingSpotWalks(), every frame.
 func step(dt: float) -> void:
 	_advance_digging(dt)
+	_advance_chases(dt)
 	for s in G.men:
 		if not s.alive or not s.has("localWalk"):
 			continue

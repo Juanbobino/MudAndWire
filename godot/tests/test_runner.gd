@@ -37,6 +37,8 @@ func _ready() -> void:
 		_test_over_the_top,
 		_test_link_digging,
 		_test_sap_heads,
+		_test_rat_chase,
+		_test_ground_pieces,
 		_test_enemy_assault,
 		_test_friendly_assault,
 		_test_artillery,
@@ -589,6 +591,60 @@ func _test_sap_heads() -> void:
 		watch.call()
 	check(not G.men.any(func(s): return s.side == 0 and TrenchLife.digging(s)), "under fire they leave the digging")
 	check(jump.most < 6.0, "nobody jumps on the way there or back (%.1f)" % jump.most)
+
+
+## A man after a rat runs like a man, and goes back on his feet when it is over.
+func _test_rat_chase() -> void:
+	Game.new_game("classic", "line")
+	var G := Game.G
+	G.standTo = false
+	G.dayMinute = 720.0
+	var man: Dictionary = {}
+	for i in 400:
+		Game.tick(0.05)
+		for s in Game.in_t(1, 0):
+			if man.is_empty() and s.role == "line" and s.get("idle") == null and not s.has("localWalk") and Game.life.begin_chase(s):
+				man = s
+		if not man.is_empty():
+			break
+	check(not man.is_empty(), "a man goes after a rat")
+	var last := Game.pos_of(man)
+	var most := 0.0
+	for i in 400:
+		Game.tick(0.05)
+		if i == 60 and TrenchLife.chasing(man):
+			G.trenches[1].supp = 1.0
+		var p := Game.pos_of(man)
+		most = maxf(most, Vector2(p.x, p.y).distance_to(Vector2(last.x, last.y)))
+		last = p
+	check(most < 6.0, "he never jumps (%.1f in a twentieth of a second)" % most)
+	check(not TrenchLife.chasing(man), "the chase is given up")
+
+
+## The pixel art ground has every picture it needs, and shows wire, boards
+## and shell holes only on its own stretch.
+func _test_ground_pieces() -> void:
+	for name in GroundStyle.MATERIALS + ["boards", "crater", "crater_wet", "shadow", "wire", "grass"]:
+		check(ResourceLoader.exists(GroundStyle.FOLDER + name + ".png"), "the picture of %s is there" % name)
+	Game.new_game("classic", "line")
+	TrenchTerrain.build_relief(false)
+	TrenchTerrain.set_holes([[420.0, 150.0, 16.0, 12.0], [600.0, 400.0, 16.0, 12.0]])
+	GroundStyle.on = true
+	var pieces := GroundPieces.new()
+	add_child(pieces)
+	pieces.build()
+	var area := GroundStyle.AREA.grow(45.0)
+	for kind in pieces._nodes:
+		var mesh: Mesh = pieces._nodes[kind].mesh
+		if kind in ["boards", "wire", "grass"]:
+			check(mesh != null and mesh.get_surface_count() > 0, "%s is laid" % kind)
+		if mesh != null and mesh.get_surface_count() > 0:
+			var box := mesh.get_aabb()
+			var from := TrenchTerrain.map_point(box.position)
+			check(from.x > area.position.x and TrenchTerrain.map_point(box.end).x < area.end.x, "%s keeps to its stretch" % kind)
+	pieces.free()
+	GroundStyle.on = false
+	check(not GroundStyle.covers(GroundStyle.AREA.get_center()), "switched off, it covers nothing")
 
 
 ## The camera goes to the fighting by itself, gives way to the player, and
@@ -3123,7 +3179,7 @@ func _test_sandbox() -> void:
 		"reinforce", "morale_up", "morale_down", "half", "rum", "full", "post", "supplies", "shells", "wound_front", "replacements",
 		"rats", "sap_more", "sap_full", "sap_none", "lying_out", "wire_down", "scouted", "surrender", "taken", "no_quarter",
 		"standing_up", "standing_down", "order", "warned", "dawn", "noon", "dusk", "meal", "next_day", "take_trench", "lose_trench",
-		"immortal", "frozen", "no_end", "week", "relief"]
+		"immortal", "frozen", "no_end", "new_ground", "week", "relief"]
 	for id in Sandbox.ACTIONS:
 		if not id in order:
 			check(false, "the sandbox test covers %s" % id)

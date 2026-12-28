@@ -554,7 +554,7 @@ func _draw_dead() -> void:
 ## Concertina coils along each wired line, thinned where the wire is cut.
 func _draw_wire() -> void:
 	var G := Game.G
-	var holes := str([G.F, Game.raids.link_dug(), Game.raids.sap_drawn(), Game.central_sap_built()])
+	var holes := str([G.F, Game.raids.link_dug(), Game.raids.sap_drawn(), Game.central_sap_built(), GroundStyle.on])
 	for t in Config.XS.size():
 		var T: Dictionary = G.trenches[t]
 		var key := "%s:%s:%s" % [top_view, holes, ",".join(T.wireSections.map(func(v): return str(roundi(v / 10.0))))]
@@ -590,7 +590,7 @@ func _build_wire(t: int, sections: Array) -> MultiMesh:
 		var loops := maxi(1, roundi(v / 100.0 * 4.0))
 		for k in loops:
 			var y := (i + (k + 0.5) / loops) * per
-			if gaps.any(func(g): return y > g.x and y < g.y):
+			if gaps.any(func(g): return y > g.x and y < g.y) or GroundStyle.covers(Vector2(x, y)):
 				continue
 			var jitter := sin(y * 0.37 + t) * 2.0
 			var scale := 0.6 + 0.4 * v / 100.0

@@ -38,6 +38,8 @@ var machine_guns: MachineGuns
 var rear_fog: RearFog
 var buildup_marks: BuildupMarks
 var ground_mist: GroundMist
+## The marks and standing things of the pixel art ground (GroundStyle).
+var ground_pieces: GroundPieces
 ## Follows the attacks, ours and theirs.
 var battle_camera: BattleCamera
 var sight: SightOverlay
@@ -119,6 +121,8 @@ func _ready() -> void:
 	add_child(field_life)
 	props = TrenchProps.new()
 	add_child(props)
+	ground_pieces = GroundPieces.new()
+	add_child(ground_pieces)
 	rear_fog = RearFog.new()
 	add_child(rear_fog)
 	buildup_marks = BuildupMarks.new()
@@ -178,6 +182,9 @@ func _ready() -> void:
 
 ## Rebuilds the terrain and soldiers for a new battle.
 func rebuild() -> void:
+	if not Sandbox.active():
+		# The pixel art ground is on trial, in the sandbox only.
+		GroundStyle.on = "--new-ground" in OS.get_cmdline_user_args()
 	_fire_trenches = Game.trench_points
 	_dug_links = [0, 1, 2, 3]
 	if Game.G.links[2].dug:
@@ -310,6 +317,8 @@ func _update_ground_tint() -> void:
 	_ground_material.set_shader_parameter("tint", Vector3(tint.r, tint.g, tint.b))
 	NightDim.apply(tint)
 	landscape.light(tint)
+	ground_pieces.light(tint)
+	_ground_material.set_shader_parameter("new_ground", 1.0 if GroundStyle.on else 0.0)
 	_update_water()
 
 
