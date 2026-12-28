@@ -1,6 +1,20 @@
 # Suggested soldiers (not used in the game)
 
-Looked at and turned down: the game keeps the soldiers it has.
+## Second suggestions: thin soldiers
+
+Built like the men in the game: the same height, narrow body, stick legs, dark
+line and pale face. `thin_overview.png` shows them after the two now in the
+game, `thin_on_the_field.png` on the battlefield. Only standing so far: each
+sheet (`thin_british_1.png` and so on, the same seven kits) has two cells of 88
+by 100 pixels, rifle levelled and rifle at the slope, at the scale of
+`assets/sprites/soldiers-friendly.png`.
+
+    python3 tools/thin_soldiers.py             # draw them all again, and the overview
+    python3 tools/thin_soldiers.py french      # or only one
+
+## First suggestions
+
+Looked at and turned down (too stout); kept for reference.
 
 `overview.png` shows them all under the men now in the game.
 `on_the_field.png` shows them standing on the battlefield.

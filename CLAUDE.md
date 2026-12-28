@@ -20,7 +20,7 @@ The field is pixel art, laid piece by piece. No texture is baked into another, s
 - **The howitzers, their shells and the tents** are pictures like the rest, but drawn from simple solid models (`tools/pixel_models.py`). Where they stand is `GroundPieces.CAMP_PIECES`; its `below` must match the picture's. A tent's canvas and the dark inside it (`tent_inside`) are two pictures, and the men who go in pass between them. If their shape changes, move the crew's places, the door and the muzzle with it (`camp_crew.gd`): the shells leave from there, the way the barrel points.
 - **The flags** are a cloth in greys (`flag`: eight frames by three winds), coloured in the game by `trench_flag.gd`, on a pole of its own (`flag_pole`).
 - **Smoke and gas** are not pictures but painted as they move, at the field's pixel size (`smoke_banks.gd`), in the tones of `smoke_tones`. Nothing about a bank may be worked out from its place on the map: it drifts, and would flicker.
-- **`assets/soldiers`** holds suggested soldiers of five armies (`tools/soldier_models.py`). The game does not use them (`.gdignore`); do not bring them in unless the user asks.
+- **`assets/soldiers`** holds suggested soldiers of five armies (`tools/soldier_models.py`, and thin ones like the game's own, `tools/thin_soldiers.py`). The game does not use them (`.gdignore`); do not bring them in unless the user asks.
 - **Sandbag walls, ladders, crates and dugouts** are 3D models (`trench_props.gd`, `rear_area.gd`), not textures.
 - **Thin models and detailed pictures shimmer too.** The ladders soften their own edges (`TrenchProps.ROD`); the machine guns take the mean of their texels (`MachineGuns.SHADER`). Do not go back to plain boxes or nearest filtering for them.
 
