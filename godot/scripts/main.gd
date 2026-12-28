@@ -14,7 +14,7 @@ extends Node
 ##     [--scripted] [--day=N] [--journal=PAGE] [--guide=morale|rations] [--scene]
 ##     [--closing=article|memorial|record] [--settings] [--training]
 ##     [--sandbox] [--press=ID,ID] (sandbox buttons, see Sandbox.ACTIONS)
-##     [--smoke] [--remark] [--briefing] [--object=hq|hospital|cannon] [--standing=0-100] [--water=0-100] [--tab=TAB] [--speed-menu] [--paused]
+##     [--smoke] [--remark] [--briefing] [--object=hq|hospital|cannon] [--standing=0-100] [--water=0-100] [--tab=TAB] [--speed-menu] [--paused] [--game-menu]
 ## starts a battle (or stays on the start screen with --menu), waits, saves a
 ## screenshot and quits.
 
@@ -55,7 +55,7 @@ func _ready() -> void:
 			_show_start())
 	hud.new_battle_requested.connect(_show_start)
 	hud.leave_requested.connect(_leave_battle)
-	hud.recenter_requested.connect(func(): battlefield.rig.recenter())
+	battlefield.rig.steered = _steered
 	hud.aim_requested.connect(func(kind): battlefield.set_aim("" if battlefield.aiming == kind else kind))
 	hud.battle_bar.camera = battlefield.battle_camera
 	hud.orders.sight_toggled.connect(func(on): battlefield.sight.enabled = on)
@@ -86,6 +86,7 @@ func _load_saved() -> void:
 	start_screen.visible = false
 	hud.visible = true
 	Game.restore(data.game, data.sid, data.namePool)
+	Game.G.running = Game.G.result == ""
 	_set_view()
 	Game.toast("Resumed on Day %d, %s" % [Game.G.dayCount, Game.clock_text()])
 
@@ -129,7 +130,7 @@ func _set_view() -> void:
 ## The journal key (Tab in the original) is taken here too, before Godot uses
 ## Tab to move focus between buttons.
 func _input(event: InputEvent) -> void:
-	if not event is InputEventKey or event.echo or hud.settings_panel.visible:
+	if not event is InputEventKey or event.echo or hud.settings_panel.visible or hud.menu.visible:
 		return
 	var action := UserSettings.action_for(event.keycode)
 	if action == "raidGround" and not Game.G.is_empty() and Game.G.raid != null:
@@ -144,9 +145,10 @@ func _battle_live() -> bool:
 	return not Game.G.is_empty() and Game.G.started and hud.visible and Game.G.result == ""
 
 
-func _process(_delta: float) -> void:
-	if hud != null and battlefield != null:
-		hud.view_lost = _battle_live() and battlefield.rig.lost()
+## Whether the arrow keys move the view: nothing lies over the field.
+func _steered() -> bool:
+	return _battle_live() and not (hud.menu.visible or hud.settings_panel.visible or hud.journal_panel.visible or hud.command_panel.visible \
+		or hud.orders_paper.visible or hud.dispatch.visible)
 
 
 func _unhandled_key_input(event: InputEvent) -> void:
@@ -162,11 +164,11 @@ func _unhandled_key_input(event: InputEvent) -> void:
 	if action == "settings":
 		hud.show_settings(not hud.settings_panel.visible)
 		return
-	if not _battle_live():
+	if not _battle_live() or hud.menu.visible:
 		return
 	match action:
 		"pause":
-			if not hud.dispatch.visible:
+			if not hud.dispatch.visible and not hud.menu.visible:
 				Game.toggle_pause()
 		"calendar":
 			_toggle_command("stores")
@@ -175,7 +177,7 @@ func _unhandled_key_input(event: InputEvent) -> void:
 		"deployment":
 			_toggle_command("company")
 		"watch":
-			hud.toggle_speed_menu()
+			hud.time_bar.toggle_fast()
 		"dispatches":
 			if hud.journal_panel.visible and hud.journal_panel.tab == "dispatches":
 				hud.show_journal(false)
@@ -200,13 +202,15 @@ func _toggle_command(page: String) -> void:
 		hud.show_command(true, page)
 
 
-## Escape closes the topmost menu, then clears the selection, then opens and
-## closes the pause menu.
+## Escape closes what is open, topmost first, then clears the selection; with
+## nothing left it opens the game menu, and closes it again.
 func _escape() -> void:
 	if hud.settings_panel.visible:
 		hud.show_settings(false)
 	elif not hud.visible or Game.G.is_empty():
 		return
+	elif hud.menu.visible:
+		hud.menu.close()
 	elif hud.sandbox_panel.visible:
 		hud.sandbox_panel.visible = false
 	elif battlefield.aiming != "":
@@ -217,14 +221,12 @@ func _escape() -> void:
 		hud.show_journal(false)
 	elif hud.command_panel.visible:
 		hud.show_command(false)
-	elif hud.speed_menu.visible:
-		hud.speed_menu.visible = false
 	elif hud.orders.visible:
 		hud.orders.close_panel()
 	elif not Game.G.selection.is_empty():
 		Game.set_selection([])
-	elif _battle_live() and not hud.dispatch.visible and not hud.tutorial.active:
-		Game.toggle_pause()
+	elif _battle_live() and not hud.dispatch.visible:
+		hud.menu.open(hud.tutorial.active)
 
 
 func _parse_capture_args() -> void:
@@ -598,7 +600,9 @@ func _parse_capture_args() -> void:
 		battlefield.set_aim(str(_capture.aim))
 		Input.warp_mouse(get_viewport().get_visible_rect().size / 2.0)
 	if "--speed-menu" in OS.get_cmdline_user_args():
-		hud.toggle_speed_menu()
+		hud.time_bar._left = 1000.0
+	if "--game-menu" in OS.get_cmdline_user_args():
+		hud.menu.open()
 	if "--paused" in OS.get_cmdline_user_args():
 		Game.toggle_pause()
 	await get_tree().create_timer(_capture.get("after", 2.0)).timeout

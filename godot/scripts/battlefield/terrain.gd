@@ -14,6 +14,9 @@ extends RefCounted
 ## World units per map unit. The map is about 1000 x 520 units.
 const S := 0.05
 const REGION := MapArt.REGION
+## The outermost grid squares are drawn out this much further on every side, so
+## that the ground runs on under any window; the earth on it repeats.
+const APRON := 3000.0
 ## Grid spacing, in map units.
 const STEP := 5.0
 ## The relief picture's pixels to each grid step, a power of two: each grid
@@ -729,6 +732,10 @@ static func build() -> ArrayMesh:
 	grid_vertices = vertices.duplicate()
 	grid_colours = colours.duplicate()
 	version += 1
+	for j in ny:
+		for i: int in ([0, nx - 1] if j > 0 and j < ny - 1 else range(nx)):
+			var out := Vector2(int(i == nx - 1) - int(i == 0), int(j == ny - 1) - int(j == 0)) * APRON
+			vertices[j * nx + i] += world(out.x, out.y)
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	_add_water_sheet(vertices, uvs, colours, indices)

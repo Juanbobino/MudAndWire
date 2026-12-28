@@ -123,7 +123,7 @@ func _ready() -> void:
 	_message.autowrap_mode = TextServer.AUTOWRAP_WORD_SMART
 	_message.custom_minimum_size = Vector2(420, 0)
 	_box.add_child(_message)
-	_box.add_child(_note("Shift-click adds soldiers to a selection. Escape closes menus and cannot be rebound."))
+	_box.add_child(_note("Drag the ground to move the view, or use the arrow keys. Shift-click adds soldiers to a selection; Shift-drag draws a box round several. Escape closes menus, or opens the game menu, and cannot be rebound."))
 	_refresh_keys()
 
 

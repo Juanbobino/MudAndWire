@@ -2,9 +2,11 @@ class_name JournalPanel
 extends PaperSheet
 ## The company journal, laid out as the original's newsprint return
 ## (companyMarkup in field-book.js, companyOverviewMarkup in company-journal.js):
-## the captain's overview with its status cards, the friendly sector returns,
-## expected arrivals, company casualties and the folded reports and
-## correspondence. The morale and rations guides (journal-guides.js) and the
+## the captain's overview with its status cards; then what is told nowhere
+## else: the day as it went, word from Battalion and the other fronts, the
+## company's post, and its roll of honour. (Each trench's figures are at its
+## flag, the deliveries in the calendar, the patrols and raids in the officers'
+## tent, the ration ledger in the rations guide.) The morale and rations guides (journal-guides.js) and the
 ## scripted tour's dispatches and conversations open on the same paper.
 ## The battlefield clock is held while it is open.
 
@@ -40,7 +42,6 @@ var _body: VBoxContainer
 var _live: Array = []
 var _key := ""
 var _clock := 0.0
-var _folds := {}
 var _close: Button
 
 
@@ -228,35 +229,6 @@ func _cell(grid: GridContainer, top_pad := 17.0) -> VBoxContainer:
 	return box
 
 
-## A folding section (details.field-fold).
-func _fold(key: String, title: String, note: String, build: Callable) -> void:
-	var open: bool = _folds.get(key, false)
-	var head := Button.new()
-	head.text = ("▾ " if open else "▸ ") + title
-	head.alignment = HORIZONTAL_ALIGNMENT_LEFT
-	var flat := UiTheme.box(Color(0, 0, 0, 0), Color(0, 0, 0, 0), 0, 3, 8, 0)
-	UiTheme._states(head, flat, UiTheme.box(Color(0, 0, 0, 0.05), Color(0, 0, 0, 0), 0, 3, 8, 0), Color("#4b3822"), 16, UiTheme.bold())
-	head.pressed.connect(func():
-		_folds[key] = not open
-		_key = ""
-		_refresh())
-	_body.add_child(head)
-	var small := _text(note, 12, Color("#715b3d"))
-	small.add_theme_constant_override("margin_left", 17)
-	_body.add_child(_indent(small, 17))
-	if open:
-		_body.add_child(rule(1, Color("#b49b75")))
-		build.call()
-	_body.add_child(rule(1, J_FAINT))
-
-
-func _indent(c: Control, left: int) -> MarginContainer:
-	var m := MarginContainer.new()
-	m.add_theme_constant_override("margin_left", left)
-	m.add_child(c)
-	return m
-
-
 static func _n(value: float) -> String:
 	return "%.1f" % value
 
@@ -436,7 +408,7 @@ static func sector_status(t: int) -> Dictionary:
 func _key_journal() -> String:
 	var G := Game.G
 	var a = G.get("attention")
-	return str([floori(G.seconds), G.dayMinute, _folds, G.feed.size(), G.mail.size(), G.news.size(),
+	return str([floori(G.seconds), G.dayMinute, G.feed.size(), G.mail.size(), G.news.size(),
 		[a.key, a.cycle] if a != null and Time.get_ticks_msec() < a.until else null])
 
 
@@ -563,8 +535,8 @@ func _build_journal() -> void:
 	heading.add_child(double)
 	_body.add_child(_spacer(8))
 	_overview()
-	_casualties()
-	_correspondence()
+	_today()
+	_honour()
 
 
 func _spacer(h: int) -> Control:
@@ -645,7 +617,7 @@ func _overview() -> void:
 			line.add_child(text)
 			_body.add_child(line)
 		if warnings.size() > 4:
-			_body.add_child(_muted("%d further issues are detailed in the status cards and sector returns below." % (warnings.size() - 4), 13))
+			_body.add_child(_muted("%d further issues show in the cards below and at each trench’s flag." % (warnings.size() - 4), 13))
 	_body.add_child(rule(1, J_RULE))
 
 	# Status cards.
@@ -718,112 +690,37 @@ func _overview() -> void:
 	_card(grid, "Pending deliveries", "%d expected" % pending.size(), "warning" if pending.any(func(e): return e.get("reason", "") != "") else "healthy",
 		"Next · %s · expected %s." % [delivery_description(pending[0]), Command.date_text(pending[0].day)] if not pending.is_empty() else "No troop or stores delivery is currently scheduled.")
 
-	var actions := _row()
-	_button("Officers’ reports and support", func(): _leave_for_object("hq"), "", "", actions)
-	_button("Hospital and masks", func(): _leave_for_object("hospital"), "", "", actions)
-	_button("Company calendar", func(): _leave_for_command("stores"), "", "", actions)
-	var guides := _row()
+	var places := _cell(grid)
+	_cell_head(places, "At the camp")
+	_button("Officers’ reports and support", func(): _leave_for_object("hq"), "", "", places)
+	_button("Hospital and masks", func(): _leave_for_object("hospital"), "", "", places)
+	_button("Company calendar", func(): _leave_for_command("stores"), "", "", places)
+	var guides := _cell(grid)
+	_cell_head(guides, "To look up")
 	_button("Morale guide", func(): _show_guide("morale"), "", "", guides)
 	_button("Rations guide & daily ledger", func(): _show_guide("rations"), "", "", guides)
 	if G.tour != null:
 		_button("Campaign dispatches", func(): open("dispatches"), "", "", guides)
 
-	_body.add_child(_spacer(8))
-	_heading("Friendly sector returns")
-	var returns := _columns()
-	for sector in sectors:
-		_sector_return(returns, sector)
-	_body.add_child(_spacer(8))
-	_heading("Expected arrivals")
-	if pending.is_empty():
-		_body.add_child(_para("No pending soldier or supply deliveries."))
-	for e in pending:
-		var line := HBoxContainer.new()
-		var what := _text(delivery_description(e), 15, J_INK, UiTheme.bold())
-		what.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		line.add_child(what)
-		var when := _muted("Expected %s · at dawn%s" % [Command.date_text(e.day), " · " + String(e.reason) if e.get("reason", "") != "" else ""])
-		when.autowrap_mode = TextServer.AUTOWRAP_OFF
-		line.add_child(when)
-		_body.add_child(line)
-		_body.add_child(rule(1, J_FAINT))
 
-
-func _card(grid: GridContainer, title: String, value: String, level: String, detail: String, trend_text := "") -> void:
-	var box := _cell(grid)
+## The small capitals over a cell.
+func _cell_head(box: Control, title: String) -> void:
 	var h := _text(title.to_upper(), 12, J_MUTED, null)
 	var hf := FontVariation.new()
 	hf.base_font = UiTheme.bold()
 	hf.spacing_glyph = 1
 	h.add_theme_font_override("font", hf)
 	box.add_child(h)
+
+
+func _card(grid: GridContainer, title: String, value: String, level: String, detail: String, trend_text := "") -> void:
+	var box := _cell(grid)
+	_cell_head(box, title)
 	var colour: Color = J_INK if level == "healthy" else (Color("#785005") if level == "warning" else Color("#8a2d22"))
 	box.add_child(_text(value, 23, colour, UiTheme.bold()))
 	if trend_text != "":
 		box.add_child(_text(trend_text, 12, J_MUTED, UiTheme.label_font()))
 	box.add_child(_text(detail, 14, J_INK))
-
-
-func _sector_return(grid: GridContainer, sector: Dictionary) -> void:
-	var G := Game.G
-	var side: Dictionary = G.sides[0]
-	var trench: Dictionary = sector.trench
-	var box := _cell(grid)
-	box.add_child(_text(Game.tn(sector.t) + (" · FRONT LINE" if sector.front else ""), 18, J_INK, UiTheme.bold()))
-	box.add_child(_flag(sector.level, "Attention required" if sector.level == "urgent" else ("Watch" if sector.level == "warning" else "Serviceable")))
-	box.add_child(rule(1, J_RULE))
-	var rounds := 0
-	var grenades := 0
-	for s in sector.riflemen:
-		rounds += s.rounds
-	for s in sector.men:
-		grenades += int(s.get("grenades", 0))
-	var guns: Array = []
-	for g in Game.combat.guns(sector.t):
-		guns.append("Gun %d · %d/2 crew · %d rounds · %s" % [g.index + 1, Game.combat.gun_crew(sector.t, g.index).size(), g.mgAmmo,
-			"destroyed" if g.mgDestroyed else ("operational" if Game.combat.gun_active(sector.t, g.index) else "not operational")])
-	var stock: bool = Game.stock_line(sector.t)
-	var rows := [
-		["Garrison", "%d/%d present · %d wounded" % [sector.men.size(), Config.CAP, sector.men.filter(func(s): return s.wounded).size()]],
-		["Rifles", "%d/%d carried rounds · %d empty · %d low" % [rounds, sector.riflemen.size() * 10, sector.empty, sector.low]],
-		["Stocks", "%d rifle rounds · %s" % [int(trench.get("rifleStock", 0)), "rearming available" if stock else "rearming unavailable here"]],
-		["Grenades", "%d in stock · %d carried · %s" % [int(trench.get("grenadeStock", 0)), grenades, "issue available" if stock else "no issue at this line"]],
-		["Morale", "%s · %d below 20" % ["%d%% average" % roundi(sector.average) if not sector.men.is_empty() else "No garrison", sector.men.filter(func(s): return Game.soldier_morale(s) < 20).size()]],
-		["Section NCO", Game.combat.label(sector.leader) + " · supports morale and recovery" if sector.leader != null else "None present"],
-		["Fatigue", "%d tired (35–69) · %d exhausted (70+)" % [sector.men.filter(func(s): return not s.wounded and s.fat >= 35 and s.fat < 70).size(), sector.men.filter(func(s): return not s.wounded and s.fat >= 70).size()]],
-		["Machine guns", "\n".join(guns)],
-		["Position", "%d%% parapet · upgrade %d · %d%% consolidated" % [roundi(trench.cond), int(trench.get("upgrade", 0)), floori(trench.consol)]],
-		["Gas masks", "%d%% shared company serviceability" % roundi(side.gasMasks)],
-		["Rear route", "Rear entry" if sector.t == 0 else ("Cut" if Game.combat.isolated(sector.t) else ("Damaged" if Game.link_state(sector.t - 1) == "damaged" else "Open"))],
-	]
-	for r in rows:
-		var line := HBoxContainer.new()
-		line.add_theme_constant_override("separation", 8)
-		var dt := _text(r[0], 12, J_MUTED, UiTheme.bold())
-		dt.custom_minimum_size = Vector2(73, 0)
-		dt.size_flags_vertical = Control.SIZE_SHRINK_BEGIN
-		line.add_child(dt)
-		var dd := _text(r[1], 14, J_INK)
-		dd.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		line.add_child(dd)
-		box.add_child(line)
-		box.add_child(rule(1, J_FAINT))
-	var p = trench.get("project")
-	box.add_child(_text("Work · %s · %ds remaining" % [Duties.WORKS[p.type].name if Duties.WORKS.has(p.type) else p.type, ceili(maxf(0.0, p.get("held", p.endsAt - G.adminSeconds)))] if p != null else "No trench work underway", 13, J_MUTED))
-	for issue in sector.issues:
-		var line := HBoxContainer.new()
-		line.add_theme_constant_override("separation", 6)
-		line.add_child(_flag(issue.level, "Urgent" if issue.level == "urgent" else "Warning"))
-		var text := _attention_text(issue.text, sector.t)
-		text.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		line.add_child(text)
-		box.add_child(line)
-	var actions := _row(box)
-	var t: int = sector.t
-	_button("Sector orders", func():
-		visible = false
-		sector_requested.emit(t), "", "", actions)
-	_button("Trench works", func(): _leave_for_command("works"), "", "", actions)
 
 
 func _leave_for_object(kind: String) -> void:
@@ -841,167 +738,83 @@ func _show_guide(page: String) -> void:
 	open("guides")
 
 
-## The casualty register (field-book.js).
-func _casualties() -> void:
+## The day as it went, what Battalion and the papers say, and the post.
+func _today() -> void:
 	var G := Game.G
 	_body.add_child(_spacer(8))
-	_heading("Company casualties")
-	var roster: Array = Game.campaign.memorial()
-	var dead: Array = roster.filter(func(x): return x.fate == "dead")
-	var missing: Array = roster.filter(func(x): return x.fate != "dead")
-	var wounded: Array = G.men.filter(func(s): return s.alive and s.side == 0 and s.wounded)
+	_body.add_child(rule(1, J_RULE))
 	var grid := _columns()
 	var col := _cell(grid, 16)
-	col.add_child(_text("Wounded · %d" % wounded.size(), 16, J_INK, UiTheme.bold()))
-	if wounded.is_empty():
-		col.add_child(_muted("None reported"))
-	for s in wounded:
-		col.add_child(_muted("✚ %s — %s" % [Game.combat.label(s), "at the hospital" if s.role == "hospital" else ("lying out in no man’s land" if s.role == "down" else ("serious wound" if s.get("severe", false) else "light wound"))]))
+	_column_head(col, "The day so far")
+	if G.feed.is_empty():
+		col.add_child(_muted("Nothing to report yet."))
+	for entry in G.feed.slice(0, 8):
+		var minute := int(entry.minute)
+		_entry(col, "%02d:%02d" % [minute / 60, minute % 60], entry.text)
 	col = _cell(grid, 16)
-	col.add_child(_text("Confirmed dead · %d" % dead.size(), 16, J_INK, UiTheme.bold()))
-	if dead.is_empty():
-		col.add_child(_muted("None reported"))
-	for i in range(dead.size() - 1, -1, -1):
-		col.add_child(_muted("† %s — %s" % [dead[i].name, dead[i].cause]))
-	col = _cell(grid, 16)
-	col.add_child(_text("Missing or captured · %d" % missing.size(), 16, J_INK, UiTheme.bold()))
-	if missing.is_empty():
-		col.add_child(_muted("No men currently unaccounted for"))
-	for i in range(missing.size() - 1, -1, -1):
-		col.add_child(_muted("? %s — %s" % [missing[i].name, missing[i].cause]))
-
-
-## Reports & correspondence: the folded records at the foot of the journal.
-func _correspondence() -> void:
-	var G := Game.G
-	_body.add_child(_spacer(8))
-	_heading("Reports & correspondence")
-	_fold("patrols", "Patrols & night watch", "Returned observations; no hidden garrison counts", _patrol_records)
-	_fold("battalion", "Battalion & stores reports", "Orders, infestations and revised schedules", _battalion_records)
-	_fold("news", "News from other fronts", "%d recorded entries" % G.news.size(), func():
-		if G.news.is_empty():
-			_body.add_child(_para("No entry received."))
-		for n in G.news:
-			_body.add_child(_para(long_date(n.day).substr(long_date(n.day).find(" ") + 1), true))
-			_body.add_child(_para(n.text)))
-	_fold("post", "Letters & company post", "%d entries" % G.mail.size(), func():
-		if G.mail.is_empty():
-			_body.add_child(_para("No entry received."))
-		for m in G.mail:
-			_body.add_child(_para("Day %d" % m.day, true))
-			_body.add_child(_para(m.text)))
-	_fold("log", "Sector log", "Latest %d reports" % G.feed.size(), func():
-		for entry in G.feed:
-			var minute := int(entry.minute)
-			_body.add_child(_para("%02d:%02d · %s" % [minute / 60, minute % 60, entry.text])))
-	_fold("roll", "Field book", "Every man of the company, line by line", _roll)
-	_fold("ledger", "Daily ration ledger", "Received, consumed and spent", _ledger)
-
-
-func _patrol_records() -> void:
-	var G := Game.G
-	_body.add_child(_para("Night watch", true))
-	var watch: Array = G.nightWatch.records.filter(func(r): return r.visible and r.finished).slice(-5)
-	watch.reverse()
-	if watch.is_empty():
-		_body.add_child(_para("No enemy raids reported. An observation post and alert sentries spot raiders sooner."))
-	for r in watch:
-		_body.add_child(_para("Enemy raid · day %d · %s\n%s" % [r.day, r.status, " ".join(r.effects)]))
-	_body.add_child(_para("Raid book", true))
-	var raids: Array = G.raidRecords.slice(-5)
-	raids.reverse()
-	if raids.is_empty():
-		_body.add_child(_para("No raids sent. At night, select 2–4 fit riflemen in the front line to raid the enemy trench."))
-	for r in raids:
-		var head := "%s · %s · day %d" % [r.status, Raids.RAIDS[r.task], r.sentDay]
-		if r.finished:
-			head += " · %d/%d returned, %d wounded, %d killed or missing" % [r.returned, r.strength, r.wounded, r.killed]
-		_body.add_child(_para(head + "\n" + " ".join(r.effects + (r.reports if r.finished and r.returned > 0 else []))))
-	_body.add_child(_para("Reported intelligence", true))
-	var reports: Array = G.captainKnowledge.reports.slice(-8)
-	reports.reverse()
-	if reports.is_empty():
-		_body.add_child(_para("No enemy preparations have been reported."))
-	for q in reports:
-		var stale: bool = G.dayCount > q.expiresDay
-		_body.add_child(_para("%s · %s · day %d\n%s\nEstimated timing: %s" % [("Outdated · " if stale else "") + q.reliability, q.source, q.reportedDay, q.text,
-			"original window has passed; obtain a fresh report." if stale else q.timing]))
-	var notes: Array = G.captainKnowledge.notes.slice(-6)
-	notes.reverse()
-	for n in notes:
-		_body.add_child(_para("%s · day %d — %s" % [n.source, n.day, n.text]))
-
-
-func _battalion_records() -> void:
-	var G := Game.G
+	_column_head(col, "Word from outside")
+	var said := false
 	var C := Game.campaign
-	var reports: Array = G.companyEvents.reports.slice(-12)
+	for op in G.companyEvents.operations.filter(func(op): return C.operation_known(op) and (op.status == "active" or op.status == "expected" and op.day <= G.dayCount + 3)):
+		var what := "Our offensive" if op.kind == "friendly" else "Enemy offensive"
+		_entry(col, what, ("expected %s" % Command.date_text(op.day) if op.status == "expected" else "until %s" % Command.date_text(C.deadline(op)))
+			+ (" · assaults launched %d of %d" % [op.attacks, op.requiredAttacks] if op.kind == "friendly" else ""))
+		said = true
+	var reports: Array = G.companyEvents.reports.slice(-3)
 	reports.reverse()
-	if reports.is_empty():
-		_body.add_child(_para("Nothing reported yet."))
 	for r in reports:
-		_body.add_child(_para("%s · %s %02d:%02d" % [r.title, Command.date_text(r.day), r.minute / 60, r.minute % 60], true))
-		_body.add_child(_para(r.text))
-	var ops: Array = G.companyEvents.operations.filter(func(op): return C.operation_known(op) and (op.status != "expected" or op.day <= G.dayCount + 3))
-	for op in ops:
-		var what := "Friendly offensive" if op.kind == "friendly" else "Enemy offensive"
-		var when: String = "expected %s" % Command.date_text(op.day) if op.status == "expected" \
-			else ("active through %s" % Command.date_text(C.deadline(op)) if op.status == "active" else op.status)
-		var need := " · assaults launched %d / %d" % [op.attacks, op.requiredAttacks] if op.kind == "friendly" else " · more frequent enemy assaults and patrols"
-		_body.add_child(_para("%s · %s%s" % [what, when, need], op.status == "active"))
-	if C.rats_active():
-		var rats: Dictionary = G.companyEvents.rats
-		_body.add_child(_para("Rats in the stores", true))
-		_body.add_child(_para("%.1f rations spoiled and %d morale lost so far. Food keeps spoiling until the stores are cleared." % [rats.foodLost, roundi(rats.moraleLost)]))
-		var row := _row()
-		_button("Order a rat hunt · 2 munitions · 120 s", C.order_rat_hunt, C.rat_hunt_blocker(), "", row)
-		_button("Accept the losses", C.accept_rats, "Already accepted" if rats.accepted else "", "Company morale −1 now; losses continue.", row)
+		_entry(col, "%s · day %d" % [r.title, r.day], r.text)
+		said = true
+	for n in G.news.slice(0, 2):
+		_entry(col, "Other fronts · day %d" % n.day, n.text)
+		said = true
+	if not said:
+		col.add_child(_muted("No word from Battalion or the other fronts."))
+	col = _cell(grid, 16)
+	_column_head(col, "The company’s post")
+	if G.mail.is_empty():
+		col.add_child(_muted("No letters yet. The post comes up with the rations."))
+	for m in G.mail.slice(0, 6):
+		_entry(col, "Day %d" % m.day, m.text)
 
 
-func _roll() -> void:
-	var G := Game.G
-	for t in range(maxi(0, G.F), -1, -1):
-		var men: Array = Game.in_t(t, 0)
-		if men.is_empty():
+func _column_head(col: Control, text: String) -> void:
+	col.add_child(_text(text, 19, J_INK, UiTheme.bold()))
+	col.add_child(rule(1, J_FAINT))
+
+
+func _entry(col: Control, head: String, text: String) -> void:
+	var box := VBoxContainer.new()
+	box.add_theme_constant_override("separation", 0)
+	col.add_child(box)
+	box.add_child(_text(head, 12, J_MUTED, UiTheme.bold()))
+	box.add_child(_text(text, 14, J_INK))
+
+
+## The names of the dead and of the missing, set as a paper sets them.
+func _honour() -> void:
+	var roster: Array = Game.campaign.memorial()
+	roster.reverse()
+	var dead: Array = roster.filter(func(x): return x.fate == "dead")
+	var missing: Array = roster.filter(func(x): return x.fate != "dead")
+	_body.add_child(rule(2, J_RULE))
+	var head := _text("Roll of honour", 26, J_INK, UiTheme.bold())
+	head.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+	_body.add_child(head)
+	if dead.is_empty() and missing.is_empty():
+		var none := _muted("Every man of the company still answers his name.", 15, true)
+		none.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_body.add_child(none)
+		return
+	for group in [["Killed", dead], ["Missing or captured", missing]]:
+		if group[1].is_empty():
 			continue
-		_body.add_child(_para("%s · %d men" % [Game.tn(t).capitalize(), men.size()], true))
-		for s in men:
-			_body.add_child(_para(_man_line(s)))
-	var away: Array = G.men.filter(func(s): return s.alive and s.side == 0 and s.t < 0)
-	if not away.is_empty():
-		_body.add_child(_para("Away from the line · %d men" % away.size(), true))
-		for s in away:
-			_body.add_child(_para(_man_line(s)))
-
-
-static func _man_line(s: Dictionary) -> String:
-	var note: String = s.role
-	match s.role:
-		"mg":
-			note = "machine gun"
-		"work":
-			note = "working party"
-		"sleep", "waking", "restTravel":
-			note = "resting"
-		"hospital":
-			note = "at the aid post"
-		"medic":
-			note = "stretcher bearer"
-		"recon":
-			note = "on reconnaissance"
-		"raid":
-			note = "on a raid"
-		"tourRest":
-			note = "short detail off duty"
-		"reserve":
-			note = "waiting for a billet"
-		"line":
-			note = "wounded" if s.wounded else "rifleman"
-	var line := "%s %s · %s · morale %d · fatigue %d · %d/10 rounds" % [Config.RANK[s.xp], s.name, note,
-		roundi(Game.soldier_morale(s)), roundi(s.fat), s.rounds]
-	if s.has("letter"):
-		line += " · has " + s.letter
-	return line
+		var title := _small_caps("%s · %d" % [group[0].to_upper(), group[1].size()])
+		title.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_body.add_child(title)
+		var names := _text(" · ".join(group[1].map(func(x): return "%s, %s" % [x.name, x.cause])), 15, J_INK)
+		names.horizontal_alignment = HORIZONTAL_ALIGNMENT_CENTER
+		_body.add_child(names)
 
 
 func _ledger() -> void:

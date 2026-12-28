@@ -135,7 +135,7 @@ func refresh(light: Color, delta: float) -> void:
 	var last: float = Config.XS[Config.XS.size() - 1]
 	var start: float = Config.XS[clampi(front, 0, Config.XS.size() - 1)] + BEHIND
 	# To the very edges of the ground, so it never ends in a straight line.
-	var field := TrenchTerrain.REGION
+	var field := TrenchTerrain.REGION.grow(TrenchTerrain.APRON)
 	var right: float = field.end.x
 	# Dimmed with the day's light, so it does not glow at dusk or by night.
 	var tint := Color(0.55, 0.53, 0.47) * light * RearFog.dimming()

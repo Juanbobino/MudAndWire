@@ -62,8 +62,8 @@ const LESSONS := [
 		"answer": "They are the current expected dates, not promises. Read the reports when a route is shelled or an order changes. Enemy plans only appear when we have intelligence.",
 		"feedback": "Good. Check it each morning. Yesterday’s excellent plan may have met today’s damaged road."},
 	{"id": "time", "title": "Time, pause and settings",
-		"text": "Press {watch} for game speed and choose ×1, ×2, ×4 or ×8. The current day and time are shown in Company Command. Game speed also accelerates travel, work and pending orders; attacks return to ×1. Company Command stays live; the Company Journal pauses the simulation and restores the previous speed when closed. Use the top-right Pause button or {pause} before reading. Dispatches and rotation planning hold the battlefield clock. Press {settings} for Settings, where you can rebind keys, adjust sound and choose colour accessibility options.",
-		"goal": "Open game speed, choose ×2, then pause and resume.",
+		"text": "The controls at the top right hold the clock, run it and run it fast. Rest the pointer on the last to set how fast, from ×2 to ×8; {watch} switches it on and off. The slip at the top left gives the day and the hour. Game speed also accelerates travel, work and pending orders; attacks return to ×1. Company Command stays live; the Company Journal pauses the simulation and restores the previous speed when closed. Pause at the top right or with {pause} before reading. Dispatches and rotation planning hold the battlefield clock. Press {close} for the menu, or {settings}, to reach Settings, where you can rebind keys, adjust sound and choose colour accessibility options.",
+		"goal": "Run the clock fast, then pause and resume.",
 		"line": "You may hurry the clock. It will not make the men less tired. I have tried shouting at a watch; the watch remained entirely unhelpful.",
 		"question": "Does speeding up make work finish sooner?",
 		"answer": "In your time, yes: travel, repairs and pending orders all advance with the simulation. An attack returns the game to ×1. Pause when you need a proper look.",
@@ -306,9 +306,7 @@ func observe(hud: Hud) -> void:
 			_seen.reliefRead = true
 		if hud.command_panel.tab == "stores":
 			_seen.calendar = true
-	if hud.speed_menu.visible:
-		_seen.watch = true
-	if G.timeSpeed == 2:
+	if G.timeSpeed > 1:
 		_seen.speed = true
 	if not G.running:
 		_seen.paused = true
@@ -352,7 +350,7 @@ func done(id: String) -> bool:
 		"calendar":
 			return _seen.get("calendar", false)
 		"time":
-			return _seen.get("watch", false) and _seen.get("speed", false) and _seen.paused and _seen.resumed
+			return _seen.get("speed", false) and _seen.paused and _seen.resumed
 		"supplies":
 			return _seen.get("supplyRequested", false)
 		"hospital":
@@ -392,7 +390,7 @@ func _show() -> void:
 	_content.add_child(UiTheme.heading(l.title, 17))
 	_captain(l, is_done)
 	if not G.running:
-		_content.add_child(_task(copy("Paused · use Resume at the top right or {pause} to try battlefield actions.")))
+		_content.add_child(_task(copy("Paused · press play at the top right or {pause} to try battlefield actions.")))
 	_content.add_child(_words(copy(l.text), 13, Color("#e6dcc0")))
 	_content.add_child(_task(("✓ " if is_done else "") + copy(l.goal)))
 	var row := HBoxContainer.new()

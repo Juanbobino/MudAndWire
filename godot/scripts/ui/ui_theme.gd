@@ -178,6 +178,8 @@ static func style(button: Button, kind: String) -> Button:
 			_states(button, box(Color("#34372b"), ORDER_BORDER, 3, 7, 3), box(Color("#45493a"), ORDER_BORDER, 3, 7, 3), Color.WHITE, 10)
 		"paper":
 			_states(button, box(PAPER_BUTTON, PAPER_BUTTON_BORDER, 0, 22, 11, 2), box(PAPER_BUTTON.lightened(0.12), PAPER_BUTTON_BORDER, 0, 22, 11, 2), PAPER_BUTTON_TEXT, 14, heading_font())
+		"paper_line":
+			_states(button, box(Color(0, 0, 0, 0), PAPER_BORDER, 0, 22, 9), box(Color("#cdb98a"), PAPER_RULE, 0, 22, 9), PAPER_INK, 14, heading_font())
 		"paper_small":
 			_states(button, box(PAPER_BUTTON, PAPER_BUTTON_BORDER, 0, 9, 5), box(PAPER_BUTTON.lightened(0.12), PAPER_BUTTON_BORDER, 0, 9, 5), PAPER_BUTTON_TEXT, 11, label_font())
 	return button

@@ -13,7 +13,7 @@ const CONTROLS := {
 	"journal": {"label": "Company Journal", "key": KEY_TAB},
 	"calendar": {"label": "Company calendar", "key": KEY_C},
 	"works": {"label": "Trench works", "key": KEY_R},
-	"watch": {"label": "Game speed", "key": KEY_T},
+	"watch": {"label": "Run fast / normal speed", "key": KEY_T},
 	"deployment": {"label": "Troop deployment", "key": KEY_D},
 	"dispatches": {"label": "Campaign dispatches", "key": KEY_O},
 	"raidGround": {"label": "Raid: go to ground / resume", "key": KEY_SPACE},
@@ -25,7 +25,7 @@ const CONTROLS := {
 	"settings": {"label": "Settings", "key": KEY_F10},
 }
 ## Keys the original lists but does not let the player change.
-const FIXED := [["Close current menu / clear selection", "Escape"], ["Hold to select several soldiers", "Shift"]]
+const FIXED := [["Close what is open / game menu", "Escape"], ["Hold to select several soldiers", "Shift"], ["Move the view", "Drag / arrows"]]
 
 ## Accent sets for colour-blind players (the original's data-color-mode
 ## palettes): friendly and enemy flag cloth.

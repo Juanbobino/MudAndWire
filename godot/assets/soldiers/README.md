@@ -1,5 +1,7 @@
 # Suggested soldiers (not used in the game)
 
+Looked at and turned down: the game keeps the soldiers it has.
+
 `overview.png` shows them all under the men now in the game.
 `on_the_field.png` shows them standing on the battlefield.
 

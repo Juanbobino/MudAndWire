@@ -29,7 +29,7 @@ The **Godot web build** workflow (`.github/workflows/godot-web.yml`) runs the ru
 | Action | Input |
 | --- | --- |
 | Select a soldier | Left-click (hold `Shift` to add or remove) |
-| Select several | Left-drag a box |
+| Select several | Hold `Shift` and drag a box, or `Shift`-click |
 | Select a line's riflemen | Click a friendly flag |
 | Orders for the selection | The orders panel at the foot of the screen: **Move**, **Assault**, **Rotate** and **More** |
 | Send the selection to a neighbouring line | Right-click that line, or **Move** and a destination |
@@ -40,15 +40,15 @@ The **Godot web build** workflow (`.github/workflows/godot-web.yml`) runs the ru
 | Hospital: the wounded and gas masks | Click the aid post |
 | Very light (at night) | `F`, or **Very light** in the orders panel with front-line men selected |
 | Keep the raiders flat under a flare | Hold `Space`, or **Go to ground** in the raid bar; **Abort** brings them home |
-| Company journal: the captain's overview, sector returns, casualties, reports and post, the field book, the morale and rations guides with the daily ration ledger | `Tab`, the journal label bottom left, or **More** › **Company Journal** |
+| Company journal: the captain's overview, the day so far, word from outside, the post and the roll of honour; the morale and rations guides with the daily ration ledger | `Tab`, the journal label bottom left |
 | Company Command: calendar and weekly orders / trench works / troop deployment (reconnaissance in the same window) | `C` / `R` / `D` |
 | Campaign dispatches (scripted campaign) | `O` |
-| Game speed | `T` opens the speed menu (×1–×8) |
-| Pause / resume, save and load | `P`, or **Pause** top right; the pause menu saves and loads |
-| Settings: sound, background effects, colour accessibility, key bindings | **Settings** on the start screen or top right while paused, or `F10` |
-| Close the open menu, then clear the selection, then pause | `Esc` |
-| Back to the main menu, with or without saving | Pause, then **Main menu** |
-| Zoom / pan | Mouse wheel / middle-drag |
+| Game speed | The clock's controls top right: pause, play, fast. Rest the pointer on fast to set how fast (×2–×8); `T` switches it on and off |
+| Pause / resume | `P`, or the controls top right |
+| Settings: sound, background effects, colour accessibility, key bindings | **Settings** on the start screen or in the `Esc` menu, or `F10` |
+| Close what is open, then clear the selection, then open the game menu (settings, save, load, main menu) | `Esc` |
+| Back to the main menu, with or without saving | `Esc`, then **Main menu** |
+| Move the view / look closer | Drag the ground (or the arrow keys, or two fingers on a trackpad) / mouse wheel or pinch |
 
 **Sandbox** (a game mode on the start screen) is for trying things out: `F9` opens a panel with a button for everything that can happen, from the hour and the weather to trench fights, floods and mutinies. The buttons are listed in `scripts/rules/sandbox.gd` (`Sandbox.ACTIONS`); a new mechanic should get one. The story dispatches belong to the scripted campaign.
 
@@ -105,6 +105,7 @@ godot --path godot -- --capture=/tmp/shot.png --select=1 --move=2
 | `export_presets.cfg`, `tools/export_web.sh` | The web export |
 | `tools/make_march_sprites.py` | Builds `assets/sprites/soldiers-march.png`, the marching frames with the rifle at the slope, from the walking frames |
 | `tools/make_ground_textures.py` | Draws the pixel art of the field, one file for each picture (`assets/ground`); the rules are in `CLAUDE.md` |
+| `tools/make_press_pictures.py` | Prints a screenshot of the game as a newspaper photograph for the Orders of the Week (`assets/press`) |
 | `tools/check_textures.py` | Pictures of the game before and after a change to a texture, side by side with what changed |
 | `assets/audio/` | The original recordings, converted from AAC to WAV (mono, 22 kHz; the radio song at 11 kHz with the original's receiver filter applied) because Godot does not read AAC |
 | `tests/` | Headless rule checks |

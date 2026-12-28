@@ -2795,14 +2795,37 @@ func _test_zoom_at_pointer() -> void:
 		for axis: Vector3 in [rig.camera.global_transform.basis.x, rig.camera.global_transform.basis.y]:
 			whole = whole and absf(gone.dot(axis) - roundf(gone.dot(axis))) < 0.02
 	check(whole and rig.camera.global_position != eye, "the view slides by whole screen pixels")
-	# Wandered off the field: lost, and the recenter key glides back.
-	check(not rig.lost(), "the view over the battle is not lost")
-	rig.focus = TrenchTerrain.world(2400.0, 1400.0)
-	rig.zoom = 0.4
-	rig._apply()
-	check(rig.lost(), "a view far off the field counts as lost")
+	# However far the ground is dragged, it fills the picture to the corners.
+	# (Give or take one of the window's pixels, by which the view moves.)
+	var room := TrenchTerrain.REGION.grow(rig.map_size().y / get_window().size.y * 1.5)
+	var full := true
+	var kept := true
+	for zoom in [CameraRig.ZOOM_MIN, 0.6, CameraRig.ZOOM_MAX]:
+		for way in [Vector2(1, 1), Vector2(-1, 1), Vector2(1, -1), Vector2(-1, -1)]:
+			rig.look(TrenchTerrain.world(425.0, 260.0), zoom)
+			rig.pan(way * 9000.0)
+			kept = kept and CameraRig.ROAM.grow(0.5).has_point(TrenchTerrain.map_point(rig.focus))
+			for corner in [Vector2.ZERO, Vector2(1, 0), Vector2(0, 1), Vector2.ONE]:
+				full = full and room.has_point(rig.screen_to_map(size * corner))
+	check(full, "the end of the ground never comes into the picture")
+	check(kept, "nor does the view leave the field")
+	for i in 40:
+		rig.zoom_at(point, 1.3)
+	check(is_equal_approx(rig.zoom, CameraRig.ZOOM_MAX), "it draws back no further than the whole field")
+	# Let go in the middle of a drag, the view runs on and comes to rest.
+	rig.look(TrenchTerrain.world(425.0, 260.0), 0.5)
+	rig.hold()
+	for i in 5:
+		rig.drag(Vector2(-12, 0))
+		rig._process(0.016)
+	var at_release := TrenchTerrain.map_point(rig.focus).x
+	rig.let_go()
+	for i in 120:
+		rig._process(0.016)
+	var at_rest := TrenchTerrain.map_point(rig.focus).x
+	rig._process(0.016)
+	check(at_release > 430.0 and at_rest > at_release + 1.0 and TrenchTerrain.map_point(rig.focus).x == at_rest, "dragged, the view follows the hand, runs on and rests (%.0f, %.0f)" % [at_release, at_rest])
 	rig.recenter()
-	check(not rig.lost(), "no lost hint while gliding back")
 	for i in 40:
 		rig._process(0.02)
 	var c := CameraRig.FIELD.get_center()
@@ -3440,15 +3463,42 @@ func _test_panels_keep_still() -> void:
 	hud.leave_requested.connect(func(): left[0] += 1)
 	var kept: String = Game.campaign.save_path
 	Game.campaign.save_path = "user://test-leave.tmp"
+	hud.menu.open()
 	hud._leave(false)
 	check(left[0] == 1 and not Game.campaign.has_save(), "a battle can be left without saving")
 	hud._leave(true)
 	check(left[0] == 2 and Game.campaign.read_save() != null, "or saved first")
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(Game.campaign.save_path))
 	Game.campaign.save_path = "user://no-such-folder/x.save"
+	hud.menu.open()
 	hud._leave(true)
 	check(left[0] == 2, "a battle that could not be saved is not left")
 	Game.campaign.save_path = kept
+	check(hud.menu.visible, "and its menu stays open to say so")
+	hud.menu.close()
+	# The menu behind Escape holds the battle and lets it go on as it was.
+	for was in [true, false]:
+		Game.G.running = was
+		hud.menu.open()
+		var stood: bool = not Game.G.running and hud.menu.visible
+		hud.menu.close()
+		check(stood and Game.G.running == was and not hud.menu.visible, "the menu holds the battle, then leaves it %s" % ("running" if was else "held"))
+	# The clock's controls.
+	var bar := hud.time_bar
+	bar._go(1)
+	bar.toggle_fast()
+	check(Game.G.running and Game.G.timeSpeed == bar.pace and bar.pace > 1, "the watch key runs the clock fast")
+	bar._set_pace(7)
+	check(Game.G.timeSpeed == 7, "the slider sets any pace")
+	bar._set_pace(99)
+	check(Game.G.timeSpeed == TimeBar.FASTEST, "up to the fastest")
+	bar.toggle_fast()
+	check(Game.G.timeSpeed == 1, "and back to the usual one")
+	Game.G.attackPending = true
+	bar._go(6)
+	check(Game.G.timeSpeed == 1, "fighting goes at its own pace")
+	Game.G.attackPending = false
+	Game.G.running = false
 	var men: Array = Game.in_t(2, 0).map(func(s): return s.id)
 	var orders := hud.orders
 	var command := hud.command_panel
@@ -3477,6 +3527,7 @@ func _test_panels_keep_still() -> void:
 		"the calendar": [command, func(): hud.show_command(true, "stores")],
 		"reconnaissance": [command, func(): hud.show_command(true, "intel")],
 		"the weekly orders": [hud.orders_paper, func(): hud.orders_paper.open()],
+		"the game menu": [hud.menu, func(): hud.menu.open()],
 		"the evening dispatch": [hud.dispatch, func(): hud.dispatch.open()],
 	}
 	await get_tree().process_frame

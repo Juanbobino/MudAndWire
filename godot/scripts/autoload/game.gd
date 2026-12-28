@@ -1073,5 +1073,10 @@ func set_speed(index: int) -> void:
 	G.timeSpeed = SPEEDS[clampi(index, 0, SPEEDS.size() - 1)]
 
 
+## Any whole pace from 1 to the fastest of SPEEDS.
+func set_pace(times: int) -> void:
+	G.timeSpeed = clampi(times, 1, SPEEDS[-1])
+
+
 func toggle_pause() -> void:
 	G.running = not G.running

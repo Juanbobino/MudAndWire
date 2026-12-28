@@ -1,30 +1,24 @@
 class_name Hud
 extends Control
 ## Battle interface, laid out as the original's (scene-and-interface.js): the
-## status line top left with Pause beside it on the right, the game-speed menu,
+## slip with the hour and the weather top left, the clock's controls top right,
 ## the journal hint bottom left and the latest event bottom right, one orders
-## panel at the foot, the night-raid bar, the Orders of the Week, the pause
-## menu, short notices and the end-of-battle report.
+## panel at the foot, the night-raid bar, the Orders of the Week, the menu
+## behind Escape, short notices and the end-of-battle report.
 
 signal new_battle_requested
 signal leave_requested
-## The recenter hint was clicked.
-signal recenter_requested
 ## The player chose a shell for the field gun ("he", "smoke" or "gas"), or "" to cancel.
 signal aim_requested(kind: String)
 
-var status: Label
+## The hour, the weather and how things stand.
+var slip: FieldSlip
 ## The colonel's face: his temper is your standing with Battalion.
 var colonel: ColonelFace
 ## The order in hand, beside his face.
 var order_line: Label
-## "Press H to recenter", shown when the view has wandered off the battle.
-var recenter_hint: PanelContainer
-var _recenter_label: Label
-var _lost_for := 0.0
 var _order_chip: PanelContainer
-var pause_button: Button
-var settings_button: Button
+var time_bar: TimeBar
 var orders: OrdersPanel
 var orders_paper: OrdersPaper
 var dispatch: EveningDispatch
@@ -35,8 +29,7 @@ var settings_panel: SettingsPanel
 var closing_report: ClosingReport
 var tutorial: TutorialGuide
 var remarks := CompanyRemarks.new()
-var speed_menu: PanelContainer
-var pause_menu: PanelContainer
+var menu: GameMenu
 var journal_hint: Label
 var battle_event: Label
 var toast_panel: PanelContainer
@@ -52,16 +45,6 @@ var prisoner_label: RichTextLabel
 var raid_label: RichTextLabel
 var raid_down: Button
 var raid_abort: Button
-var _speed_buttons: Array[Button] = []
-var _speed_note: Label
-var _speed_title: Label
-var _pause_title: Label
-var _pause_detail: Label
-var _pause_message: Label
-var _pause_load: Button
-var _pause_confirm: HBoxContainer
-var _pause_leave: VBoxContainer
-var _pause_leave_note: Label
 var _toast_time := 0.0
 var _aiming := ""
 
@@ -90,48 +73,30 @@ func _ready() -> void:
 	add_child(battle_bar)
 	battle_bar.aim_requested.connect(func(kind): aim_requested.emit(kind))
 
-	# Status line (.live) and the header buttons.
-	var live := _chip(Color(23 / 255.0, 25 / 255.0, 20 / 255.0, 0.79), Color(0, 0, 0, 0), 4, 9, 6)
-	add_child(live)
-	live.position = Vector2(14, 15)
-	status = UiTheme.text_label("", 12, UiTheme.LIVE, null, false)
-	live.add_child(status)
+	slip = FieldSlip.new()
+	add_child(slip)
+	slip.position = Vector2(14, 12)
 	_order_chip = _chip(Color(40 / 255.0, 26 / 255.0, 20 / 255.0, 0.82), Color("#8a5a40"), 4, 9, 5)
 	add_child(_order_chip)
-	_order_chip.position = Vector2(76, 62)
+	_order_chip.position = Vector2(76, 82)
 	colonel = ColonelFace.new()
 	add_child(colonel)
-	colonel.position = Vector2(14, 48)
+	colonel.position = Vector2(14, 68)
 	order_line = UiTheme.text_label("", 11, Color("#f0c9a8"), null, false)
 	_order_chip.add_child(order_line)
-	recenter_hint = _chip(Color(23 / 255.0, 25 / 255.0, 20 / 255.0, 0.88), Color("#c5ac66"), 5, 14, 8)
-	recenter_hint.mouse_filter = Control.MOUSE_FILTER_STOP
-	recenter_hint.mouse_default_cursor_shape = Control.CURSOR_POINTING_HAND
-	recenter_hint.visible = false
-	add_child(recenter_hint)
-	recenter_hint.grow_horizontal = Control.GROW_DIRECTION_BOTH
-	recenter_hint.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP, Control.PRESET_MODE_MINSIZE, 16)
-	_recenter_label = UiTheme.text_label("", 13, Color("#eee3c9"), null, false)
-	recenter_hint.add_child(_recenter_label)
-	recenter_hint.gui_input.connect(func(e):
-		if e is InputEventMouseButton and e.pressed and e.button_index == MOUSE_BUTTON_LEFT:
-			recenter_requested.emit())
 	var header := HBoxContainer.new()
-	header.add_theme_constant_override("separation", 6)
+	header.add_theme_constant_override("separation", 8)
+	header.mouse_filter = Control.MOUSE_FILTER_IGNORE
 	add_child(header)
 	header.grow_horizontal = Control.GROW_DIRECTION_BEGIN
 	header.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 14)
 	header.position.y = 12
 	sandbox_button = UiTheme.make_button("F9 · Sandbox", "small", func(): sandbox_panel.toggle())
 	sandbox_button.focus_mode = Control.FOCUS_NONE
+	sandbox_button.size_flags_vertical = Control.SIZE_SHRINK_CENTER
 	header.add_child(sandbox_button)
-	settings_button = UiTheme.make_button("Settings", "small", func(): show_settings(true))
-	header.add_child(settings_button)
-	pause_button = UiTheme.make_button("Pause", "small", Game.toggle_pause)
-	header.add_child(pause_button)
-
-	_build_speed_menu()
-	_build_pause_menu()
+	time_bar = TimeBar.new()
+	header.add_child(time_bar)
 
 	# Bottom corners: the journal hint and the latest event.
 	var hint := _chip(UiTheme.CHIP, UiTheme.CHIP_BORDER, 6, 12, 8)
@@ -256,6 +221,12 @@ func _ready() -> void:
 	tour.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP, Control.PRESET_MODE_MINSIZE, 64)
 	orders_paper.acknowledged.connect(func(): Game.G.ui.briefing = false)
 
+	menu = GameMenu.new()
+	add_child(menu)
+	menu.settings_requested.connect(func(): show_settings(true))
+	menu.journal_requested.connect(func(): show_journal(true))
+	menu.leave_requested.connect(_leave)
+
 	closing_report = ClosingReport.new()
 	add_child(closing_report)
 	closing_report.grow_horizontal = Control.GROW_DIRECTION_BOTH
@@ -280,7 +251,7 @@ func _ready() -> void:
 	Game.game_started.connect(func():
 		orders.object = ""
 		orders.tab = ""
-		speed_menu.visible = false
+		menu.visible = false
 		orders_paper.visible = false
 		dispatch.visible = false
 		tour.visible = false
@@ -289,127 +260,15 @@ func _ready() -> void:
 			_game_over(Game.G.result, Game.G.won))
 
 
-## The game-speed menu (gameSpeedMarkup), opened with the watch key.
-func _build_speed_menu() -> void:
-	speed_menu = _chip(Color("#171914eb"), Color("#8b7953"), 5, 12, 12)
-	speed_menu.mouse_filter = Control.MOUSE_FILTER_STOP
-	speed_menu.custom_minimum_size = Vector2(250, 0)
-	speed_menu.visible = false
-	add_child(speed_menu)
-	speed_menu.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	speed_menu.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 14)
-	speed_menu.position.y = 55
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 9)
-	speed_menu.add_child(box)
-	var head := HBoxContainer.new()
-	box.add_child(head)
-	_speed_title = UiTheme.text_label("", 14, UiTheme.ORDERS_TEXT, null, false)
-	_speed_title.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-	head.add_child(_speed_title)
-	head.add_child(UiTheme.make_button("Esc", "close", func(): speed_menu.visible = false))
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 6)
-	box.add_child(row)
-	for i in Game.SPEEDS.size():
-		var b := Button.new()
-		b.text = "×%d" % Game.SPEEDS[i]
-		b.size_flags_horizontal = Control.SIZE_EXPAND_FILL
-		b.pressed.connect(func(): Game.set_speed(i))
-		row.add_child(b)
-		_speed_buttons.append(b)
-	_speed_note = UiTheme.text_label("", 11, Color("#c6bea9"))
-	box.add_child(_speed_note)
-
-
-## The paused-game menu (pauseMenuMarkup): save, load, and back to the main menu.
-func _build_pause_menu() -> void:
-	pause_menu = _chip(Color("#29271ff5"), Color("#9a8055"), 0, 15, 15)
-	pause_menu.mouse_filter = Control.MOUSE_FILTER_STOP
-	pause_menu.custom_minimum_size = Vector2(380, 0)
-	pause_menu.visible = false
-	add_child(pause_menu)
-	pause_menu.grow_horizontal = Control.GROW_DIRECTION_BEGIN
-	pause_menu.set_anchors_and_offsets_preset(Control.PRESET_TOP_RIGHT, Control.PRESET_MODE_MINSIZE, 14)
-	pause_menu.position.y = 55
-	var box := VBoxContainer.new()
-	box.add_theme_constant_override("separation", 8)
-	pause_menu.add_child(box)
-	_pause_title = UiTheme.text_label("", 12, UiTheme.GOLD, UiTheme.label_font(), false)
-	box.add_child(_pause_title)
-	_pause_detail = UiTheme.text_label("", 21, Color("#e9dfc7"), UiTheme.heading_font())
-	box.add_child(_pause_detail)
-	var note := UiTheme.text_label("", 14, Color("#e9dfc7"))
-	note.name = "Note"
-	box.add_child(note)
-	var row := HBoxContainer.new()
-	row.add_theme_constant_override("separation", 8)
-	box.add_child(row)
-	row.add_child(_pause_button("Resume", Game.toggle_pause, true))
-	row.add_child(_pause_button("Company Journal", func(): show_journal(true)))
-	row.add_child(_pause_button("Save game", func(): _pause_say(Game.campaign.save_game())))
-	_pause_load = _pause_button("Load saved game", func(): _pause_ask(_pause_confirm))
-	row.add_child(_pause_load)
-	row.add_child(_pause_button("Main menu", func(): _pause_ask(_pause_leave)))
-	_pause_confirm = HBoxContainer.new()
-	_pause_confirm.add_theme_constant_override("separation", 8)
-	_pause_confirm.visible = false
-	box.add_child(_pause_confirm)
-	_pause_confirm.add_child(UiTheme.text_label("Replace this position with the saved game?", 12, Color("#e9dfc7")))
-	_pause_confirm.add_child(_pause_button("Load save", func():
-		_pause_confirm.visible = false
-		_pause_say(Game.campaign.load_game())))
-	_pause_confirm.add_child(_pause_button("Cancel", func(): _pause_confirm.visible = false))
-	_pause_leave = VBoxContainer.new()
-	_pause_leave.add_theme_constant_override("separation", 8)
-	_pause_leave.visible = false
-	box.add_child(_pause_leave)
-	_pause_leave_note = UiTheme.text_label("", 14, Color("#e9dfc7"))
-	_pause_leave.add_child(_pause_leave_note)
-	var leave := HBoxContainer.new()
-	leave.add_theme_constant_override("separation", 8)
-	_pause_leave.add_child(leave)
-	leave.add_child(_pause_button("Save and leave", func(): _leave(true), true))
-	leave.add_child(_pause_button("Leave without saving", func(): _leave(false)))
-	leave.add_child(_pause_button("Cancel", func(): _pause_ask(null)))
-	_pause_message = UiTheme.text_label("", 14, Color("#e9dfc7"))
-	_pause_message.visible = false
-	box.add_child(_pause_message)
-
-
-func _pause_button(text: String, action: Callable, primary := false) -> Button:
-	var b := Button.new()
-	b.text = text
-	if primary:
-		UiTheme.style(b, "primary")
-	else:
-		UiTheme._states(b, UiTheme.box(Color("#39372d"), Color("#777052"), 0, 12, 8), UiTheme.box(Color("#4a4839"), Color("#777052"), 0, 12, 8), Color("#eee3c9"), 14)
-	b.pressed.connect(action)
-	return b
-
-
-## Shows one of the menu's questions, or none.
-func _pause_ask(question: Control) -> void:
-	_pause_say("")
-	_pause_confirm.visible = question == _pause_confirm
-	_pause_leave.visible = question == _pause_leave
-	_pause_leave_note.text = "Leave this battle?" + (" Saving replaces your earlier saved game." if Game.campaign.has_save() else "")
-
-
 ## Back to the main menu; the battle stays open if it could not be saved.
 func _leave(save: bool) -> void:
 	if save:
 		var said: String = Game.campaign.save_game()
 		if said.begins_with("Could not"):
-			_pause_ask(null)
-			_pause_say(said)
+			menu.say(said)
 			return
+	menu.visible = false
 	leave_requested.emit()
-
-
-func _pause_say(text: String) -> void:
-	_pause_message.text = text
-	_pause_message.visible = text != ""
 
 
 func _toast(text: String) -> void:
@@ -422,23 +281,18 @@ func _process(delta: float) -> void:
 	if Game.G.is_empty():
 		return
 	var G := Game.G
-	var on: bool = G.running
-	var weather := "THUNDERSTORM" if Game.is_storm() else "HEAVY RAIN" if Game.is_rain() else ("MIST" if G.get("fog", 0.0) > 0.2 else "CLEAR")
-	status.text = "● %s%s · %s%s" % ["LIVE BATTLE" if on else ("EVENING DISPATCH" if dispatch.visible else "PAUSED"),
-		" · ASSAULT IN PROGRESS" if G.assault[0] != null or G.assault[1] != null else "", weather, (" · STAND-TO" if G.standTo else "") + (" · " + Game.buildup.expected_text() if Game.buildup.expected_text() != "" else "")]
+	slip.refresh(dispatch.visible)
 	var order_text: String = Game.standing.hud_text()
-	_refresh_recenter(delta)
 	if order_line.text != order_text:
 		order_line.text = order_text
 		_order_chip.reset_size()
 	_order_chip.visible = order_text != ""
-	pause_button.text = "Pause" if on else "Resume"
 	sandbox_button.visible = Sandbox.active()
 	if not sandbox_button.visible:
 		sandbox_panel.visible = false
 	# The dispatch holds the battle until it is read: Carry On resumes it.
-	pause_button.visible = not dispatch.visible
-	settings_button.visible = not on and not dispatch.visible
+	time_bar.visible = not dispatch.visible
+	time_bar.refresh(delta)
 	journal_hint.text = "%s · Company Journal" % UserSettings.key_label("journal")
 	var latest: String = "Select soldiers or a battlefield position to issue orders."
 	if not G.feed.is_empty():
@@ -447,8 +301,6 @@ func _process(delta: float) -> void:
 		latest = "%02d:%02d · %s" % [minute / 60, minute % 60, entry.text]
 	battle_event.text = latest
 	battle_event.custom_minimum_size.x = minf(battle_event.get_theme_font("font").get_string_size(latest, HORIZONTAL_ALIGNMENT_LEFT, -1, 12).x + 2, minf(520.0, size.x * 0.38))
-	_refresh_speed()
-	_refresh_pause()
 	_refresh_raid()
 	_refresh_fight()
 	_refresh_prisoners()
@@ -475,6 +327,7 @@ func _process(delta: float) -> void:
 	battle_bar.refresh(_aiming, not orders.visible and not dispatch.visible)
 	# The colonel stands aside for the battle.
 	colonel.modulate.a = 1.0 - battle_bar.shown()
+	slip.modulate.a = colonel.modulate.a
 	_order_chip.modulate.a = colonel.modulate.a
 	journal_hint.get_parent().visible = not orders.visible
 	battle_event.get_parent().visible = not orders.visible
@@ -484,58 +337,10 @@ func _process(delta: float) -> void:
 	toast_panel.modulate.a = clampf(_toast_time / 0.3, 0.0, 1.0)
 	# Under whichever bar stands there already.
 	var top := 60.0
-	for bar: Control in [raid_panel, fight_panel, prisoner_panel, aim_hint, tour, recenter_hint]:
+	for bar: Control in [raid_panel, fight_panel, prisoner_panel, aim_hint, tour]:
 		if bar.visible:
 			top = maxf(top, bar.position.y + bar.size.y + 8.0)
 	toast_panel.position = Vector2((size.x - toast_panel.size.x) / 2.0, top)
-
-
-## Shown after the view has been off the battle for a moment: which key brings it back.
-var view_lost := false
-
-
-func _refresh_recenter(delta: float) -> void:
-	_lost_for = _lost_for + delta if view_lost else 0.0
-	var show := _lost_for > 1.2
-	if show:
-		_recenter_label.text = "You are far from the line · press %s to recenter" % UserSettings.key_label("recenter")
-	if show != recenter_hint.visible:
-		recenter_hint.visible = show
-		recenter_hint.reset_size()
-		recenter_hint.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP, Control.PRESET_MODE_MINSIZE, 16)
-
-
-func toggle_speed_menu() -> void:
-	speed_menu.visible = not speed_menu.visible
-
-
-func _refresh_speed() -> void:
-	if not speed_menu.visible:
-		return
-	var G := Game.G
-	var locked: bool = G.assault[0] != null or G.assault[1] != null or G.raid != null or G.attackPending
-	_speed_title.text = "Game speed  ×%d" % G.timeSpeed
-	for i in _speed_buttons.size():
-		var on: bool = Game.SPEEDS[i] == G.timeSpeed
-		UiTheme.style(_speed_buttons[i], "order_on" if on else "order")
-		_speed_buttons[i].disabled = locked
-	_speed_note.text = "Fighting in progress · speed held at ×1" if locked else "Attacks automatically return to ×1."
-
-
-func _refresh_pause() -> void:
-	var G := Game.G
-	var show: bool = not G.running and G.started and G.result == "" and not tutorial.active and not journal_panel.visible \
-		and not command_panel.visible and not orders_paper.visible and not dispatch.visible and not speed_menu.visible and not orders.visible \
-		and _aiming == "" and not settings_panel.visible
-	if show and not pause_menu.visible:
-		_pause_ask(null)
-	pause_menu.visible = show
-	if not show:
-		return
-	_pause_title.text = "PAUSED · DAY %d · %02d:%02d" % [G.dayCount, int(G.dayMinute) / 60 % 24, int(G.dayMinute) % 60]
-	_pause_detail.text = "%s · %s" % [Config.GAME_MODES[G.mode].label, Config.DIFFICULTY_LEVELS[G.difficulty].label]
-	(pause_menu.find_child("Note", true, false) as Label).text = "Authored tour · 30 days" if G.tour != null else "No end date · take every enemy trench to win"
-	_pause_load.visible = Game.campaign.has_save()
 
 
 ## Opens the officers' tent pages at one of them.
@@ -544,7 +349,6 @@ func show_command(open := true, page := "") -> void:
 		command_panel.visible = false
 		return
 	journal_panel.visible = false
-	speed_menu.visible = false
 	command_panel.open(page if page != "" else command_panel.tab)
 
 
@@ -560,7 +364,6 @@ func show_journal(open := true, page := "") -> void:
 		journal_panel.visible = false
 		return
 	command_panel.visible = false
-	speed_menu.visible = false
 	journal_panel.open(page if page != "" else journal_panel.tab)
 
 
@@ -620,7 +423,6 @@ func _game_over(_text: String, _won: bool) -> void:
 	journal_panel.visible = false
 	command_panel.visible = false
 	orders_paper.visible = false
-	speed_menu.visible = false
 	orders.visible = false
 	closing_report.open(tutorial.active)
 	if tutorial.active:

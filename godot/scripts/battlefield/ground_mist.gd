@@ -68,7 +68,7 @@ func refresh(light: Color, delta := 0.0) -> void:
 	visible = w > 0.01
 	if not visible:
 		return
-	var field := TrenchTerrain.REGION
+	var field := TrenchTerrain.REGION.grow(TrenchTerrain.APRON)
 	var tint := Color(0.62, 0.62, 0.6) * light.lerp(Color.WHITE, 0.25) * RearFog.dimming()
 	var flare = Game.G.flare
 	var lit: bool = flare != null and flare.get("lit", false)

@@ -56,6 +56,7 @@ var _dug_links: Array = []
 var _drag_start := Vector2.ZERO
 var _dragging := false
 var _pressed := false
+var _right_pressed := false
 var _soldier_layer: Node3D
 var _ground_material: ShaderMaterial
 var _water := PackedFloat32Array()
@@ -1132,19 +1133,37 @@ func _unhandled_input(event: InputEvent) -> void:
 				_drag_start = event.position
 			elif _pressed:
 				_pressed = false
-				if _dragging:
+				if rig.held:
+					rig.let_go()
+				elif _dragging:
 					_finish_drag(event.position, event.shift_pressed)
 				else:
 					_click(event.position, event.shift_pressed)
 				_dragging = false
 				selection_box.visible = false
-		elif event.button_index == MOUSE_BUTTON_RIGHT and event.pressed:
-			_order_at(event.position)
-	elif event is InputEventMouseMotion and not _pressed:
+		elif event.button_index == MOUSE_BUTTON_RIGHT:
+			if event.pressed:
+				_right_pressed = true
+				_drag_start = event.position
+			elif _right_pressed:
+				_right_pressed = false
+				if rig.held:
+					rig.let_go()
+				else:
+					_order_at(event.position)
+	elif event is InputEventMouseMotion and not _pressed and not _right_pressed:
 		_show_hover(event.position)
-	elif event is InputEventMouseMotion and _pressed:
-		if not _dragging and event.position.distance_to(_drag_start) > DRAG_THRESHOLD:
-			_dragging = true
+	elif event is InputEventMouseMotion:
+		if rig.held:
+			rig.drag(event.relative)
+		elif not _dragging and event.position.distance_to(_drag_start) > DRAG_THRESHOLD:
+			# With Shift a box round the men; without, the ground itself.
+			if _pressed and event.shift_pressed:
+				_dragging = true
+			else:
+				rig.hold()
+				rig.drag(event.position - _drag_start)
+				_show_hover(Vector2(-999, -999))
 		if _dragging:
 			var rect := Rect2(_drag_start, event.position - _drag_start).abs()
 			selection_box.position = rect.position
