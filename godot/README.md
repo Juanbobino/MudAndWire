@@ -46,7 +46,8 @@ The **Godot web build** workflow (`.github/workflows/godot-web.yml`) runs the ru
 | Game speed | `T` opens the speed menu (×1–×8) |
 | Pause / resume, save and load | `P`, or **Pause** top right; the pause menu saves and loads |
 | Settings: sound, background effects, colour accessibility, key bindings | **Settings** on the start screen or top right while paused, or `F10` |
-| Close the open menu, then clear the selection | `Esc` |
+| Close the open menu, then clear the selection, then pause | `Esc` |
+| Back to the main menu, with or without saving | Pause, then **Main menu** |
 | Zoom / pan | Mouse wheel / middle-drag |
 
 **Sandbox** (a game mode on the start screen) is for trying things out: `F9` opens a panel with a button for everything that can happen, from the hour and the weather to trench fights, floods and mutinies. The buttons are listed in `scripts/rules/sandbox.gd` (`Sandbox.ACTIONS`); a new mechanic should get one. The story dispatches belong to the scripted campaign.

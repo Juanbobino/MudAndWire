@@ -3390,6 +3390,20 @@ func _test_panels_keep_still() -> void:
 	var hud := Hud.new()
 	root.add_child(hud)
 	hud.aim_requested.connect(hud.set_aiming)
+	# Out of a battle, saved or not.
+	var left := [0]
+	hud.leave_requested.connect(func(): left[0] += 1)
+	var kept: String = Game.campaign.save_path
+	Game.campaign.save_path = "user://test-leave.tmp"
+	hud._leave(false)
+	check(left[0] == 1 and not Game.campaign.has_save(), "a battle can be left without saving")
+	hud._leave(true)
+	check(left[0] == 2 and Game.campaign.read_save() != null, "or saved first")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(Game.campaign.save_path))
+	Game.campaign.save_path = "user://no-such-folder/x.save"
+	hud._leave(true)
+	check(left[0] == 2, "a battle that could not be saved is not left")
+	Game.campaign.save_path = kept
 	var men: Array = Game.in_t(2, 0).map(func(s): return s.id)
 	var orders := hud.orders
 	var command := hud.command_panel

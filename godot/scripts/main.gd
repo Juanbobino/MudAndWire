@@ -54,6 +54,7 @@ func _ready() -> void:
 		if Game.G.result == "":
 			_show_start())
 	hud.new_battle_requested.connect(_show_start)
+	hud.leave_requested.connect(_leave_battle)
 	hud.recenter_requested.connect(func(): battlefield.rig.recenter())
 	hud.aim_requested.connect(func(kind): battlefield.set_aim("" if battlefield.aiming == kind else kind))
 	hud.battle_bar.camera = battlefield.battle_camera
@@ -95,6 +96,17 @@ func _start_training() -> void:
 	hud.show_journal(false)
 	hud.tutorial.start()
 	_set_view()
+
+
+## Out of a running battle to the main menu, which it stands still behind.
+func _leave_battle() -> void:
+	Game.G.running = false
+	battlefield.set_aim("")
+	Game.set_selection([])
+	hud.orders.close_panel()
+	hud.sandbox_panel.visible = false
+	battlefield.rig.recenter()
+	_show_start()
 
 
 func _show_start() -> void:
@@ -188,7 +200,8 @@ func _toggle_command(page: String) -> void:
 		hud.show_command(true, page)
 
 
-## Escape closes the topmost menu, then clears the selection.
+## Escape closes the topmost menu, then clears the selection, then opens and
+## closes the pause menu.
 func _escape() -> void:
 	if hud.settings_panel.visible:
 		hud.show_settings(false)
@@ -208,8 +221,10 @@ func _escape() -> void:
 		hud.speed_menu.visible = false
 	elif hud.orders.visible:
 		hud.orders.close_panel()
-	else:
+	elif not Game.G.selection.is_empty():
 		Game.set_selection([])
+	elif _battle_live() and not hud.dispatch.visible and not hud.tutorial.active:
+		Game.toggle_pause()
 
 
 func _parse_capture_args() -> void:

@@ -7,6 +7,7 @@ extends Control
 ## menu, short notices and the end-of-battle report.
 
 signal new_battle_requested
+signal leave_requested
 ## The recenter hint was clicked.
 signal recenter_requested
 ## The player chose a shell for the field gun ("he", "smoke" or "gas"), or "" to cancel.
@@ -59,6 +60,8 @@ var _pause_detail: Label
 var _pause_message: Label
 var _pause_load: Button
 var _pause_confirm: HBoxContainer
+var _pause_leave: VBoxContainer
+var _pause_leave_note: Label
 var _toast_time := 0.0
 var _aiming := ""
 
@@ -319,7 +322,7 @@ func _build_speed_menu() -> void:
 	box.add_child(_speed_note)
 
 
-## The paused-game menu (pauseMenuMarkup): save and load.
+## The paused-game menu (pauseMenuMarkup): save, load, and back to the main menu.
 func _build_pause_menu() -> void:
 	pause_menu = _chip(Color("#29271ff5"), Color("#9a8055"), 0, 15, 15)
 	pause_menu.mouse_filter = Control.MOUSE_FILTER_STOP
@@ -345,8 +348,9 @@ func _build_pause_menu() -> void:
 	row.add_child(_pause_button("Resume", Game.toggle_pause, true))
 	row.add_child(_pause_button("Company Journal", func(): show_journal(true)))
 	row.add_child(_pause_button("Save game", func(): _pause_say(Game.campaign.save_game())))
-	_pause_load = _pause_button("Load saved game", func(): _pause_confirm.visible = true)
+	_pause_load = _pause_button("Load saved game", func(): _pause_ask(_pause_confirm))
 	row.add_child(_pause_load)
+	row.add_child(_pause_button("Main menu", func(): _pause_ask(_pause_leave)))
 	_pause_confirm = HBoxContainer.new()
 	_pause_confirm.add_theme_constant_override("separation", 8)
 	_pause_confirm.visible = false
@@ -356,6 +360,18 @@ func _build_pause_menu() -> void:
 		_pause_confirm.visible = false
 		_pause_say(Game.campaign.load_game())))
 	_pause_confirm.add_child(_pause_button("Cancel", func(): _pause_confirm.visible = false))
+	_pause_leave = VBoxContainer.new()
+	_pause_leave.add_theme_constant_override("separation", 8)
+	_pause_leave.visible = false
+	box.add_child(_pause_leave)
+	_pause_leave_note = UiTheme.text_label("", 14, Color("#e9dfc7"))
+	_pause_leave.add_child(_pause_leave_note)
+	var leave := HBoxContainer.new()
+	leave.add_theme_constant_override("separation", 8)
+	_pause_leave.add_child(leave)
+	leave.add_child(_pause_button("Save and leave", func(): _leave(true), true))
+	leave.add_child(_pause_button("Leave without saving", func(): _leave(false)))
+	leave.add_child(_pause_button("Cancel", func(): _pause_ask(null)))
 	_pause_message = UiTheme.text_label("", 14, Color("#e9dfc7"))
 	_pause_message.visible = false
 	box.add_child(_pause_message)
@@ -370,6 +386,25 @@ func _pause_button(text: String, action: Callable, primary := false) -> Button:
 		UiTheme._states(b, UiTheme.box(Color("#39372d"), Color("#777052"), 0, 12, 8), UiTheme.box(Color("#4a4839"), Color("#777052"), 0, 12, 8), Color("#eee3c9"), 14)
 	b.pressed.connect(action)
 	return b
+
+
+## Shows one of the menu's questions, or none.
+func _pause_ask(question: Control) -> void:
+	_pause_say("")
+	_pause_confirm.visible = question == _pause_confirm
+	_pause_leave.visible = question == _pause_leave
+	_pause_leave_note.text = "Leave this battle?" + (" Saving replaces your earlier saved game." if Game.campaign.has_save() else "")
+
+
+## Back to the main menu; the battle stays open if it could not be saved.
+func _leave(save: bool) -> void:
+	if save:
+		var said: String = Game.campaign.save_game()
+		if said.begins_with("Could not"):
+			_pause_ask(null)
+			_pause_say(said)
+			return
+	leave_requested.emit()
 
 
 func _pause_say(text: String) -> void:
@@ -493,8 +528,7 @@ func _refresh_pause() -> void:
 		and not command_panel.visible and not orders_paper.visible and not dispatch.visible and not speed_menu.visible and not orders.visible \
 		and _aiming == "" and not settings_panel.visible
 	if show and not pause_menu.visible:
-		_pause_say("")
-		_pause_confirm.visible = false
+		_pause_ask(null)
 	pause_menu.visible = show
 	if not show:
 		return
