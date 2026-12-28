@@ -271,10 +271,10 @@ func _draw_flashes(step: float) -> void:
 
 ## The field gun's shot: a great flash at the muzzle, a bank of smoke
 ## rolling out ahead of it and, at night, the ground lit around the battery.
-func cannon_blast(at: Vector3, map_at: Vector2) -> void:
+func cannon_blast(at: Vector3, map_at: Vector2, aim := Vector3.RIGHT) -> void:
 	_flashes.append({"at": at, "x": map_at.x, "y": map_at.y, "age": 0.0, "mg": false, "big": true})
 	for i in 5:
-		var ahead := Vector3(float(i) * 1.6 * S, 0.0, randf_range(-2.5, 2.5) * S)
+		var ahead := aim * float(i) * 1.6 * S + Vector3(0.0, 0.0, randf_range(-2.5, 2.5) * S)
 		_puffs.append({"p": at + ahead, "age": 0.0, "life": 3.2 + randf() * 1.2, "size": 1.3 + i * 0.25, "seed": randf()})
 	if Game.night_strength() > 0.12 and not top_view:
 		var n := _next_light

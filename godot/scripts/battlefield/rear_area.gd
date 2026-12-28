@@ -24,8 +24,8 @@ var _work_labels: Array[Label3D] = []
 
 
 func _ready() -> void:
-	# The tents and the field guns are a picture laid on the ground
-	# (GroundPieces.camp_picture); the shell boxes, crates and dugouts are models.
+	# The tents, the howitzers and their shells are pictures (GroundPieces);
+	# the shell boxes, crates and dugouts are models.
 	_box(GUNS + Vector2(-40, 30), Vector3(13, 9, 11), Color("#5d4a32"))
 	_box(GUNS + Vector2(-54, 28), Vector3(10, 8, 10), Color("#5d4a32"))
 	# The camp's men at their work (CampCrew).

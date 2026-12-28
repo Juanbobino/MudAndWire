@@ -4,8 +4,8 @@ extends Node3D
 ## a picture of its own in assets/ground (GroundStyle): trodden yards, shell
 ## holes, scorched earth, duckboards and puddles lie on the ground; wire, grass,
 ## sandbags and litter stand up from it. Nothing is painted into the ground, so
-## one new shell hole repaints nothing else. The camp's tents and field guns
-## are here too, as the picture they always were (MapArt.rear_art).
+## one new shell hole repaints nothing else. The camp's tents, howitzers and
+## shells are here too (CAMP_PIECES).
 
 const S := TrenchTerrain.S
 const PIXEL := GroundStyle.PIXEL
@@ -32,9 +32,14 @@ const WIRE_SPAN := Vector2(-364.0, 873.0)
 const GRASS_FRAMES := 8
 const BAG_FRAMES := 3
 const LITTER_FRAMES := 5
-## The part of the map the tents and guns are drawn on, on the ground's grid.
-const CAMP_AREA := Rect2(-180, 40, 200, 440)
-const CAMP_SCALE := 1.4
+## What stands in the camp: where, and how many of its picture's rows lie on
+## the ground before that point (`below` in make_ground_textures.py).
+const CAMP_PIECES := {
+	"howitzer": {"at": MapArt.FIELD_GUNS, "below": 28},
+	"shells": {"at": [Vector2(-137, 303)], "below": 6},
+	"tent": {"at": [RearArea.OFFICERS], "below": 52},
+	"tent_hospital": {"at": [RearArea.HOSPITAL], "below": 52},
+}
 
 const HEAD := "
 shader_type spatial;
@@ -70,14 +75,6 @@ void fragment() {
 	}
 	ALBEDO = sum.rgb / max(sum.a, 0.001) * tint;
 	ALPHA = sum.a;
-}
-"
-## The camp's own picture, with the light in the bands it always had.
-const PAINTED := "
-void fragment() {
-	vec4 c = texture(picture, UV);
-	ALBEDO = c.rgb * (floor(shade * 12.0 + 0.5) / 12.0) * tint;
-	ALPHA = c.a;
 }
 "
 ## A ribbon of boards, laid level across. Water standing in the trench covers
@@ -127,6 +124,10 @@ void fragment() {
 "
 ## The same again, unseen: only how near it is, for what is drawn after it.
 const STANDING_DEPTH := "
+uniform vec3 back = vec3(0.0);
+void vertex() {
+	VERTEX -= back;
+}
 void fragment() {
 	if (upright(picture, UV).a < 0.35) {
 		discard;
@@ -155,14 +156,15 @@ func _ready() -> void:
 	_add("shadow", DRAPED, GroundStyle.LAYER_WAYS, GroundStyle.NEARER_MARKS)
 	for kind in ["duckwalk", "stairs", "boards"]:
 		_add(kind, RIBBON, GroundStyle.LAYER_BOARDS, 0.0)
-	_add("camp", PAINTED, GroundStyle.LAYER_CAMP, GroundStyle.NEARER_CAMP)
-	for kind in ["wire", "grass", "bags", "litter"]:
-		_add(kind, STANDING, GroundStyle.LAYER_STANDING, 0.0)
+	for kind in CAMP_PIECES.keys() + ["wire", "grass", "bags", "litter"]:
+		_add(kind, STANDING, GroundStyle.LAYER_CAMP if kind in CAMP_PIECES else GroundStyle.LAYER_STANDING, 0.0)
 		var depth := ShaderMaterial.new()
 		depth.shader = Shader.new()
 		depth.shader.code = HEAD % [", depth_draw_always", "filter_nearest_mipmap"] + GroundStyle.UPRIGHT + STANDING_DEPTH
 		depth.render_priority = GroundStyle.LAYER_STANDING_DEPTH
 		depth.set_shader_parameter("picture", GroundStyle.texture(kind))
+		if kind in CAMP_PIECES:
+			depth.set_shader_parameter("back", GroundStyle.facing().z * (GroundStyle.NEARER_CAMP - GroundStyle.NEARER_CAMP_DEPTH))
 		_materials[kind].next_pass = depth
 
 
@@ -172,16 +174,13 @@ func _add(kind: String, body: String, layer: int, nearer: float) -> void:
 	match body:
 		RIBBON:
 			hint += ", repeat_enable"
-		PAINTED:
-			modes += ", blend_premul_alpha"
-			hint = "filter_linear, repeat_disable"
-	var shared: String = {DRAPED: TrenchTerrain.SHAPE, PAINTED: TrenchTerrain.SHAPE, RIBBON: GroundStyle.SNAP, STANDING: GroundStyle.UPRIGHT}.get(body, "")
+	var shared: String = {DRAPED: TrenchTerrain.SHAPE, RIBBON: GroundStyle.SNAP, STANDING: GroundStyle.UPRIGHT}.get(body, "")
 	var shader := Shader.new()
 	shader.code = HEAD % [modes, hint] + shared + body
 	var material := ShaderMaterial.new()
 	material.shader = shader
 	material.render_priority = layer
-	material.set_shader_parameter("picture", camp_picture() if kind == "camp" else GroundStyle.texture(kind))
+	material.set_shader_parameter("picture", GroundStyle.texture(kind))
 	if body != STANDING:
 		GroundStyle.set_camera(material)
 		material.set_shader_parameter("nearer", nearer)
@@ -304,21 +303,104 @@ static func _reach(name: String) -> Vector2:
 	return GroundStyle.texture(name).get_size() * PIXEL / 2.0
 
 
-## The tents and the field guns with their shadows, exactly as they were when
-## they were part of the painted ground: same drawing, same scale, same light.
-static func camp_picture() -> Texture2D:
-	var r := CAMP_AREA
-	var picture := Image.new()
-	picture.load_svg_from_string("<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"%s %s %s %s\" width=\"%d\" height=\"%d\">%s</svg>" % [
-		r.position.x, r.position.y, r.size.x, r.size.y, roundi(r.size.x * CAMP_SCALE), roundi(r.size.y * CAMP_SCALE), MapArt.rear_art()], 1.0)
-	picture.convert(Image.FORMAT_RGBA8)
-	picture.premultiply_alpha()
-	return ImageTexture.create_from_image(picture)
-
-
+## The howitzers, the shells and the tents, and the trodden ground round them.
 func _camp() -> void:
-	_nodes.camp.mesh = _join([_drape(CAMP_AREA.get_center(), CAMP_AREA.size / 2.0)])
+	for kind in CAMP_PIECES:
+		_nodes[kind].mesh = _camp_mesh(kind, GroundStyle.texture(kind).get_size(), CAMP_PIECES[kind].below)
 	_nodes.yard.mesh = _join(MapArt.CAMP.map(func(at): return _drape(at + Vector2(-1, 2), _reach("yard"))))
+
+
+## Every piece of one kind: standing from its place up, and lying forward along
+## the ground below it, so that a man passes before it or behind it by where
+## his feet are. From the camera both parts are one flat picture.
+static func _camp_mesh(kind: String, size: Vector2, below: int) -> ArrayMesh:
+	var tool := _tool()
+	var view := GroundStyle.facing()
+	var cell := PIXEL * S
+	for p: Vector2 in CAMP_PIECES[kind].at:
+		var foot := TrenchTerrain.world(p.x, p.y, TrenchTerrain.height_at(p))
+		var middle := view.x * snappedf(foot.dot(view.x), cell) + view.y * snappedf(foot.dot(view.y), cell) \
+			+ view.z * (foot.dot(view.z) + GroundStyle.NEARER_CAMP)
+		var wide := view.x * size.x * cell / 2.0
+		var rows := [-below, 0, size.y - below]
+		for k in 2:
+			var ends := []
+			for row in [rows[k], rows[k + 1]]:
+				# The ground comes this much nearer for every bit further down.
+				var near: float = maxf(0.0, -row) * cell / tan(CameraRig.ELEVATION)
+				ends.append([middle + view.y * row * cell + view.z * near, 1.0 - (row + below) / size.y])
+			for c in [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]]:
+				tool.set_uv(Vector2(c[0], ends[c[1]][1]))
+				tool.add_vertex(ends[c[1]][0] + wide * (c[0] * 2 - 1))
+	return tool.commit()
+
+
+## How wide the yellow line round a chosen piece is, in pixels.
+const LINE := 2
+static var _lines := {}
+var _line_nodes := {}
+
+
+## A yellow line round the chosen pieces of the camp, as round a chosen man.
+func highlight(kinds: Array) -> void:
+	for kind in CAMP_PIECES:
+		var on: bool = kind in kinds
+		if on and not _line_nodes.has(kind):
+			var material := ShaderMaterial.new()
+			material.shader = Shader.new()
+			material.shader.code = HEAD % [", depth_draw_never", "filter_nearest_mipmap"] + GroundStyle.UPRIGHT + STANDING
+			material.render_priority = GroundStyle.LAYER_STANDING
+			material.set_shader_parameter("picture", _line_round(kind))
+			var node := MeshInstance3D.new()
+			node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
+			node.material_override = material
+			var size := GroundStyle.texture(kind).get_size() + Vector2.ONE * LINE * 2
+			node.mesh = _camp_mesh(kind, size, CAMP_PIECES[kind].below + LINE)
+			add_child(node)
+			_line_nodes[kind] = node
+		elif not on and _line_nodes.has(kind):
+			_line_nodes[kind].queue_free()
+			_line_nodes.erase(kind)
+
+
+## The line alone: the clear pixels within LINE of the picture's solid ones.
+static func _line_round(kind: String) -> Texture2D:
+	var colour: Color = SoldierView.SELECT_COLOURS.get(UserSettings.colour_mode, SoldierView.SELECT_COLOURS.off)
+	var key := kind + colour.to_html()
+	if not _lines.has(key):
+		var picture := GroundStyle.image(kind)
+		var w := picture.get_width()
+		var h := picture.get_height()
+		var out := Image.create(w + LINE * 2, h + LINE * 2, false, Image.FORMAT_RGBA8)
+		for y in h:
+			for x in w:
+				if picture.get_pixel(x, y).a > 0.9:
+					out.fill_rect(Rect2i(x, y + 1, LINE * 2 + 1, LINE * 2 - 1), colour)
+					out.fill_rect(Rect2i(x + 1, y, LINE * 2 - 1, LINE * 2 + 1), colour)
+		# Kept only where the open ground reaches it: none between the spokes.
+		var solid := BitMap.new()
+		solid.create(out.get_size())
+		for y in h:
+			for x in w:
+				solid.set_bit(x + LINE, y + LINE, picture.get_pixel(x, y).a > 0.9)
+		var open := BitMap.new()
+		open.create(out.get_size())
+		open.set_bit(0, 0, true)
+		var next: Array[Vector2i] = [Vector2i.ZERO]
+		while not next.is_empty():
+			var p: Vector2i = next.pop_back()
+			for step in [Vector2i.LEFT, Vector2i.RIGHT, Vector2i.UP, Vector2i.DOWN]:
+				var q: Vector2i = p + step
+				if Rect2i(Vector2i.ZERO, out.get_size()).has_point(q) and not solid.get_bitv(q) and not open.get_bitv(q):
+					open.set_bitv(q, true)
+					next.append(q)
+		for y in out.get_height():
+			for x in out.get_width():
+				if not open.get_bit(x, y):
+					out.set_pixel(x, y, Color(colour, 0.0))
+		out.generate_mipmaps()
+		_lines[key] = ImageTexture.create_from_image(out)
+	return _lines[key]
 
 
 func _craters() -> void:

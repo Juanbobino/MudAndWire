@@ -32,7 +32,6 @@ const MONTHS: Array[String] = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", 
 const FULL_MONTHS: Array[String] = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"]
 const DAYS: Array[String] = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"]
 const MONTH_LENGTHS: Array[int] = [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
-const HOSPITAL := Vector2(-82, 425)
 
 var G: Dictionary:
 	get:
@@ -243,11 +242,8 @@ func process_calendar_events(day: int) -> void:
 ## Ports supplyDeliveryPath(): from the hospital road up a rear trench into the reserve line.
 func delivery_path(side: String) -> Array:
 	var y := 80.0 if side == "top" else 470.0
-	var pts: Array = [HOSPITAL, Vector2(-105, 425)]
-	if side == "top":
-		pts += [Vector2(-105, 95), Vector2(-82, 80), Vector2(-60, 80), Vector2(-36, 90), Vector2(0, 90), Vector2(22, 80)]
-	else:
-		pts += [Vector2(-105, 455), Vector2(-82, 470), Vector2(-60, 470), Vector2(-36, 480), Vector2(0, 480), Vector2(22, 470)]
+	var pts: Array = Array(Duties.REAR_TOP if side == "top" else Duties.REAR_BOTTOM)
+	pts.reverse()
 	pts += Game.trench_route_points(0, y, 258.0)
 	return pts
 

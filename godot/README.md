@@ -88,13 +88,13 @@ godot --path godot -- --capture=/tmp/shot.png --select=1 --move=2
 | `scripts/autoload/sound.gd` | Battle sound: the original recordings plus the original's synthesised noises and tones, ambient beds, panning, and the company wireless (Morse and the radio song) |
 | `scripts/battlefield/terrain.gd` | The original's relief (trench strokes and rear ramps sampled into a height grid) with its per-vertex light, laid with pixel art earth chosen by its shape |
 | `scripts/battlefield/ground_style.gd`, `ground_pieces.gd` | The shared settings of the field's pixel art; everything that lies or stands on the ground, each kind with its own picture |
-| `scripts/battlefield/map_art.gd` | Where things run and lie, by the original's numbers (connections, saps, shell holes, damage, gaps in the wire), and the SVG of the tents and field guns |
+| `scripts/battlefield/map_art.gd` | Where things run and lie, by the original's numbers (connections, saps, shell holes, damage, gaps in the wire), and the places of the field guns |
 | `scripts/battlefield/soldier_view.gd` | Soldier sprites from the original sheets, shadow, selection ring, and the cigarette smoke of a man at ease |
 | `scripts/battlefield/trench_flag.gd` | Ownership flags with a wind-driven cloth shader |
 | `scripts/battlefield/camera_rig.gd` | Orthographic camera at the original 2.5D angle (10° turn, 52° elevation) |
 | `scripts/battlefield/combat_effects.gd` | Tracers, muzzle flashes, impact dust, grenades, the fallen and barbed wire |
 | `scripts/battlefield/ordnance_effects.gd` | Shells in flight, gun flashes, shell bursts, craters, smoke and gas clouds, Very lights, trench lamps at night |
-| `scripts/battlefield/rear_area.gd` | 3D field guns, shell boxes and dugouts; rear crews and labels (officers, cannons, hospital); works-in-progress labels |
+| `scripts/battlefield/rear_area.gd` | 3D shell boxes and dugouts; rear crews and labels (officers, cannons, hospital); works-in-progress labels |
 | `scripts/battlefield/machine_guns.gd` | The machine-gun sprites in their emplacements, dimmed while uncrewed |
 | `scripts/battlefield/trench_props.gd` | Models built into the trenches: the scaling ladders on the fire steps, and the trench upgrades (sandbag parapet, timber revetments, plank landings) |
 | `scripts/battlefield/atmosphere_overlay.gd` | Rain and overcast light, distant shellbursts, shells overhead, the spotter plane; schedules the ambient sounds |

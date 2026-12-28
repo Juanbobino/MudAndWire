@@ -19,7 +19,8 @@ const LAYER_YARD := -9
 const LAYER_MARKS := -8
 const LAYER_WAYS := -7
 const LAYER_BOARDS := -6
-## The tents and the field guns, painted as they always were (MapArt.rear_art).
+## The howitzers, their shells and the tents: under the wire and grass, over
+## the boards that lead to them.
 const LAYER_CAMP := -5
 ## Wire, grass, bags and litter: first their look, then how near they are, so
 ## that a man behind them is behind them.
@@ -31,7 +32,10 @@ const LAYER_TREES := -1
 ## into it, in world units. The view is orthographic: nothing moves on screen.
 const NEARER_MARKS := 0.015
 const NEARER_BOARDS := 0.03
-const NEARER_CAMP := 0.045
+const NEARER_CAMP := 0.15
+## How near they count as being, to the men and what else stands round them:
+## little nearer than the ground they stand on, so a man at a door is before it.
+const NEARER_CAMP_DEPTH := 0.05
 const NEARER_STANDING := 0.15
 
 static var _textures := {}

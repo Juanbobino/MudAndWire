@@ -13,6 +13,7 @@ import os
 import sys
 import numpy as np
 from PIL import Image
+import pixel_models as models
 
 OUT = os.path.join(os.path.dirname(__file__), "..", "assets", "ground")
 
@@ -33,6 +34,15 @@ PALETTE = {
     "split": ["#5d4c36", "#7d6c50", "#a6946f", "#bfae87"],
     "leaf": ["#272d1a", "#363f24", "#465130", "#57643a", "#6b7647", "#7f8855"],
     "sack": ["#33291d", "#4d402d", "#65563b", "#7a6947", "#8d7a54", "#9c8963"],
+    "olive": ["#211f16", "#343223", "#4a4830", "#605d3f", "#777351", "#8e8966"],
+    "gunmetal": ["#15150f", "#1f211c", "#2b2e27", "#3a3e35", "#4c5147", "#646a5f"],
+    "iron": ["#1c1a15", "#28251f", "#363129", "#474036", "#5a5144", "#6d6353"],
+    "brass": ["#3f321c", "#594626", "#735b32", "#8b7040", "#a08450", "#b39761"],
+    "canvas": ["#3a3223", "#554b36", "#6d6148", "#857857", "#9a8c69", "#aea07b"],
+    "shade": ["#14110c", "#1a1610", "#221d15", "#2a241a", "#322b1f", "#3a3224"],
+    "rope": ["#3f3525", "#5a4c35", "#75654a", "#8e7c5c", "#a08d6b", "#b09d79"],
+    "cloth": ["#7a705a", "#938870", "#aca085", "#c0b496", "#cec3a5", "#d8ceb2"],
+    "red": ["#4a1c18", "#63251f", "#7c2f27", "#8f3a30", "#9c453a", "#a85146"],
     "ash": ["#17130f", "#1f1a15", "#29221c", "#332a22"],
 }
 
@@ -671,8 +681,33 @@ def log():
     return sheet_of(out)
 
 
+def model(shape, size, below, yaw=0.0):
+    return models.render(shape, PALETTE, size, below, yaw)
+
+
+def howitzer():
+    """The battery's gun, pointing along the map toward the enemy."""
+    return model(models.howitzer, (156, 92), 28, np.radians(10))
+
+
+def shells():
+    """Shells stood ready by the boxes."""
+    return model(models.shells, (40, 24), 6)
+
+
+def tent():
+    """The officers' bell tent."""
+    return model(models.bell, (150, 128), 52)
+
+
+def tent_hospital():
+    """The hospital's, with the red cross."""
+    return model(lambda p: models.bell(p, True), (150, 128), 52)
+
+
 ALL = [dirt, mud, bank, floor, spoil, wall, wall_side, boards, crater, crater_wet, shadow, wire, grass,
-       yard, pad, scorch, pit, puddle, duckwalk, stairs, bags, litter, snag, stump, tree, bush, log]
+       yard, pad, scorch, pit, puddle, duckwalk, stairs, bags, litter, snag, stump, tree, bush, log,
+       howitzer, shells, tent, tent_hospital]
 
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)

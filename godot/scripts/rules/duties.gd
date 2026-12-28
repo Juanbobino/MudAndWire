@@ -39,12 +39,14 @@ const FILL_ENEMY := 1.0 / 500.0
 ## MW_REST: how long men sleep, and how long they take to wake.
 const REST := {"frontMin": 20.0, "frontMax": 42.0, "rearMin": 100.0, "rearMax": 180.0, "wakeFront": 4.0, "wakeDugout": 6.0}
 const REST_ROLES: Array[String] = ["sleep", "waking", "restTravel"]
-const HOSPITAL := Vector2(-82, 425)
+## The door of the hospital tent (CampCrew.DOOR): the ways there go round the
+## tents and the guns, never over them.
+const HOSPITAL := Vector2(-78, 452)
 ## The rear communication trenches from trench 0 to the hospital tent.
-const REAR_TOP: Array[Vector2] = [Vector2(22, 80), Vector2(0, 90), Vector2(-36, 90), Vector2(-60, 80),
-	Vector2(-82, 80), Vector2(-105, 95), Vector2(-105, 425), Vector2(-82, 425)]
+const REAR_TOP: Array[Vector2] = [Vector2(22, 80), Vector2(0, 90), Vector2(-36, 90),
+	Vector2(-34, 461), Vector2(-78, 463), HOSPITAL]
 const REAR_BOTTOM: Array[Vector2] = [Vector2(22, 470), Vector2(0, 480), Vector2(-36, 480), Vector2(-60, 470),
-	Vector2(-82, 470), Vector2(-105, 455), Vector2(-105, 425), Vector2(-82, 425)]
+	Vector2(-78, 467), HOSPITAL]
 
 var G: Dictionary:
 	get:

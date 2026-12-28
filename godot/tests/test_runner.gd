@@ -644,7 +644,7 @@ func _test_rat_chase() -> void:
 
 
 ## Every kind of piece has its picture and is laid, a change lays again only
-## what it touches, and the tents and guns are drawn as they always were.
+## what it touches, and a chosen gun or tent gets its line.
 func _test_ground_pieces() -> void:
 	Game.new_game("classic", "line")
 	var G := Game.G
@@ -656,12 +656,12 @@ func _test_ground_pieces() -> void:
 	var pieces := GroundPieces.new()
 	add_child(pieces)
 	pieces.refresh()
-	for name in GroundStyle.MATERIALS + pieces._nodes.keys().filter(func(k): return k != "camp") + LandscapeView.FRAMES.keys():
+	for name in GroundStyle.MATERIALS + pieces._nodes.keys() + LandscapeView.FRAMES.keys():
 		check(ResourceLoader.exists(GroundStyle.FOLDER + name + ".png"), "the picture of %s is there" % name)
 	var laid := func(kind: String) -> int:
 		var mesh: Mesh = pieces._nodes[kind].mesh
 		return 0 if mesh == null or mesh.get_surface_count() == 0 else mesh.surface_get_array_len(0)
-	for kind in ["camp", "yard", "crater", "crater_wet", "shadow", "duckwalk", "stairs", "boards", "puddle", "pad", "wire", "grass", "litter"]:
+	for kind in GroundPieces.CAMP_PIECES.keys() + ["yard", "crater", "crater_wet", "shadow", "duckwalk", "stairs", "boards", "puddle", "pad", "wire", "grass", "litter"]:
 		check(laid.call(kind) > 0, "%s is laid" % kind)
 	for kind in ["scorch", "pit", "bags"]:
 		check(laid.call(kind) == 0, "no %s before the fighting" % kind)
@@ -675,17 +675,17 @@ func _test_ground_pieces() -> void:
 	Game.combat.destroy_gun(2)
 	pieces.refresh()
 	check(laid.call("scorch") > 0, "the earth is burnt where a gun was destroyed")
-	for kind in ["camp", "yard", "crater", "shadow", "boards", "grass"]:
+	for kind in GroundPieces.CAMP_PIECES.keys() + ["yard", "crater", "shadow", "boards", "grass"]:
 		check(pieces._nodes[kind].mesh == before[kind], "cut wire and a lost gun leave the %s alone" % kind)
 	G.trenches[3].captured = true
 	G.trenches[3].consol = 100.0
 	G.F = 3
 	pieces.refresh()
 	check(laid.call("bags") > 0, "a captured trench is bagged as it is made ours")
-	var picture := GroundPieces.camp_picture().get_image()
-	check(picture.get_size() == Vector2i(280, 616), "the tents and guns keep their scale")
-	var roof := (Vector2(-95, 80) - GroundPieces.CAMP_AREA.position) * GroundPieces.CAMP_SCALE
-	check(picture.get_pixelv(Vector2i(roof)).a > 0.99, "the officers' tent stands where it stood")
+	pieces.highlight(["howitzer"])
+	check(pieces._line_nodes.keys() == ["howitzer"], "the chosen guns alone have a line round them")
+	pieces.highlight([])
+	check(pieces._line_nodes.is_empty(), "the line goes with the choice")
 	for t in Game.landscape.trees():
 		var drawn := LandscapeView._picture(t)
 		check(drawn.top > 0 and drawn.image.get_width() > 4, "a %s has its picture" % t.kind)
@@ -2686,7 +2686,7 @@ func _test_camp_crew() -> void:
 						var box := Rect2(centre - CampCrew.TENT_HALF, CampCrew.TENT_HALF * 2.0).grow(-0.5)
 						for i in range(1, 20):
 							var p: Vector2 = at.lerp(q, i / 20.0)
-							if box.has_point(p) and absf(p.x - centre.x) > 1.0:
+							if box.has_point(p) and absf(p.x - centre.x - CampCrew.DOOR.x) > 1.0:
 								over += 1
 					at = q
 	check(over == 0, "the camp men walk round the tents and go in by the door (%d steps over a tent)" % over)

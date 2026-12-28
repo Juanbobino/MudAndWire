@@ -13,17 +13,22 @@ const SCALE := 0.75
 const PACE := 14.0
 const STRIDE := SoldierView.STRIDE * SCALE
 
-## The guns' painted places (MapArt.FIELD_GUNS) and the shell boxes by them.
-const GUN_A := Vector2(-103, 243)
-const GUN_B := Vector2(-93, 280)
+## The guns' places and the shell boxes by them.
+const GUN_A: Vector2 = MapArt.FIELD_GUNS[0]
+const GUN_B: Vector2 = MapArt.FIELD_GUNS[1]
+## The mouth of the raised barrel: how far ahead of the gun's place, and how
+## high to be drawn where the picture has it (map units); and the way it points.
+const MUZZLE := 22.0
+const MUZZLE_HIGH := 35.7
+const AIM := Vector3(0.81, 0.58, 0.0)
 const SHELL_BOX := Vector2(-118, 293)
 const OFFICERS := RearArea.OFFICERS
 const HOSPITAL := RearArea.HOSPITAL
-## The ground each tent stands on, its guy ropes included (MapArt.angled_tent_art:
-## 64 by 38, ropes out to 41 by 25, and room for a man before its face): no
-## one walks across it, only round its front, and in or out by the door at the middle of its near face.
+## The ground each tent stands on, its guy ropes included, and room for a man
+## before it: no one walks across it, only round its front, and in or out by
+## the door, a little to the right of the middle of its near side.
 const TENT_HALF := Vector2(47, 34)
-const DOOR := Vector2(0, 21)
+const DOOR := Vector2(4, 27)
 
 var ground: Callable
 var effects: CombatEffects
@@ -47,14 +52,14 @@ func _ready() -> void:
 # "carry" shows what he carries while it lasts.
 
 func _add_gunner(gun: Vector2, index: int) -> void:
-	var breech := gun + Vector2(-14, 6)
+	var breech := gun + Vector2(-16, 9)
 	var tasks := {
 		"fetch a shell": [{"to": SHELL_BOX + Vector2(0, index * 6)}, {"pose": "gunner", "time": 1.6, "flip": true},
 			{"to": breech, "carry": "shell"}, {"pose": "gunner", "time": 1.2, "carry": "shell"}],
 		"ram the shell home": [{"to": breech}, {"pose": "work/dig", "time": 4.0}],
-		"lay the gun": [{"to": gun + Vector2(-6, 10)}, {"pose": "gunner", "time": 5.0}],
-		"swab the barrel": [{"to": gun + Vector2(50, 4)}, {"pose": "work/dig", "time": 4.5, "flip": true}],
-		"check the wheels": [{"to": gun + Vector2(-2, 15)}, {"pose": "work/hammer", "time": 3.4}, {"pose": "gunner", "time": 1.6}],
+		"lay the gun": [{"to": gun + Vector2(-9, 13)}, {"pose": "gunner", "time": 5.0}],
+		"swab the barrel": [{"to": gun + Vector2(33, 4)}, {"pose": "work/dig", "time": 4.5, "flip": true}],
+		"check the wheels": [{"to": gun + Vector2(-8, 16)}, {"pose": "work/hammer", "time": 3.4}, {"pose": "gunner", "time": 1.6}],
 	}
 	_add_man("gunner %d" % (index + 1), breech, tasks, index)
 
@@ -233,7 +238,7 @@ func _watch_battery() -> void:
 	var gun := GUN_A if _next_gun == 0 else GUN_B
 	_next_gun = 1 - _next_gun
 	if effects != null:
-		effects.cannon_blast(_at(gun + Vector2(47, 0), 18.0 * S), Vector2(gun.x + 47, gun.y))
+		effects.cannon_blast(_at(gun + Vector2(MUZZLE, 0), MUZZLE_HIGH * S), Vector2(gun.x + MUZZLE, gun.y), AIM)
 	for m in men:
 		# Everyone ducks from the blast where he stands...
 		var duck := [{"pose": "gunner", "time": 1.3}]
