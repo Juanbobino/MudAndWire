@@ -2,6 +2,8 @@
 
 ## Second suggestions: thin soldiers
 
+Also looked at and turned down: the game keeps the soldiers it has.
+
 Built like the men in the game: the same height, narrow body, stick legs, dark
 line and pale face. `thin_overview.png` shows them after the two now in the
 game, `thin_on_the_field.png` on the battlefield. Only standing so far: each
