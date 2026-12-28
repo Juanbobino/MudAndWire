@@ -17,6 +17,8 @@ signal game_over(text: String, won: bool)
 ## A sound the battle makes: kind as in soundPlay(), at map x, fired by side.
 signal sound_event(kind: String, x: float, side: int)
 signal craters_changed
+## Something wanted in the sky now: "spotter" or "dogfight" (Sandbox).
+signal sky_requested(what: String)
 ## The evening dispatch is read at seven (Command.evening_dispatch).
 const DISPATCH_MINUTE := 19.0 * 60.0
 

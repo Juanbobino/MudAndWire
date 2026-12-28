@@ -5,7 +5,7 @@ extends RefCounted
 ## run() does one and says what happened. The toggles keep our men alive,
 ## hold the enemy back unless told, and stop the game from ending.
 
-const SECTIONS: Array[String] = ["Toggles", "Time", "Weather", "Enemy", "Company", "Night work", "Prisoners", "Campaign"]
+const SECTIONS: Array[String] = ["Toggles", "Time", "Weather", "Enemy", "Fighting", "Trenches", "Company", "Night work", "Prisoners", "Campaign"]
 
 ## id: [section, label]
 const ACTIONS := {
@@ -20,6 +20,8 @@ const ACTIONS := {
 	"storm": ["Weather", "Thunderstorm"],
 	"fog": ["Weather", "Mist"],
 	"clear": ["Weather", "Clear skies"],
+	"spotter": ["Weather", "Spotter plane"],
+	"dogfight": ["Weather", "Dogfight"],
 	"wind": ["Weather", "Turn the wind"],
 	"flare": ["Weather", "Fire a Very light"],
 	"enemy_flare": ["Weather", "Enemy flare"],
@@ -36,6 +38,24 @@ const ACTIONS := {
 	"barrage": ["Enemy", "Bombardment"],
 	"gas": ["Enemy", "Gas attack"],
 	"reinforce": ["Enemy", "Enemy reinforcements"],
+	"our_assault": ["Fighting", "Our men go over now"],
+	"fight_ours": ["Fighting", "Fight in our trench"],
+	"fight_theirs": ["Fighting", "Fight in their trench"],
+	"fight_won": ["Fighting", "We win the fight"],
+	"fight_lost": ["Fighting", "They win the fight"],
+	"gun_ours": ["Fighting", "Blow up our front gun"],
+	"gun_theirs": ["Fighting", "Blow up their front gun"],
+	"guns_mend": ["Fighting", "Mend every gun"],
+	"their_wire": ["Fighting", "Their wire cut down"],
+	"break_trench": ["Trenches", "Break our front trench"],
+	"cut_links": ["Trenches", "Cut the connections"],
+	"mud": ["Trenches", "Water: muddy"],
+	"flood": ["Trenches", "Water: flooded"],
+	"dry": ["Trenches", "Water: dry"],
+	"works_now": ["Trenches", "Finish works now"],
+	"works_all": ["Trenches", "Build all works"],
+	"dig_in": ["Trenches", "Dig in +25%"],
+	"mend_all": ["Trenches", "Repair everything"],
 	"morale_up": ["Company", "Morale +15"],
 	"morale_down": ["Company", "Morale −15"],
 	"half": ["Company", "Half rations"],
@@ -47,6 +67,16 @@ const ACTIONS := {
 	"wound_front": ["Company", "Wound a front-line man"],
 	"replacements": ["Company", "Replacements arrive"],
 	"rats": ["Company", "Rats in the stores"],
+	"rat_chase": ["Company", "A man chases a rat"],
+	"cards": ["Company", "A game of cards"],
+	"mutiny": ["Company", "Mutiny"],
+	"desert": ["Company", "A man deserts"],
+	"walks_out": ["Company", "A man walks out alone"],
+	"tired": ["Company", "Men exhausted"],
+	"rested": ["Company", "Men rested"],
+	"worn": ["Company", "Masks and kit worn out"],
+	"heal": ["Company", "Heal the wounded"],
+	"wagon": ["Company", "Supply party arrives"],
 	"sap_more": ["Night work", "Sap +10%"],
 	"sap_full": ["Night work", "Sap fully dug"],
 	"sap_none": ["Night work", "Fill in the sap"],
@@ -58,7 +88,12 @@ const ACTIONS := {
 	"no_quarter": ["Prisoners", "No-quarter week"],
 	"standing_up": ["Campaign", "Standing +15"],
 	"standing_down": ["Campaign", "Standing −15"],
+	"trust_up": ["Campaign", "Battalion trust +15"],
+	"trust_down": ["Campaign", "Battalion trust −15"],
 	"order": ["Campaign", "New Battalion order"],
+	"op_friendly": ["Campaign", "Our offensive nearby"],
+	"op_enemy": ["Campaign", "Enemy offensive nearby"],
+	"dispatch": ["Campaign", "Evening dispatch"],
 	"take_trench": ["Campaign", "Take the next enemy trench"],
 	"lose_trench": ["Campaign", "Lose our front trench"],
 	"relief": ["Campaign", "End the tour (relief)"],
@@ -137,6 +172,69 @@ func _top_up(n: int) -> void:
 		Game.mk(1, G.F + 1)
 
 
+## The same for our own front line.
+func _top_up_ours(n: int) -> void:
+	for i in maxi(0, n - _front_men().size()):
+		Game.mk(0, G.F)
+	Game.settle_friendly_billets()
+
+
+## A wave sent over at once, by us (0) or by them (1), and if `there` already
+## in the other's trench and fighting. Says what happened, or why not.
+func _wave(side: int, there: bool) -> String:
+	if G.F >= 5 or G.F < 0:
+		return "there is no enemy trench in front of us."
+	if G.assault[0] != null or G.assault[1] != null or G.attackPending:
+		return "an assault is already under way."
+	_top_up(5)
+	_top_up_ours(6)
+	var men: Array = (_front_men() if side == 0 else _enemy_line()).slice(0, 6 if side == 0 else 5)
+	if side == 0:
+		Game.set_selection([])
+	Game.combat.launch(side, men.map(func(s): return s.id))
+	if there:
+		G.assault[side].pos = 1.0
+		Game.combat.begin_trench_fight(side, G.assault[side])
+	return ""
+
+
+## Ends the fight for a trench: we win it, or they do.
+func _end_fight(we_win: bool) -> String:
+	var a = Game.fight.going_on()
+	if a == null:
+		return "there is no trench fight going on. Start one first."
+	if we_win == (int(a.side) == 0):
+		if a.side == 0 and int(a.to) >= 5 or a.side == 1 and int(a.to) < 1:
+			return "that would be the end of the game."
+		Game.combat.trench_won(a.side, a)
+	else:
+		Game.combat.withdraw_from_trench(a.side, a)
+	return "we win the fight." if we_win else "the enemy wins the fight."
+
+
+## An enemy shell that lands just where it is sent.
+func _shell_at(at: Vector2, trench := -1) -> void:
+	var sh := Game.artillery._enemy_shell(at.x, at.y)
+	sh.tx = at.x
+	sh.ty = at.y
+	Game.artillery.classify(sh)
+	if trench >= 0:
+		# A row where a connection runs along the trench counts as the trench.
+		sh.kind = "trench"
+		sh.idx = trench
+	Game.artillery.fire(sh)
+
+
+func _water(level: float) -> void:
+	for t in Config.XS.size():
+		G.trenches[t].water = level
+
+
+## Men with nothing to do in a quiet trench, nearest the front last.
+func _quiet_men() -> Array:
+	return G.men.filter(func(s): return s.alive and s.side == 0 and not s.wounded and s.role == "line" and s.t <= G.F and not Game.life.danger(s))
+
+
 func _set_hour(h: float) -> String:
 	G.dayMinute = h * 60.0
 	return "the clock is set to %s." % Game.clock_text()
@@ -181,6 +279,11 @@ func _run(id: String) -> String:
 			G.fogTarget = 0.0
 			G.fog = 0.0
 			return "the sky clears."
+		"spotter", "dogfight":
+			if Game.is_night() or Game.is_rain() or G.fog >= 0.2:
+				return "nothing flies at night, in rain or in mist. Try noon and clear skies."
+			Game.sky_requested.emit(id)
+			return "a spotter plane comes over." if id == "spotter" else "planes fight high over the lines."
 		"wind":
 			G.wind *= -1
 			return "the wind now blows %s." % ("toward the enemy" if G.wind == 1 else "toward our trenches")
@@ -227,6 +330,91 @@ func _run(id: String) -> String:
 			for i in 4:
 				Game.mk(1, mini(5, G.F + 1))
 			return "four enemy soldiers join their front line."
+		"our_assault", "fight_ours", "fight_theirs":
+			var no := _wave(1 if id == "fight_ours" else 0, id != "our_assault")
+			if no != "":
+				return no
+			return {"our_assault": "our men go over the top.", "fight_ours": "the enemy is in our front trench.", "fight_theirs": "our men are in the enemy front trench."}[id]
+		"fight_won", "fight_lost":
+			return _end_fight(id == "fight_won")
+		"gun_ours", "gun_theirs":
+			var t: int = G.F + (0 if id == "gun_ours" else 1)
+			if t > 5:
+				return "there is no enemy trench in front of us."
+			for gun in Game.combat.guns(t):
+				if not gun.mgDestroyed:
+					Game.combat.destroy_gun(t, gun.index)
+					Game.combat.gun_state(t, gun.index).mgObserved = true
+					return "the machine gun is blown apart."
+			return "no gun is left standing there. Mend the guns first."
+		"guns_mend":
+			for t in Config.XS.size():
+				for gun in Game.combat.guns(t):
+					var g: Dictionary = Game.combat.gun_state(t, gun.index)
+					g.mgDestroyed = false
+					g.mgObserved = false
+					g.mgCondition = 100.0
+					g.mgJam = 0.0
+					g.mgAmmo = g.mgCapacity
+			return "every machine gun stands again, loaded. One that lost its crew needs new men (select them, then More)."
+		"their_wire":
+			if G.F >= 5:
+				return "there is no enemy trench in front of us."
+			G.trenches[G.F + 1].wire = 0.0
+			Game.combat.sync_wire(G.F + 1)
+			return "the enemy's wire is gone."
+		"break_trench":
+			for y in [Game.rnd(130, 220), Game.rnd(290, 390)]:
+				_shell_at(Vector2(Game.trench_x_at(G.F, y), y), G.F)
+			return "two shells come down in our front trench. Repair it from Trench works (R)."
+		"cut_links":
+			if G.F < 1:
+				return "no connection trench is left behind us."
+			for kind in ["top", "bottom"]:
+				_shell_at(Combat.route_point(Game.connection_travel_points(G.F - 1, G.F, kind), 0.5))
+				Game.artillery.damage_route(G.F - 1, kind, 100.0)
+			return "both ways back from the front line are cut."
+		"mud", "flood", "dry":
+			_water({"mud": 45.0, "flood": 90.0, "dry": 0.0}[id])
+			return {"mud": "the trenches are muddy.", "flood": "the trenches flood.", "dry": "the trenches are dry."}[id]
+		"works_now":
+			var n := 0
+			for t in range(0, G.F + 1):
+				var p = G.trenches[t].get("project")
+				if p != null and not p.has("held") and G.adminSeconds >= p.arrivesAt:
+					p.endsAt = G.adminSeconds
+					n += 1
+			Game.duties.process_trench_projects()
+			return "%d works finished." % n if n > 0 else "no working party is at work. Order works (R) and let the men get there first."
+		"works_all":
+			for t in range(0, G.F + 1):
+				var T: Dictionary = G.trenches[t]
+				T.dugout = true
+				T.drain = true
+				T.upgrade = 3
+			G.trenches[G.F].op = true
+			return "our trenches have dugouts, drains, an observation post and their strongest walls."
+		"dig_in":
+			var T: Dictionary = G.trenches[G.F]
+			if T.consol >= 100.0:
+				return "our front trench is dug in. Take an enemy trench first."
+			T.consol = minf(100.0, T.consol + 25.0)
+			return "the captured trench is dug in to %d%%." % roundi(T.consol)
+		"mend_all":
+			for t in range(0, G.F + 1):
+				G.trenches[t].cond = 100.0
+			for i in G.F:
+				if i == 2 and not Game.central_sap_built():
+					continue
+				for kind in ["top", "bottom"]:
+					G.links[i].routes[kind].hp = 100.0
+					G.links[i].routes[kind].dug = true
+				G.links[i].hp = 100.0
+			Game.duties.remove_holes(func(c): return not c.get("old", false))
+			if G.F < 5:
+				G.trenches[G.F].wire = 100.0
+				Game.combat.sync_wire(G.F)
+			return "our trenches, connections and wire are whole again, and the new shell holes filled."
 		"morale_up", "morale_down":
 			var d := 15.0 if id == "morale_up" else -15.0
 			G.sides[0].morale = clampf(G.sides[0].morale + d, 0, 100)
@@ -269,6 +457,61 @@ func _run(id: String) -> String:
 		"rats":
 			Game.campaign.start_rats("Sandbox")
 			return "rats get into the stores."
+		"rat_chase":
+			for s in Game.shuffled(_quiet_men()):
+				if s.get("idle") == null and Game.life.begin_chase(s):
+					return "%s goes after a rat in the %s." % [Game.combat.label(s), Game.tn(s.t)]
+			return "nobody is free to chase a rat: the men must be off duty, in a quiet trench."
+		"cards":
+			var men := _quiet_men().filter(func(s): return s.get("idle") == null and s.t < G.F)
+			for s in men:
+				for m in men:
+					if m.id != s.id and m.t == s.t and absf(Game.pos_of(m).y - Game.pos_of(s).y) < 40.0:
+						Game.life.begin_cards(s, m)
+						return "two men sit down to cards in the %s." % Game.tn(s.t)
+			return "no two men are free side by side in a rear trench."
+		"mutiny":
+			var men := _front_men()
+			if men.size() < 2:
+				return "too few men in the front line."
+			Game.mutiny._mutiny(G.F, men.slice(0, 4))
+			return "men of the front line mutiny."
+		"desert", "walks_out":
+			var men := _front_men()
+			if men.is_empty() or G.F >= 5:
+				return "no fit man in the front line."
+			if id == "desert":
+				Game.mutiny.desert(men[0])
+				return "a man slips away to the rear."
+			Game.mutiny.over_the_top(men[0])
+			return "a man climbs out alone toward the enemy wire."
+		"tired", "rested":
+			for s in G.men:
+				if s.alive and s.side == 0:
+					s.fat = 90.0 if id == "tired" else 0.0
+			return "the men are worn out." if id == "tired" else "the men are rested."
+		"worn":
+			G.sides[0].gasMasks = 20.0
+			G.sides[0].equipment = 25.0
+			return "gas masks are down to 20% and equipment to 25%."
+		"heal":
+			var n := 0
+			for s in G.men:
+				if s.alive and s.side == 0 and s.wounded and s.role == "line":
+					s.wounded = false
+					s.severe = false
+					s.heal = 0.0
+					s.injury = null
+					n += 1
+				elif s.alive and s.side == 0 and s.role == "hospital":
+					s.recoverAt = 0.0
+					n += 1
+			return "%d wounded are well again; those in hospital walk back." % n if n > 0 else "nobody is lying wounded in the trenches or in hospital."
+		"wagon":
+			G.calendarEvents.append({"type": "ammunition", "day": G.dayCount, "status": "expected", "rations": 12.0, "ammo": 20,
+				"rifleRounds": 60, "mgReserve": 60, "grenades": 8, "maskFilters": 20})
+			Game.command.process_calendar_events(G.dayCount)
+			return "a supply party sets out up the rear trench."
 		"sap_more", "sap_full", "sap_none":
 			if G.F != Raids.SAP_FROM:
 				return "the sap can only be dug from the original front line."
@@ -322,6 +565,23 @@ func _run(id: String) -> String:
 		"standing_up", "standing_down":
 			Game.standing.change(15.0 if id == "standing_up" else -15.0, "Sandbox")
 			return "Battalion standing is now %d." % roundi(G.standing)
+		"trust_up", "trust_down":
+			Game.command.trust_change(15.0 if id == "trust_up" else -15.0, "Sandbox")
+			return "Battalion's trust in you is now %d." % roundi(Game.command.support().trust)
+		"op_friendly", "op_enemy":
+			var kind := id.trim_prefix("op_")
+			for op in G.companyEvents.operations:
+				if op.kind == kind and op.status == "active":
+					return "that offensive is already going on."
+			for op in G.companyEvents.operations:
+				if op.kind == kind and op.status == "expected":
+					op.day = G.dayCount
+					Game.campaign.start_operation(op)
+					return "a friendly offensive begins nearby: Battalion asks for an assault." if kind == "friendly" else "the enemy attacks the sector next to ours. Expect more trouble here."
+			return "none is due. Skip a week and try again."
+		"dispatch":
+			G.ui.dispatch = true
+			return "the evening dispatch is read."
 		"order":
 			Game.campaign.receive_order(Game.standing.pick_type())
 			return "a Battalion order arrives."

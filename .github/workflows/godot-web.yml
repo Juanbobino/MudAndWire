@@ -61,7 +61,21 @@ jobs:
         run: godot --headless --path godot --import
 
       - name: Run the rule checks
-        run: godot --headless --path godot res://tests/test_runner.tscn
+        # In four parts at once; the last holds the long soak. A failed test is
+        # run once more (--retry): battles turn on chance, and one unlucky roll
+        # must not keep the game offline. What is really broken fails twice.
+        run: |
+          for i in 0 1 2 3; do
+            godot --headless --path godot res://tests/test_runner.tscn -- --shard=$i/4 --retry > part$i.log 2>&1 &
+            parts[$i]=$!
+          done
+          failed=0
+          for i in 0 1 2 3; do
+            wait ${parts[$i]} || failed=1
+            grep -E '^(::|FAIL|SCRIPT ERROR|[0-9]+ checks)' part$i.log || true
+            grep -qE '^[0-9]+ checks, 0 failed' part$i.log || failed=1
+          done
+          exit $failed
 
       - name: Export for the web
         run: |

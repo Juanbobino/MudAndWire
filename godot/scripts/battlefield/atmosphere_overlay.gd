@@ -61,6 +61,7 @@ var _streaks: Control
 
 
 func _ready() -> void:
+	Game.sky_requested.connect(_send)
 	set_anchors_and_offsets_preset(Control.PRESET_FULL_RECT)
 	mouse_filter = Control.MOUSE_FILTER_IGNORE
 	texture_filter = CanvasItem.TEXTURE_FILTER_NEAREST
@@ -116,6 +117,17 @@ func _k() -> float:
 
 # ---------- schedule (atmosphereStep) ----------
 
+## Puts up a spotter plane, or two planes fighting.
+func _send(what: String) -> void:
+	if what == "dogfight":
+		dogfights.append({"at": clock, "duration": 26.0 + _random.randf() * 12.0,
+			"x": 0.25 + _random.randf() * 0.5, "y": 0.12 + _random.randf() * 0.1,
+			"spin": -1.0 if _random.randf() < 0.5 else 1.0, "loser": _random.randf() < 0.6})
+	else:
+		planes.append({"at": clock, "duration": 18.0 + _random.randf() * 7.0,
+			"direction": -1 if _random.randf() < 0.5 else 1, "height": 0.12 + _random.randf() * 0.35})
+
+
 func _process(delta: float) -> void:
 	if Game.G.is_empty():
 		return
@@ -160,9 +172,7 @@ func _process(delta: float) -> void:
 				_next_shell = clock + 45.0 + _random.randf() * 65.0
 			if clock >= _next_dogfight:
 				if phase != "NIGHT" and not rain and G.fog < 0.2 and dogfights.is_empty():
-					dogfights.append({"at": clock, "duration": 26.0 + _random.randf() * 12.0,
-						"x": 0.25 + _random.randf() * 0.5, "y": 0.12 + _random.randf() * 0.1,
-						"spin": -1.0 if _random.randf() < 0.5 else 1.0, "loser": _random.randf() < 0.6})
+					_send("dogfight")
 				_next_dogfight = clock + 260.0 + _random.randf() * 320.0
 			for fight in dogfights:
 				# Their guns: short bursts, faint, now and then.
@@ -171,8 +181,7 @@ func _process(delta: float) -> void:
 					Sound.ambient("far_guns", (fight.x - 0.5) * 1.4)
 			if clock >= _next_plane:
 				if phase != "NIGHT" and not rain and G.fog < 0.2 and planes.is_empty():
-					planes.append({"at": clock, "duration": 18.0 + _random.randf() * 7.0,
-						"direction": -1 if _random.randf() < 0.5 else 1, "height": 0.12 + _random.randf() * 0.35})
+					_send("spotter")
 				_next_plane = clock + 130.0 + _random.randf() * 160.0
 			for thud in thuds:
 				if thud.at <= clock and not thud.get("done", false):

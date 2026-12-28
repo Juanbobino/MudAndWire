@@ -22,7 +22,7 @@ godot/tools/export_web.sh --serve
 
 This writes `build/web/` and serves it on <http://localhost:8060>. Without `--serve` it only exports. The export preset is `Web` in `godot/export_presets.cfg`; the tests are left out of it.
 
-The **Godot web build** workflow (`.github/workflows/godot-web.yml`) runs the rule checks, builds the web version on every push to `main` that touches `godot/`, attaches the build as the `mud-and-wire-web` artifact, and deploys it to GitHub Pages (set **Settings → Pages → Source** to **GitHub Actions**).
+The **Godot web build** workflow (`.github/workflows/godot-web.yml`) runs the rule checks, builds the web version on every push to `main` that touches `godot/`, attaches the build as the `mud-and-wire-web` artifact, and deploys it to GitHub Pages (set **Settings → Pages → Source** to **GitHub Actions**). If a check fails, nothing is deployed and the online game stays at the last good build; the failed check is named on the run's page. A failed test is run once more first (`--retry`), since battles turn on chance.
 
 ### Controls
 
@@ -48,6 +48,8 @@ The **Godot web build** workflow (`.github/workflows/godot-web.yml`) runs the ru
 | Settings: sound, background effects, colour accessibility, key bindings | **Settings** on the start screen or top right while paused, or `F10` |
 | Close the open menu, then clear the selection | `Esc` |
 | Zoom / pan | Mouse wheel / middle-drag |
+
+**Sandbox** (a game mode on the start screen) is for trying things out: `F9` opens a panel with a button for everything that can happen, from the hour and the weather to trench fights, floods and mutinies. The buttons are listed in `scripts/rules/sandbox.gd` (`Sandbox.ACTIONS`); a new mechanic should get one. The story dispatches belong to the scripted campaign.
 
 Each battle opens with the **Orders of the Week**, the battalion's dispatch for the week; acknowledge it to take command.
 
