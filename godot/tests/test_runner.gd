@@ -682,6 +682,22 @@ func _test_ground_pieces() -> void:
 	G.F = 3
 	pieces.refresh()
 	check(laid.call("bags") > 0, "a captured trench is bagged as it is made ours")
+	# In at the tents' doors: the light goes as he does, and no way there
+	# crosses a tent or a gun.
+	var sill := RearArea.HOSPITAL + Vector2(CampCrew.DOOR.x, CampCrew.SILL)
+	check(CampCrew.door_light(sill) == 1.0 and CampCrew.door_light(sill - Vector2(0, 8)) < 0.8 and CampCrew.door_light(Duties.HOSPITAL) == 0.0,
+		"a man fades into the dark of the tent as he goes in by its door")
+	check(Duties.HOSPITAL == RearArea.HOSPITAL + CampCrew.DOOR, "the wounded are taken in by the door")
+	for way in [Duties.REAR_TOP, Duties.REAR_BOTTOM]:
+		var clear := true
+		for i in range(1, way.size() - 1):
+			for k in 21:
+				var p: Vector2 = way[i - 1].lerp(way[i], k / 20.0)
+				for centre in [RearArea.OFFICERS, RearArea.HOSPITAL]:
+					clear = clear and not Rect2(centre - CampCrew.TENT_HALF, CampCrew.TENT_HALF * 2.0).has_point(p)
+				for gun in MapArt.FIELD_GUNS:
+					clear = clear and not Rect2(gun - Vector2(40, 18), Vector2(68, 36)).has_point(p)
+		check(clear, "the way to the hospital goes round the tents and the guns")
 	pieces.highlight(["howitzer"])
 	check(pieces._line_nodes.keys() == ["howitzer"], "the chosen guns alone have a line round them")
 	pieces.highlight([])

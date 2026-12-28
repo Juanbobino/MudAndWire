@@ -28,7 +28,14 @@ const HOSPITAL := RearArea.HOSPITAL
 ## before it: no one walks across it, only round its front, and in or out by
 ## the door, a little to the right of the middle of its near side.
 const TENT_HALF := Vector2(47, 34)
-const DOOR := Vector2(4, 27)
+## Where a man inside is: straight in through the doorway, out of sight.
+const DOOR := Vector2(4, 4)
+## From its sill, so far before the tent's middle, the dark takes him by
+## degrees until he is lost in it here.
+const SILL := 24.0
+const LOST := 9.0
+## As dark as the inside itself (tent_inside.png).
+const INSIDE := 0.28
 
 var ground: Callable
 var effects: CombatEffects
@@ -58,7 +65,7 @@ func _add_gunner(gun: Vector2, index: int) -> void:
 			{"to": breech, "carry": "shell"}, {"pose": "gunner", "time": 1.2, "carry": "shell"}],
 		"ram the shell home": [{"to": breech}, {"pose": "work/dig", "time": 4.0}],
 		"lay the gun": [{"to": gun + Vector2(-9, 13)}, {"pose": "gunner", "time": 5.0}],
-		"swab the barrel": [{"to": gun + Vector2(33, 4)}, {"pose": "work/dig", "time": 4.5, "flip": true}],
+		"swab the barrel": [{"to": gun + Vector2(27, 1)}, {"pose": "work/dig", "time": 4.5, "flip": true}],
 		"check the wheels": [{"to": gun + Vector2(-8, 16)}, {"pose": "work/hammer", "time": 3.4}, {"pose": "gunner", "time": 1.6}],
 	}
 	_add_man("gunner %d" % (index + 1), breech, tasks, index)
@@ -219,6 +226,26 @@ static func _route(from: Vector2, to: Vector2) -> Array[Vector2]:
 	return via
 
 
+## The light on someone at `p`: 1 in the open, less as he goes in through the
+## doorway of a tent, 0 once he is out of sight.
+static func door_light(p: Vector2) -> float:
+	for centre in [OFFICERS, HOSPITAL]:
+		var in_it: Vector2 = p - centre
+		if absf(in_it.x - DOOR.x) < 12.0 and in_it.y > -6.0 and in_it.y < SILL:
+			return 0.0 if in_it.y < LOST else lerpf(INSIDE, 1.0, (in_it.y - LOST) / (SILL - LOST))
+	return 1.0
+
+
+## Whether `p` is before a tent's door or in it.
+static func at_a_door(p: Vector2) -> bool:
+	return [OFFICERS, HOSPITAL].any(func(c): return absf(p.x - c.x - DOOR.x) < 24.0 and p.y > c.y - 6.0 and p.y < c.y + 46.0)
+
+
+## A colour in that light.
+static func dimmed(colour: Color, share: float) -> Color:
+	return Color(colour.r * share, colour.g * share, colour.b * share, colour.a)
+
+
 ## Whether the straight walk from a to b passes over the box.
 static func _crosses(a: Vector2, b: Vector2, box: Rect2) -> bool:
 	var inner := box.grow(-0.5)
@@ -307,9 +334,10 @@ func _draw_man(m: Dictionary) -> void:
 		sprite.flip_h = m.flip
 		sprite.offset = Vector2(-f.offset.x if m.flip else f.offset.x, f.offset.y)
 	# Gone in through the door, out of sight until he comes out.
-	sprite.visible = m.pose != "inside"
+	var share := door_light(m.at)
+	sprite.visible = m.pose != "inside" and share > 0.0
 	sprite.position = _at(m.at)
-	sprite.modulate = light
+	sprite.modulate = dimmed(light, share)
 	var cue: Sprite3D = m.cue
 	cue.visible = m.carry != "" and sprite.visible
 	if cue.visible:
@@ -318,7 +346,7 @@ func _draw_man(m: Dictionary) -> void:
 		# Held before him at the chest, in the hand on the side he faces.
 		var ahead := 4.5 if m.carry == "shell" else 4.0
 		cue.offset = Vector2(-ahead if m.flip else ahead, 11.0) / 0.9
-		cue.modulate = light
+		cue.modulate = dimmed(light, share)
 
 
 static var _cues := {}

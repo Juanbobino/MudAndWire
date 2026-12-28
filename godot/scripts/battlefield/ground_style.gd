@@ -36,6 +36,8 @@ const NEARER_CAMP := 0.15
 ## How near they count as being, to the men and what else stands round them:
 ## little nearer than the ground they stand on, so a man at a door is before it.
 const NEARER_CAMP_DEPTH := 0.05
+## The tents' canvas and the dark behind it: men pass between the two.
+const NEARER_DOOR := 0.06
 const NEARER_STANDING := 0.15
 
 static var _textures := {}

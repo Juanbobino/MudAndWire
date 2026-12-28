@@ -983,6 +983,20 @@ func set_upright(on: bool) -> void:
 		sprite.render_priority = 1
 
 
+## Before a tent's door and in it he is as near all the way up as at his feet,
+## like the canvas he passes under; he looks the same on screen.
+var _square := false
+func set_square(on: bool) -> void:
+	if on == _square or sprite.billboard != BaseMaterial3D.BILLBOARD_DISABLED:
+		return
+	_square = on
+	if on:
+		sprite.basis = GroundStyle.facing()
+	else:
+		sprite.rotation = Vector3(0.0, CameraRig.YAW, 0.0)
+		sprite.scale = Vector3(1.0, 1.0 / cos(CameraRig.ELEVATION), 1.0)
+
+
 ## A small round texture for the smoke puffs and the cigarette's glow.
 static func _dot_texture() -> Texture2D:
 	if _dot == null:

@@ -33,12 +33,16 @@ const GRASS_FRAMES := 8
 const BAG_FRAMES := 3
 const LITTER_FRAMES := 5
 ## What stands in the camp: where, and how many of its picture's rows lie on
-## the ground before that point (`below` in make_ground_textures.py).
+## the ground before that point (`below` in make_ground_textures.py). A tent's
+## foot is `round`, so many pixels to its side and to its front: the canvas
+## stands on that line, and a man past it is inside, seen through the doorway
+## with the dark (tent_inside) behind him.
 const CAMP_PIECES := {
 	"howitzer": {"at": MapArt.FIELD_GUNS, "below": 28},
 	"shells": {"at": [Vector2(-137, 303)], "below": 6},
-	"tent": {"at": [RearArea.OFFICERS], "below": 52},
-	"tent_hospital": {"at": [RearArea.HOSPITAL], "below": 52},
+	"tent_inside": {"at": [RearArea.OFFICERS, RearArea.HOSPITAL], "below": 52},
+	"tent": {"at": [RearArea.OFFICERS], "below": 52, "round": Vector2(54, 34)},
+	"tent_hospital": {"at": [RearArea.HOSPITAL], "below": 52, "round": Vector2(54, 34)},
 }
 
 const HEAD := "
@@ -157,15 +161,21 @@ func _ready() -> void:
 	for kind in ["duckwalk", "stairs", "boards"]:
 		_add(kind, RIBBON, GroundStyle.LAYER_BOARDS, 0.0)
 	for kind in CAMP_PIECES.keys() + ["wire", "grass", "bags", "litter"]:
-		_add(kind, STANDING, GroundStyle.LAYER_CAMP if kind in CAMP_PIECES else GroundStyle.LAYER_STANDING, 0.0)
+		_add(kind, STANDING, _camp_layer(kind) if kind in CAMP_PIECES else GroundStyle.LAYER_STANDING, 0.0)
 		var depth := ShaderMaterial.new()
 		depth.shader = Shader.new()
 		depth.shader.code = HEAD % [", depth_draw_always", "filter_nearest_mipmap"] + GroundStyle.UPRIGHT + STANDING_DEPTH
 		depth.render_priority = GroundStyle.LAYER_STANDING_DEPTH
 		depth.set_shader_parameter("picture", GroundStyle.texture(kind))
 		if kind in CAMP_PIECES:
-			depth.set_shader_parameter("back", GroundStyle.facing().z * (GroundStyle.NEARER_CAMP - GroundStyle.NEARER_CAMP_DEPTH))
+			var nearer: float = GroundStyle.NEARER_DOOR if kind.begins_with("tent") else GroundStyle.NEARER_CAMP
+			depth.set_shader_parameter("back", GroundStyle.facing().z * maxf(0.0, nearer - GroundStyle.NEARER_CAMP_DEPTH))
 		_materials[kind].next_pass = depth
+
+
+## The dark of the tents is under their canvas.
+static func _camp_layer(kind: String) -> int:
+	return GroundStyle.LAYER_CAMP - (1 if kind == "tent_inside" else 0)
 
 
 func _add(kind: String, body: String, layer: int, nearer: float) -> void:
@@ -310,28 +320,40 @@ func _camp() -> void:
 	_nodes.yard.mesh = _join(MapArt.CAMP.map(func(at): return _drape(at + Vector2(-1, 2), _reach("yard"))))
 
 
-## Every piece of one kind: standing from its place up, and lying forward along
-## the ground below it, so that a man passes before it or behind it by where
-## his feet are. From the camera both parts are one flat picture.
+## Every piece of one kind: standing from its place up (a tent from the round
+## of its foot), and lying forward along the ground below it, so that a man
+## passes before it or behind it by where his feet are. From the camera both
+## parts are one flat picture.
 static func _camp_mesh(kind: String, size: Vector2, below: int) -> ArrayMesh:
 	var tool := _tool()
 	var view := GroundStyle.facing()
 	var cell := PIXEL * S
-	for p: Vector2 in CAMP_PIECES[kind].at:
+	var piece: Dictionary = CAMP_PIECES[kind]
+	var bow: Vector2 = piece.get("round", Vector2.ZERO)
+	var columns := 24 if piece.has("round") else 1
+	# Close to its place, for those who pass through the door.
+	var standing := GroundStyle.NEARER_DOOR if piece.has("round") or kind == "tent_inside" else GroundStyle.NEARER_CAMP
+	for p: Vector2 in piece.at:
 		var foot := TrenchTerrain.world(p.x, p.y, TrenchTerrain.height_at(p))
 		var middle := view.x * snappedf(foot.dot(view.x), cell) + view.y * snappedf(foot.dot(view.y), cell) \
-			+ view.z * (foot.dot(view.z) + GroundStyle.NEARER_CAMP)
-		var wide := view.x * size.x * cell / 2.0
-		var rows := [-below, 0, size.y - below]
-		for k in 2:
-			var ends := []
-			for row in [rows[k], rows[k + 1]]:
-				# The ground comes this much nearer for every bit further down.
-				var near: float = maxf(0.0, -row) * cell / tan(CameraRig.ELEVATION)
-				ends.append([middle + view.y * row * cell + view.z * near, 1.0 - (row + below) / size.y])
-			for c in [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]]:
-				tool.set_uv(Vector2(c[0], ends[c[1]][1]))
-				tool.add_vertex(ends[c[1]][0] + wide * (c[0] * 2 - 1))
+			+ view.z * foot.dot(view.z)
+		var at := func(x: float, row: float, stands: bool) -> Array:
+			# The ground comes this much nearer for every bit further down.
+			var near := maxf(0.0, -row) * cell / tan(CameraRig.ELEVATION) + (standing if stands else GroundStyle.NEARER_CAMP)
+			return [middle + view.x * x * cell + view.y * row * cell + view.z * near, Vector2(x / size.x + 0.5, 1.0 - (row + below) / size.y)]
+		for n in columns:
+			var x := [(float(n) / columns - 0.5) * size.x, (float(n + 1) / columns - 0.5) * size.x]
+			var line := x.map(func(v): return -bow.y * sqrt(maxf(0.0, 1.0 - pow(v / maxf(bow.x, 1.0), 4.0))))
+			var lower := [at.call(x[0], -below, kind == "tent_inside"), at.call(x[1], -below, kind == "tent_inside"), at.call(x[1], line[1], true), at.call(x[0], line[0], true)]
+			var upper := [lower[3], lower[2], at.call(x[1], size.y - below, true), at.call(x[0], size.y - below, true)]
+			# It stands: as near all the way up as at its foot.
+			for k in 2:
+				var foot_near: float = lower[3 - k][0].dot(view.z)
+				upper[3 - k][0] += view.z * (foot_near - upper[3 - k][0].dot(view.z))
+			for quad in [lower, upper]:
+				for c in [0, 1, 2, 0, 2, 3]:
+					tool.set_uv(quad[c][1])
+					tool.add_vertex(quad[c][0])
 	return tool.commit()
 
 

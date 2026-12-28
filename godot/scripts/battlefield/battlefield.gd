@@ -210,7 +210,7 @@ func _apply_view() -> void:
 		var top := rig.view == "top"
 		effects.top_view = top
 		ordnance.top_view = top
-		flags[t].position = TrenchTerrain.world(base.x, base.y, 0.6 if top else _ground(base))
+		flags[t].position = TrenchTerrain.world(base.x, base.y, 0.6) if top else TrenchFlag.on_grid(TrenchTerrain.world(base.x, base.y, _ground(base)))
 		flags[t].rotation.x = -PI / 2.0 if top else 0.0
 		flags[t].visible = true
 
@@ -384,7 +384,7 @@ func _process(delta: float) -> void:
 			_to_the_grips(s, view, pose, delta)
 		# The ring circles the body: in the top-down view the figure extends up the screen.
 		view.ring.position.z = -Config.FEET_OFFSET * S if rig.view == "top" else 0.0
-		view.refresh(s, pose, delta * (Game.G.timeSpeed if Game.G.running else 0), light)
+		view.refresh(s, pose, delta * (Game.G.timeSpeed if Game.G.running else 0), _at_a_door(view, light))
 	for id in soldiers.keys():
 		if not alive.has(id):
 			# His body falls from where he was last seen standing.
@@ -688,6 +688,16 @@ func _place(view: SoldierView, p: Vector2, lift := 0.0) -> void:
 		view.position = TrenchTerrain.world(p.x, p.y, _ground(p) + lift)
 
 
+## The light on a man who may be going in at a tent's door, gone from sight once
+## he is inside.
+func _at_a_door(view: SoldierView, light: Color) -> Color:
+	var at := Vector2(view.position.x, view.position.z) / S
+	var share := CampCrew.door_light(at)
+	view.set_square(CampCrew.at_a_door(at))
+	view.visible = share > 0.0 and view.presence > 0.01
+	return CampCrew.dimmed(light, share)
+
+
 ## How long a gunner takes to step up to his gun or away from it.
 const TO_GUN_TIME := 0.5
 
@@ -891,7 +901,7 @@ func _update_porters(delta: float, light: Color) -> void:
 		view.set_upright(rig.view != "top")
 		_place(view, Vector2(p.x, p.y))
 		view.ring.position.z = -Config.FEET_OFFSET * S if rig.view == "top" else 0.0
-		view.refresh(figure, {"x": p.x, "y": p.y, "walk": p.walk, "flip": false}, delta * (Game.G.timeSpeed if Game.G.running else 0), light)
+		view.refresh(figure, {"x": p.x, "y": p.y, "walk": p.walk, "flip": false}, delta * (Game.G.timeSpeed if Game.G.running else 0), _at_a_door(view, light))
 	for key in porters.keys():
 		if not seen.has(key):
 			porters[key].queue_free()
@@ -916,7 +926,7 @@ func _update_prisoners(delta: float, light: Color) -> void:
 		view.presence = float(p.get("presence", 1.0))
 		_place(view, Vector2(p.x, p.y))
 		view.ring.position.z = -Config.FEET_OFFSET * S if rig.view == "top" else 0.0
-		view.refresh(figure, {"x": p.x, "y": p.y, "walk": p.walk, "flip": p.flip, "frame": "surrender" if p.surrender else ""}, delta * (Game.G.timeSpeed if Game.G.running else 0), light)
+		view.refresh(figure, {"x": p.x, "y": p.y, "walk": p.walk, "flip": p.flip, "frame": "surrender" if p.surrender else ""}, delta * (Game.G.timeSpeed if Game.G.running else 0), _at_a_door(view, light))
 	for key in prisoner_views.keys():
 		if not seen.has(key):
 			prisoner_views[key].queue_free()

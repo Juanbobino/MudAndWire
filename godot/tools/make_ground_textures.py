@@ -695,19 +695,96 @@ def shells():
     return model(models.shells, (40, 24), 6)
 
 
+def bell_tent(hospital):
+    """A bell tent, and where its doorway is seen through."""
+    a = model(lambda p: models.bell(p, hospital), (150, 128), 52)
+    dark = [rgb("shade", k) for k in range(6)]
+    return a, np.array([[c[3] == 255 and tuple(int(v) for v in c[:3]) in dark for c in row] for row in a])
+
+
 def tent():
-    """The officers' bell tent."""
-    return model(models.bell, (150, 128), 52)
+    """The officers' bell tent, its doorway cut out: tent_inside is seen
+    through it, and the men who go in pass between the two."""
+    a, door = bell_tent(False)
+    a[door] = 0
+    return a
 
 
 def tent_hospital():
     """The hospital's, with the red cross."""
-    return model(lambda p: models.bell(p, True), (150, 128), 52)
+    a, door = bell_tent(True)
+    a[door] = 0
+    return a
+
+
+def tent_inside():
+    """The dark seen through the doorway of either tent, a pixel wider than it."""
+    a, door = bell_tent(False)
+    out = np.zeros_like(a)
+    for y, x in np.argwhere(door):
+        for dx, dy in ((1, 0), (-1, 0), (0, 1), (0, -1)):
+            if not door[y + dy, x + dx]:
+                out[y + dy, x + dx] = rgb("shade", 0) + (255,)
+    out[door] = a[door]
+    return out
+
+
+# ---------- the flags ----------
+
+FLAG_FRAMES, FLAG_WINDS = 8, 3
+
+
+def flag():
+    """A flag's cloth in greys, coloured in the game with its side's colour:
+    eight frames of a wave running out from the pole, each 52 x 36, in three
+    rows for a light air, a wind and a gust. The pole is at the left edge."""
+    uneven = np.repeat(np.random.default_rng(78).uniform(-0.035, 0.035, (9, 45)), 2, 0)[:17]
+    rows = []
+    for w in range(FLAG_WINDS):
+        gust = w / (FLAG_WINDS - 1)
+        row = []
+        for f in range(FLAG_FRAMES):
+            a = np.zeros((36, 52, 4), np.uint8)
+            for x in range(45):
+                u = x / 44
+                turn = u * 7 - f / FLAG_FRAMES * 2 * np.pi
+                drop = -np.sin(turn) * u * (3.4 + 3.4 * gust) + u * u * 2 * (1 - 0.75 * gust)
+                top = 9 + round(drop)
+                for y in range(17):
+                    # Lit on the rising side of each fold, a little darker at the hem.
+                    lit = 0.68 + 0.2 * np.cos(turn) - (0.06 if y > 13 else 0) + (0.05 if y < 2 else 0)
+                    # The bands of light meet in an uneven line, as painted by hand.
+                    lit += uneven[y, x]
+                    k = int(round(255 * np.clip(round(lit / 0.13) * 0.13, 0.45, 0.92)))
+                    a[top + y, x + 1] = (k, k, k, 255)
+            solid = a[..., 3] > 0
+            a = edge(a)
+            a[(a[..., 3] > 0) & ~solid] = (52, 50, 46, 255)
+            row.append(a)
+        rows.append(np.concatenate(row, 1))
+    return np.concatenate(rows, 0)
+
+
+def flag_pole():
+    """Its pole: rough wood, a brass knob, and the earth heaped at its foot."""
+    a = np.zeros((58, 16, 4), np.uint8)
+    rng = np.random.default_rng(77)
+    for y in range(6, 53):
+        for x, k in ((7, 4), (8, 3), (9, 2)):
+            put(a, x, y, rgb("wood", max(0, k - int(rng.random() < 0.16))), False)
+    for x, y, k in ((7, 3, 4), (8, 3, 3), (7, 4, 5), (8, 4, 3), (9, 4, 2), (7, 5, 3), (8, 5, 2), (9, 5, 1)):
+        put(a, x, y, rgb("brass", k), False)
+    edge(a)
+    for y, half in ((51, 2), (52, 4), (53, 5), (54, 6), (55, 5)):
+        for x in range(8 - half, 9 + half):
+            if y > 52 or abs(x - 8) > 1:
+                put(a, x, y, rgb("dirt", int(np.clip(4 - (y - 51) * 0.6 - (x - 8) * 0.2 + rng.uniform(-0.6, 0.6), 0, 5))), False)
+    return a
 
 
 ALL = [dirt, mud, bank, floor, spoil, wall, wall_side, boards, crater, crater_wet, shadow, wire, grass,
        yard, pad, scorch, pit, puddle, duckwalk, stairs, bags, litter, snag, stump, tree, bush, log,
-       howitzer, shells, tent, tent_hospital]
+       howitzer, shells, tent, tent_hospital, tent_inside, flag, flag_pole]
 
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)
