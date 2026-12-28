@@ -20,7 +20,7 @@ var ground: Callable
 var perches: Array = []
 var _built := ""
 var _standing: MeshInstance3D
-var _material: StandardMaterial3D
+var _material: ShaderMaterial
 
 
 ## Stands up the battle's trees and finds the perches, once its ground is known.
@@ -98,13 +98,9 @@ func _stand(trees: Array, pictures: Array) -> void:
 	if _standing == null:
 		_standing = MeshInstance3D.new()
 		_standing.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		_material = StandardMaterial3D.new()
-		_material.shading_mode = BaseMaterial3D.SHADING_MODE_UNSHADED
-		_material.transparency = BaseMaterial3D.TRANSPARENCY_ALPHA
-		_material.depth_draw_mode = BaseMaterial3D.DEPTH_DRAW_DISABLED
-		_material.cull_mode = BaseMaterial3D.CULL_DISABLED
-		_material.texture_filter = BaseMaterial3D.TEXTURE_FILTER_NEAREST_WITH_MIPMAPS
-		_material.texture_repeat = false
+		_material = ShaderMaterial.new()
+		_material.shader = Shader.new()
+		_material.shader.code = GroundPieces.HEAD % [", depth_draw_never", "filter_nearest_mipmap, repeat_disable"] + GroundStyle.UPRIGHT + GroundPieces.STANDING
 		_material.render_priority = GroundStyle.LAYER_TREES
 		_standing.material_override = _material
 		add_child(_standing)
@@ -128,7 +124,7 @@ func _stand(trees: Array, pictures: Array) -> void:
 	for p in pictures:
 		sheet.blit_rect(p.image, Rect2i(Vector2i.ZERO, p.image.get_size()), p.at)
 	sheet.generate_mipmaps()
-	_material.albedo_texture = ImageTexture.create_from_image(sheet)
+	_material.set_shader_parameter("picture", ImageTexture.create_from_image(sheet))
 	var view := facing()
 	var texel := TrenchTerrain.S * GroundStyle.PIXEL
 	var tool := SurfaceTool.new()
@@ -150,4 +146,4 @@ func _stand(trees: Array, pictures: Array) -> void:
 ## The hour's light, as it falls on the painted ground.
 func light(tint: Color) -> void:
 	if _material != null:
-		_material.albedo_color = tint
+		_material.set_shader_parameter("tint", Vector3(tint.r, tint.g, tint.b))

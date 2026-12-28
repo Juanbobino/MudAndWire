@@ -2693,6 +2693,17 @@ func _test_zoom_at_pointer() -> void:
 	rig.zoom_at(point, 0.5)
 	var after := rig.screen_to_map(point)
 	check(rig.zoom < 1.0 and before.distance_to(after) < 0.5, "zooming in keeps the ground under the pointer (moved %.2f)" % before.distance_to(after))
+	# Sliding at one scale it moves by whole screen pixels, so nothing shimmers.
+	var pixel: float = rig.camera.size / get_window().size.y
+	rig.look(rig.focus, rig.zoom)
+	var eye: Vector3 = rig.camera.global_position
+	var whole := true
+	for i in 7:
+		rig.look(rig.focus + Vector3(0.37, 0.0, 0.23) * pixel, rig.zoom)
+		var gone: Vector3 = (rig.camera.global_position - eye) / pixel
+		for axis: Vector3 in [rig.camera.global_transform.basis.x, rig.camera.global_transform.basis.y]:
+			whole = whole and absf(gone.dot(axis) - roundf(gone.dot(axis))) < 0.02
+	check(whole and rig.camera.global_position != eye, "the view slides by whole screen pixels")
 	# Wandered off the field: lost, and the recenter key glides back.
 	check(not rig.lost(), "the view over the battle is not lost")
 	rig.focus = TrenchTerrain.world(2400.0, 1400.0)

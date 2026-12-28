@@ -174,13 +174,9 @@ uniform float pixel = 0.55;
 vec3 lay(sampler2D tex, vec2 at, float lod) {
 	return textureLod(tex, at / pixel / vec2(textureSize(tex, 0)), lod).rgb;
 }
-vec3 pixel_ground(vec2 off, float lod) {
-	vec2 m = map + dFdx(map) * off.x + dFdy(map) * off.y;
-	float h = works_h + dFdx(works_h) * off.x + dFdy(works_h) * off.y;
-	float o = open_k + dFdx(open_k) * off.x + dFdy(open_k) * off.y;
-	vec2 g = slope_v + dFdx(slope_v) * off.x + dFdy(slope_v) * off.y;
-	float l = shade + dFdx(shade) * off.x + dFdy(shade) * off.y;
-	float torn = loose + dFdx(loose) * off.x + dFdy(loose) * off.y;
+// The earth at a spot on the map: its height, how open, slope, light and how
+// broken it is there; `lie` is where the broad patches fall, `wet_k` the mud.
+vec3 pixel_ground(vec2 m, float h, float o, vec2 g, float l, float torn, float lie, float wet_k, float lod) {
 	vec2 spot = floor(m / pixel);
 	// Edges between one earth and another are ragged, in clods.
 	float rag = soft(m / 3.1) - 0.5;
@@ -191,9 +187,9 @@ vec3 pixel_ground(vec2 off, float lod) {
 	} else if (o + rag * 0.4 > 0.8) {
 		// Open ground: two lays of the same dirt, neither in step with the
 		// other, and mud where it lies wet. None shows its repeat.
-		float patch_k = soft(m / 47.0) + rag * 0.35;
+		float patch_k = lie + rag * 0.35;
 		c = patch_k > 0.5 ? lay(tex_dirt, m, lod) : lay(tex_dirt, m.yx + vec2(37.3, 71.9), lod);
-		if (soft(m / 61.0 + 9.0) + rag * 0.4 > 0.72) {
+		if (wet_k + rag * 0.4 > 0.72) {
 			c = lay(tex_mud, m, lod);
 		}
 	} else if (h > -0.8 + rag * 1.6) {
@@ -211,13 +207,31 @@ vec3 pixel_ground(vec2 off, float lod) {
 // mapper this renderer passes colours straight through, so do the same.
 void fragment() {
 	bool sheet = wet_sheet > 0.5;
-	float sharp;
+	vec2 off[4];
+	float share[4];
 	float lod;
-	vec2 off = to_cell(sharp, lod);
-	vec3 c = pixel_ground(off, lod);
+	cells(off, share, lod);
+	vec2 mx = dFdx(map);
+	vec2 my = dFdy(map);
+	vec4 kx = dFdx(vec4(works_h, open_k, shade, loose));
+	vec4 ky = dFdy(vec4(works_h, open_k, shade, loose));
+	vec2 gx = dFdx(slope_v);
+	vec2 gy = dFdy(slope_v);
+	float lie = soft(map / 47.0);
+	float wet_k = soft(map / 61.0 + 9.0);
 	if (sheet && stand < 0.05) {
 		discard;
 	}
+	vec3 c = vec3(0.0);
+	float whole = 0.0;
+	for (int i = 0; i < 4; i++) {
+		if (share[i] > 0.02) {
+			vec4 k = vec4(works_h, open_k, shade, loose) + kx * off[i].x + ky * off[i].y;
+			c += share[i] * pixel_ground(map + mx * off[i].x + my * off[i].y, k.x, k.y, slope_v + gx * off[i].x + gy * off[i].y, k.z, k.w, lie, wet_k, lod);
+			whole += share[i];
+		}
+	}
+	c /= whole;
 	if (sheet) {
 		// Shallow it is mud with the boards showing through; deeper, grey water
 		// with a few slow glints.

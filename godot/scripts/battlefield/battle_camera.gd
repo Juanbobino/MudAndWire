@@ -16,6 +16,8 @@ const S := TrenchTerrain.S
 ## quickly it goes in or out.
 const FOLLOW := 1.5
 const ZOOM := 1.2
+## The scale stays as it is when it is this near to the one wanted.
+const ZOOM_REST := 0.006
 ## Closest and widest it goes, and how close for one pair of men.
 const NEAR := 0.4
 const WIDE := 0.8
@@ -158,8 +160,10 @@ func step(delta: float) -> void:
 
 ## Closes on a map point and a zoom, fast at first and settling gently.
 func _towards(at: Vector2, zoom: float, delta: float, rate: float, zoom_rate: float) -> void:
+	# Near enough, the scale holds still: a zoom that creeps on for ever would
+	# have the picture swim.
 	rig.look(rig.focus.lerp(TrenchTerrain.world(at.x, at.y), 1.0 - exp(-rate * delta)),
-		lerpf(rig.zoom, zoom, 1.0 - exp(-zoom_rate * delta)))
+		rig.zoom if absf(zoom - rig.zoom) < ZOOM_REST else lerpf(rig.zoom, zoom, 1.0 - exp(-zoom_rate * delta)))
 
 
 ## The ground the cannons are wanted on: before and in the trench at issue.

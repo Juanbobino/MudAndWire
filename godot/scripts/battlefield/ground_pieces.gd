@@ -47,20 +47,29 @@ uniform vec3 tint = vec3(1.0);
 const DRAPED := "
 uniform float open_only = 1.0;
 void fragment() {
-	float sharp;
+	vec2 off[4];
+	float share[4];
 	float lod;
-	vec2 off = to_cell(sharp, lod);
-	vec2 at = UV + dFdx(UV) * off.x + dFdy(UV) * off.y;
-	vec2 other = UV2 + dFdx(UV2) * off.x + dFdy(UV2) * off.y;
-	float o = open_k + dFdx(open_k) * off.x + dFdy(open_k) * off.y;
-	float l = shade + dFdx(shade) * off.x + dFdy(shade) * off.y;
-	vec4 c = textureLod(picture, at, lod);
-	float r = length(at * 2.0 - 1.0) / 0.72;
-	if (o < 0.6 * open_only || other.y < 0.96 || (other.x < 0.94 && r > 0.88)) {
-		c.a = 0.0;
+	cells(off, share, lod);
+	vec4 uv = vec4(UV, UV2);
+	vec4 ux = dFdx(uv);
+	vec4 uy = dFdy(uv);
+	vec2 k = vec2(open_k, shade);
+	vec2 kx = dFdx(k);
+	vec2 ky = dFdy(k);
+	vec4 sum = vec4(0.0);
+	for (int i = 0; i < 4; i++) {
+		vec4 at = uv + ux * off[i].x + uy * off[i].y;
+		vec2 here = k + kx * off[i].x + ky * off[i].y;
+		vec4 c = textureLod(picture, at.xy, lod);
+		float r = length(at.xy * 2.0 - 1.0) / 0.72;
+		if (here.x < 0.6 * open_only || at.w < 0.96 || (at.z < 0.94 && r > 0.88) || max(abs(at.x - 0.5), abs(at.y - 0.5)) > 0.5) {
+			c.a = 0.0;
+		}
+		sum += share[i] * c.a * vec4(c.rgb * (floor(here.y * 9.0 + 0.5) / 9.0), 1.0);
 	}
-	ALBEDO = c.rgb * (floor(l * 9.0 + 0.5) / 9.0) * tint;
-	ALPHA = c.a * step(max(abs(at.x - 0.5), abs(at.y - 0.5)), 0.5);
+	ALBEDO = sum.rgb / max(sum.a, 0.001) * tint;
+	ALPHA = sum.a;
 }
 "
 ## The camp's own picture, with the light in the bands it always had.
@@ -93,22 +102,37 @@ void vertex() {
 	}
 }
 void fragment() {
-	float sharp;
+	vec2 off[4];
+	float share[4];
 	float lod;
-	vec2 off = to_cell(sharp, lod);
-	vec2 at = UV + dFdx(UV) * off.x + dFdy(UV) * off.y;
-	vec4 c = textureLod(picture, at, lod);
-	ALBEDO = c.rgb * lit * tint;
-	ALPHA = c.a * (stand < 0.05 ? 1.0 : clamp(0.65 - stand * 0.2, 0.0, 1.0));
+	cells(off, share, lod);
+	vec2 ux = dFdx(UV);
+	vec2 uy = dFdy(UV);
+	vec4 sum = vec4(0.0);
+	for (int i = 0; i < 4; i++) {
+		vec4 c = textureLod(picture, UV + ux * off[i].x + uy * off[i].y, lod);
+		sum += share[i] * c.a * vec4(c.rgb, 1.0);
+	}
+	ALBEDO = sum.rgb / max(sum.a, 0.001) * lit * tint;
+	ALPHA = sum.a * (stand < 0.05 ? 1.0 : clamp(0.65 - stand * 0.2, 0.0, 1.0));
 }
 "
 ## A picture standing to the camera.
 const STANDING := "
 void fragment() {
-	vec4 c = texture(picture, UV);
-	ALBEDO = c.rgb * tint;
+	vec4 c = upright(picture, UV);
+	ALBEDO = c.rgb / max(c.a, 0.001) * tint;
 	ALPHA = c.a;
-	ALPHA_SCISSOR_THRESHOLD = 0.35;
+}
+"
+## The same again, unseen: only how near it is, for what is drawn after it.
+const STANDING_DEPTH := "
+void fragment() {
+	if (upright(picture, UV).a < 0.35) {
+		discard;
+	}
+	ALBEDO = tint;
+	ALPHA = 0.0;
 }
 "
 
@@ -133,7 +157,13 @@ func _ready() -> void:
 		_add(kind, RIBBON, GroundStyle.LAYER_BOARDS, 0.0)
 	_add("camp", PAINTED, GroundStyle.LAYER_CAMP, GroundStyle.NEARER_CAMP)
 	for kind in ["wire", "grass", "bags", "litter"]:
-		_add(kind, STANDING, 0, 0.0)
+		_add(kind, STANDING, GroundStyle.LAYER_STANDING, 0.0)
+		var depth := ShaderMaterial.new()
+		depth.shader = Shader.new()
+		depth.shader.code = HEAD % [", depth_draw_always", "filter_nearest_mipmap"] + GroundStyle.UPRIGHT + STANDING_DEPTH
+		depth.render_priority = GroundStyle.LAYER_STANDING_DEPTH
+		depth.set_shader_parameter("picture", GroundStyle.texture(kind))
+		_materials[kind].next_pass = depth
 
 
 func _add(kind: String, body: String, layer: int, nearer: float) -> void:
@@ -145,16 +175,14 @@ func _add(kind: String, body: String, layer: int, nearer: float) -> void:
 		PAINTED:
 			modes += ", blend_premul_alpha"
 			hint = "filter_linear, repeat_disable"
-		STANDING:
-			modes = ""
-	var shared: String = {DRAPED: TrenchTerrain.SHAPE, PAINTED: TrenchTerrain.SHAPE, RIBBON: GroundStyle.SNAP}.get(body, "")
+	var shared: String = {DRAPED: TrenchTerrain.SHAPE, PAINTED: TrenchTerrain.SHAPE, RIBBON: GroundStyle.SNAP, STANDING: GroundStyle.UPRIGHT}.get(body, "")
 	var shader := Shader.new()
 	shader.code = HEAD % [modes, hint] + shared + body
 	var material := ShaderMaterial.new()
 	material.shader = shader
 	material.render_priority = layer
 	material.set_shader_parameter("picture", camp_picture() if kind == "camp" else GroundStyle.texture(kind))
-	if shared != "":
+	if body != STANDING:
 		GroundStyle.set_camera(material)
 		material.set_shader_parameter("nearer", nearer)
 	var node := MeshInstance3D.new()
@@ -562,6 +590,8 @@ static func grass_spots() -> Array:
 				continue
 			left -= 1
 			_grass_spots.append([p, random.randi() % 4 + (0 if rear else 4)])
+	# Back to front, so the nearer tuft covers the farther.
+	_grass_spots.sort_custom(func(a, b): return a[0].y < b[0].y)
 	return _grass_spots
 
 
@@ -599,7 +629,7 @@ func _bags() -> void:
 	var G := Game.G
 	var tool := _tool()
 	var size := _frame("bags", BAG_FRAMES)
-	var n := 0
+	var places: Array = []
 	for t in range(3, 6):
 		var trench: Dictionary = G.trenches[t]
 		if not trench.get("captured", false) or t > G.F:
@@ -607,13 +637,15 @@ func _bags() -> void:
 		var rows := [153, 188, 223, 298, 333, 368, 403]
 		for y in rows.slice(0, floori(rows.size() * minf(1.0, trench.consol / 100.0))):
 			for along in [-6.6, 0.0, 6.6]:
-				n += 1
-				_stand(tool, TrenchTerrain.across(t, y + along, 20.0).p, n % BAG_FRAMES, BAG_FRAMES, size)
+				places.append([TrenchTerrain.across(t, y + along, 20.0).p, places.size()])
 		if t != G.F or t >= 5:
 			continue
 		for route in MapArt.link_paths(t):
 			for q in MapArt.sample(route.pts, 4.8, 23, 28.5):
 				for side in [-9.0, -3.0, 3.0, 9.0]:
-					n += 1
-					_stand(tool, Vector2(q.x - q.ty * side, q.y + q.tx * side), n % BAG_FRAMES, BAG_FRAMES, size)
+					places.append([Vector2(q.x - q.ty * side, q.y + q.tx * side), places.size()])
+	# Back to front, so the nearer bag covers the farther.
+	places.sort_custom(func(a, b): return a[0].y < b[0].y)
+	for place in places:
+		_stand(tool, place[0], (place[1] + 1) % BAG_FRAMES, BAG_FRAMES, size)
 	_nodes.bags.mesh = tool.commit()

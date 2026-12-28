@@ -21,6 +21,8 @@ var view := "angled"
 var zoom := 1.0
 var focus := Vector3.ZERO
 var _panning := false
+## The size of the view when it was last set.
+var _size := 0.0
 ## A glide back to the whole field (recenter): from, to, and how far along.
 var _glide := {}
 ## How long the glide back takes, in seconds.
@@ -116,7 +118,7 @@ func _fit_size() -> float:
 	return maxf(h, w / aspect) * 1.04
 
 
-func _apply() -> void:
+func _apply(freely := false) -> void:
 	if camera == null:
 		return
 	camera.size = _fit_size() * zoom
@@ -125,7 +127,18 @@ func _apply() -> void:
 		basis = Basis(Vector3.UP, YAW) * Basis(Vector3.RIGHT, -ELEVATION)
 	else:
 		basis = Basis(Vector3.RIGHT, -PI / 2.0)
-	camera.global_transform = Transform3D(basis, focus + basis.z * DISTANCE)
+	var at := focus
+	# Sliding at one scale, the view moves by whole screen pixels, counted from
+	# the middle of the field: the picture is then the same picture, moved, and
+	# nothing on it shimmers. While it zooms it moves freely.
+	if not freely and is_equal_approx(camera.size, _size):
+		var pixel := camera.size / maxf(get_window().size.y, 1.0)
+		var c := FIELD.get_center()
+		var gone := focus - TrenchTerrain.world(c.x, c.y)
+		at += basis.x * (snappedf(gone.dot(basis.x), pixel) - gone.dot(basis.x))
+		at += basis.y * (snappedf(gone.dot(basis.y), pixel) - gone.dot(basis.y))
+	_size = camera.size
+	camera.global_transform = Transform3D(basis, at + basis.z * DISTANCE)
 
 
 func _unhandled_input(event: InputEvent) -> void:
@@ -166,7 +179,7 @@ func zoom_at(screen: Vector2, factor: float) -> void:
 	_apply()
 	var after := screen_to_map(screen)
 	focus += TrenchTerrain.world(before.x - after.x, before.y - after.y)
-	_apply()
+	_apply(true)
 
 
 ## Where a screen point meets the ground plane (y = 0), in map coordinates.

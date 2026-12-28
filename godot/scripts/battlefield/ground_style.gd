@@ -21,6 +21,10 @@ const LAYER_WAYS := -7
 const LAYER_BOARDS := -6
 ## The tents and the field guns, painted as they always were (MapArt.rear_art).
 const LAYER_CAMP := -5
+## Wire, grass, bags and litter: first their look, then how near they are, so
+## that a man behind them is behind them.
+const LAYER_STANDING := -4
+const LAYER_STANDING_DEPTH := -3
 ## Trees stand over all of it (LandscapeView).
 const LAYER_TREES := -1
 ## How far each layer is brought toward the camera so the ground does not cut
@@ -86,19 +90,55 @@ float soft(vec2 p) {
 	f = f * f * (3.0 - 2.0 * f);
 	return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
 }
-// How far to the middle of this cell, in screen pixels.
-vec2 to_cell(out float sharp, out float lod) {
+// The cells this screen pixel lies on, four at most: how far to the middle of
+// each in screen pixels, and how much of the pixel it covers. Mixed by their
+// share, no edge jumps from one screen pixel to the next as the view moves.
+void cells(out vec2 off[4], out float share[4], out float lod) {
 	vec2 dx = dFdx(cam);
 	vec2 dy = dFdy(cam);
-	float screen = max(length(dx), 1e-7);
-	float size = cell / screen;
-	sharp = clamp((size - 0.9) / 0.5, 0.0, 1.0);
+	float size = cell / max(length(dx), 1e-7);
+	float sharp = clamp((size - 0.9) / 0.5, 0.0, 1.0);
 	lod = max(0.0, -log2(size));
-	vec2 off = (floor(cam / cell) + 0.5) * cell - cam;
 	float det = dx.x * dy.y - dy.x * dx.y;
-	if (abs(det) < 1e-14) {
-		return vec2(0.0);
+	det = abs(det) < 1e-14 ? 1e-14 : det;
+	vec2 p = cam / cell;
+	float reach = min(0.5 / size, 0.5);
+	vec2 lo = floor(p - reach);
+	vec2 hi = floor(p + reach);
+	vec2 far = clamp((p + reach - hi) / (2.0 * reach), 0.0, 1.0) * (hi - lo);
+	for (int i = 0; i < 4; i++) {
+		vec2 n = vec2(float(i % 2), float(i / 2));
+		vec2 to = (lo + n + 0.5) * cell - cam;
+		vec2 middle = vec2(to.x * dy.y - to.y * dy.x, to.y * dx.x - to.x * dx.y) / det;
+		vec2 part = mix(1.0 - far, far, n);
+		off[i] = mix((n - 0.5) * 0.5, middle, sharp);
+		share[i] = mix(0.25, part.x * part.y, sharp);
 	}
-	return vec2(off.x * dy.y - off.y * dy.x, off.y * dx.x - off.x * dx.y) / det * sharp;
+}
+"
+
+## Shader code for a picture that stands to the camera, its own pixels already
+## in line with the screen: the colour of the pixels a screen pixel lies on,
+## each by the share it covers, multiplied by how solid it is (as in SNAP).
+const UPRIGHT := "
+vec4 upright(sampler2D sheet, vec2 uv) {
+	vec2 whole = vec2(textureSize(sheet, 0));
+	vec2 p = uv * whole;
+	float wide = max(max(fwidth(p.x), fwidth(p.y)), 1e-5);
+	float sharp = clamp((1.0 / wide - 0.9) / 0.5, 0.0, 1.0);
+	float lod = max(0.0, log2(wide));
+	float reach = min(0.5 * wide, 0.5);
+	vec2 lo = floor(p - reach);
+	vec2 hi = floor(p + reach);
+	vec2 far = clamp((p + reach - hi) / (2.0 * reach), 0.0, 1.0) * (hi - lo);
+	vec4 sum = vec4(0.0);
+	for (int i = 0; i < 4; i++) {
+		vec2 n = vec2(float(i % 2), float(i / 2));
+		vec2 part = mix(1.0 - far, far, n);
+		vec2 at = mix(p + (n - 0.5) * 0.5 * wide, lo + n + 0.5, sharp);
+		vec4 c = textureLod(sheet, at / whole, lod);
+		sum += mix(0.25, part.x * part.y, sharp) * vec4(c.rgb * c.a, c.a);
+	}
+	return sum;
 }
 "

@@ -11,6 +11,7 @@ The field is pixel art, laid piece by piece. No texture is baked into another, s
 - **One picture, one file.** `godot/assets/ground/*.png`, drawn by `godot/tools/make_ground_textures.py`: one function per picture, one shared `PALETTE`. Redraw one with `python3 tools/make_ground_textures.py wall`; a hand-drawn PNG of the same size works as well (then drop its function from `ALL`, or it will be overwritten).
 - **Shared settings are in one place**, `godot/scripts/battlefield/ground_style.gd`: pixel size, layer order, how far each layer is brought toward the camera. Do not repeat them elsewhere.
 - **Pixel size:** one pixel is 0.55 map units (`GroundStyle.PIXEL`). Never scale or rotate a standing picture; draw another frame.
+- **No shimmer when the view moves.** Never read a picture with a bare `texture()`: use `cells()` (things lying on the ground) or `upright()` (things standing) from `GroundStyle`, which blend the edges between pixels. The camera slides by whole screen pixels (`CameraRig._apply`). Check a change by panning and zooming, not only in stills. Standing things in one mesh are laid back to front.
 - **Light** falls from the upper left. Do not paint the light of a slope into a texture: the ground shader (`TrenchTerrain.SHAPE`) lights it. Standing things carry their own light.
 - **Colours** come from `PALETTE`. The ground stays lighter and duller than the soldiers' dark outline, so the men stand out.
 - **Outlines:** standing things get a dark one-pixel outline (`edge`). Things lying on the ground get none.
