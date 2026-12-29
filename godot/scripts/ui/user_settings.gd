@@ -42,6 +42,9 @@ static var colour_mode := "off"
 static var battle_camera := true
 ## Whether this player has had the first-day tour (FirstDayTour).
 static var toured := false
+## The first-time notes (FieldTips): whether they come at all, and those already read.
+static var tips := true
+static var tips_seen: Dictionary = {}
 static var bindings: Dictionary = {}
 static var _loaded := false
 
@@ -60,6 +63,9 @@ static func ensure_loaded() -> void:
 			Sound.settings[key] = cfg.get_value("sound", key)
 	battle_camera = bool(cfg.get_value("display", "battleCamera", true))
 	toured = bool(cfg.get_value("tour", "firstDay", false))
+	tips = bool(cfg.get_value("tips", "on", true))
+	var read = cfg.get_value("tips", "seen", {})
+	tips_seen = read if read is Dictionary else {}
 	var mode: String = cfg.get_value("display", "colourMode", "off")
 	colour_mode = mode if COLOUR_MODES.has(mode) else "off"
 	for action in CONTROLS:
@@ -75,6 +81,8 @@ static func save() -> void:
 	cfg.set_value("display", "colourMode", colour_mode)
 	cfg.set_value("display", "battleCamera", battle_camera)
 	cfg.set_value("tour", "firstDay", toured)
+	cfg.set_value("tips", "on", tips)
+	cfg.set_value("tips", "seen", tips_seen)
 	for action in bindings:
 		cfg.set_value("controls", action, bindings[action])
 	cfg.save(path)
@@ -112,6 +120,8 @@ static func reset_all() -> void:
 	Sound.settings.merge(Sound.DEFAULTS, true)
 	colour_mode = "off"
 	battle_camera = true
+	tips = true
+	tips_seen = {}
 	reset_keys()
 
 

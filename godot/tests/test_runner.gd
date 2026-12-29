@@ -93,6 +93,7 @@ func _ready() -> void:
 		_test_sandbox, _test_sandbox_results,
 		_test_review_fixes,
 		_test_broken_works, _test_fill_holes, _test_attack_pace, _test_enemy_pace, _test_kept_in_sight, _test_fall_facing, _test_no_teleport,
+		_test_training, _test_field_tips,
 		_test_soak,
 	]
 	# --only=NAME[,NAME] runs just those, in the suite's order.
@@ -2502,6 +2503,117 @@ func _test_settings() -> void:
 	UserSettings.colour_mode = "deuteranopia"
 	check(UserSettings.ally_colour() != UserSettings.COLOUR_MODES.off.ally, "colour accessibility changes the flags")
 	UserSettings.colour_mode = "off"
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(UserSettings.path))
+	UserSettings.path = "user://settings.cfg"
+
+
+## The eight lessons: calm until one asks for a fight, fair, and fresh again after a defeat.
+func _test_training() -> void:
+	var root := Control.new()
+	root.theme = UiTheme.build()
+	root.size = Vector2(1280, 800)
+	add_child(root)
+	var hud := Hud.new()
+	root.add_child(hud)
+	var t := hud.tutorial
+	t._place = {}
+	t.start()
+	check(t.LESSONS.size() == 8 and Game.G.tutorial and not Game.is_night(), "the training has eight lessons and begins in daylight")
+	check(Game.campaign.save_game() == "The training is not saved.", "the training never takes the place of the saved game")
+	# Left alone for half an hour, nothing happens to anyone.
+	t.go(1)
+	var men: int = Game.G.men.filter(func(s): return s.alive and s.side == 0 and not s.wounded).size()
+	for i in 3600:
+		Game.tick(0.5)
+		t.observe(hud)
+	check(Game.G.men.filter(func(s): return s.alive and s.side == 0 and not s.wounded).size() == men and Game.G.result == "" \
+		and not Game.campaign.rats_active() and Game.G.assault[1] == null, "nobody is hurt in training left alone")
+	check(not t._learnt, "a lesson is not learnt by waiting")
+	Game.select_trench(1)
+	t.observe(hud)
+	check(t._learnt, "taking several men finishes the second lesson")
+	t.go(3)
+	Game.select_trench(2)
+	t.observe(hud)
+	check(t._goal.text.begins_with("Choose Rotate"), "the next thing to do is said")
+	t.go(6)
+	t.observe(hud)
+	check(Game.is_night() and Game.G.trenches[2].wire < 100.0, "the night lesson is held at night, with wire to mend")
+	# The attack: with the gun crewed the line is usually held; lost, it starts again.
+	var held := 0
+	for round in 6:
+		t._fresh()
+		t.go(5)
+		Game.select_trench(2)
+		Game.gun_crews.crew_nearest(Game.selected_men())
+		for i in 1200:
+			Game.tick(0.25)
+			t.observe(hud)
+			if t._learnt or not t._seen.has("enemy"):
+				break
+		held += int(t._learnt)
+	check(held >= 4, "the practice attack can be held (%d of 6)" % held)
+	t.go(5)
+	Game.select_trench(2)
+	Game.gun_crews.crew_nearest(Game.selected_men())
+	t.observe(hud)
+	t._seen.came = true
+	Game.combat.capture(1, {"to": 2, "ids": []}, [])
+	t.observe(hud)
+	check(Game.G.F == 2 and t.step == 5 and not t._learnt and not t._seen.has("came"), "a lost trench begins the lesson again with a fresh company")
+	var won := 0
+	for round in 6:
+		t._fresh()
+		t.go(7)
+		t.observe(hud)
+		Game.select_trench(2)
+		Game.combat.order_attack()
+		for i in 1600:
+			Game.tick(0.25)
+			t.observe(hud)
+			if t._learnt or (i > 200 and Game.G.assault[0] == null and not Game.G.attackPending):
+				break
+		won += int(t._learnt)
+	check(won >= 4, "the practice assault can be won (%d of 6)" % won)
+	t.go(8)
+	t.observe(hud)
+	check(t.over() and t._content.get_child_count() > 3, "the end says how the war is won and lost")
+	t._leaving = true
+	t.observe(hud)
+	check(t._button("Main menu", t) != null and t._button("Begin a campaign", t) != null and t._button("Stay", t) != null, "leaving asks where to")
+	t.stop()
+	root.queue_free()
+	await get_tree().process_frame
+
+
+## Each first-time note comes when its thing happens, and once.
+func _test_field_tips() -> void:
+	UserSettings.path = "user://test-tips.tmp"
+	UserSettings.tips = true
+	UserSettings.tips_seen = {}
+	var G := _quiet_game()
+	G.hqOrder = null
+	for tip in FieldTips.TIPS:
+		if not tip.id in ["tired"]:
+			check(not FieldTips.happens(tip.id), "no cause for the note on %s at the start" % tip.id)
+	G.fog = 0.8
+	G.men.filter(func(s): return s.side == 0)[0].wounded = true
+	check(FieldTips.due() == "wounded", "the more urgent note comes first")
+	var tips := FieldTips.new()
+	add_child(tips)
+	tips.refresh(FieldTips.GAP + 1.0, true)
+	check(tips.shown == "wounded" and tips.visible and UserSettings.tips_seen.has("wounded"), "a note comes the first time its thing happens")
+	tips.put_away()
+	tips.refresh(1.0, true)
+	check(tips.shown == "", "the next one waits a little")
+	tips.refresh(FieldTips.GAP, true)
+	check(tips.shown == "fog", "and no note comes twice")
+	UserSettings.tips = false
+	tips.refresh(0.1, true)
+	check(tips.shown == "" and not tips.visible, "turned off, they stay away")
+	tips.queue_free()
+	UserSettings.tips = true
+	UserSettings.tips_seen = {}
 	DirAccess.remove_absolute(ProjectSettings.globalize_path(UserSettings.path))
 	UserSettings.path = "user://settings.cfg"
 

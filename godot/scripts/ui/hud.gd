@@ -28,6 +28,7 @@ var journal_panel: JournalPanel
 var settings_panel: SettingsPanel
 var closing_report: ClosingReport
 var tutorial: TutorialGuide
+var tips: FieldTips
 var remarks := CompanyRemarks.new()
 var menu: GameMenu
 var journal_hint: Label
@@ -202,7 +203,12 @@ func _ready() -> void:
 	journal_panel.command_requested.connect(func(page): show_command(true, page))
 	journal_panel.sector_requested.connect(func(t): Game.select_trench(t))
 
+	tips = FieldTips.new()
+	add_child(tips)
+	# The glow of a lesson lies under its panel and over all else on the field.
 	tutorial = TutorialGuide.new()
+	tutorial.glow = TutorialGlow.new()
+	add_child(tutorial.glow)
 	add_child(tutorial)
 
 	# Notices (.toast): centred under the header.
@@ -333,6 +339,8 @@ func _process(delta: float) -> void:
 	battle_event.get_parent().visible = not orders.visible
 	if tutorial.active:
 		tutorial.observe(self)
+	tips.refresh(delta, not (tutorial.active or tour.visible or journal_panel.visible or command_panel.visible or orders_paper.visible \
+		or dispatch.visible or menu.visible or settings_panel.visible or " ".join(OS.get_cmdline_user_args()).contains("--capture")))
 	_toast_time = maxf(0.0, _toast_time - delta)
 	toast_panel.modulate.a = clampf(_toast_time / 0.3, 0.0, 1.0)
 	# Under whichever bar stands there already.
@@ -426,8 +434,7 @@ func _game_over(_text: String, _won: bool) -> void:
 	orders.visible = false
 	closing_report.open(tutorial.active)
 	if tutorial.active:
-		tutorial.active = false
-		tutorial.visible = false
+		tutorial.stop()
 
 
 func _refresh_prisoners() -> void:

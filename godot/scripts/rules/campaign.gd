@@ -1382,6 +1382,9 @@ func has_save() -> bool:
 func save_game() -> String:
 	if G.is_empty() or not G.started:
 		return "There is no battle to save."
+	if G.get("tutorial", false):
+		# It would take the place of the real battle in the one slot.
+		return "The training is not saved."
 	var file := FileAccess.open(save_path, FileAccess.WRITE)
 	if file == null:
 		return "Could not save: %s." % error_string(FileAccess.get_open_error())

@@ -15,6 +15,7 @@ var _colours: OptionButton
 
 
 var _follow: CheckBox
+var _tips: CheckBox
 
 
 func _ready() -> void:
@@ -77,6 +78,24 @@ func _ready() -> void:
 		UserSettings.save())
 	_box.add_child(_follow)
 	_box.add_child(_note("The view goes to the fighting when a side attacks, and back when it is over. Scroll or drag to take it over yourself."))
+
+	_box.add_child(UiTheme.heading("Tips", 12))
+	_tips = CheckBox.new()
+	_tips.text = "Explain new things the first time they happen"
+	_tips.button_pressed = UserSettings.tips
+	_tips.toggled.connect(func(on):
+		UserSettings.tips = on
+		UserSettings.save())
+	_box.add_child(_tips)
+	var again := Button.new()
+	again.text = "Show every tip again"
+	again.size_flags_horizontal = Control.SIZE_SHRINK_BEGIN
+	again.pressed.connect(func():
+		UserSettings.tips_seen = {}
+		_tips.button_pressed = true
+		UserSettings.save()
+		again.text = "They will come again")
+	_box.add_child(again)
 
 	_box.add_child(UiTheme.heading("Keys", 12))
 	var grid := GridContainer.new()
@@ -174,6 +193,7 @@ func _reset_all() -> void:
 		else:
 			control.set_pressed_no_signal(Sound.settings[key])
 	_follow.set_pressed_no_signal(UserSettings.battle_camera)
+	_tips.set_pressed_no_signal(UserSettings.tips)
 	_colours.select(UserSettings.COLOUR_ORDER.find(UserSettings.colour_mode))
 	colours_changed.emit()
 	_waiting = ""

@@ -47,12 +47,8 @@ func _ready() -> void:
 	start_screen.settings_requested.connect(func(): hud.show_settings(true))
 	hud.journal_panel.tutorial_requested.connect(_start_training)
 	hud.tutorial.campaign_requested.connect(func(): _begin(start_screen.mode, start_screen.difficulty))
-	battlefield.remark_requested.connect(func(kind, _id):
-		if kind == "trench" and hud.tutorial.active:
-			hud.tutorial.note("flag"))
-	hud.tutorial.finished.connect(func():
-		if Game.G.result == "":
-			_show_start())
+	hud.tutorial.menu_requested.connect(_leave_battle)
+	hud.tutorial.field = battlefield
 	hud.new_battle_requested.connect(_show_start)
 	hud.leave_requested.connect(_leave_battle)
 	battlefield.rig.steered = _steered
@@ -111,8 +107,7 @@ func _leave_battle() -> void:
 
 
 func _show_start() -> void:
-	hud.tutorial.active = false
-	hud.tutorial.visible = false
+	hud.tutorial.stop()
 	hud.show_journal(false)
 	hud.show_command(false)
 	start_screen.refresh()
@@ -278,10 +273,8 @@ func _parse_capture_args() -> void:
 		_start_training()
 		for arg in args:
 			if arg.begins_with("--lesson="):
-				# Jump to a lesson, with Mercer's answer open.
-				hud.tutorial.step = int(arg.get_slice("=", 1))
-				hud.tutorial._asked = hud.tutorial.lesson().id
-				hud.tutorial._key = ""
+				# Jump to a lesson.
+				hud.tutorial.go(int(arg.get_slice("=", 1)))
 	elif not "--menu" in args:
 		_begin("scripted" if "--scripted" in args else ("sandbox" if "--sandbox" in args else "classic"), "line")
 		if "--sandbox" in args:
