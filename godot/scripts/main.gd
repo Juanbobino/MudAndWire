@@ -137,7 +137,7 @@ func _input(event: InputEvent) -> void:
 
 
 func _battle_live() -> bool:
-	return not Game.G.is_empty() and Game.G.started and hud.visible and Game.G.result == ""
+	return not Game.G.is_empty() and Game.G.started and hud.visible and Game.G.result == "" and not Game.billets.resting()
 
 
 ## Whether the arrow keys move the view: nothing lies over the field.
@@ -220,7 +220,7 @@ func _escape() -> void:
 		hud.orders.close_panel()
 	elif not Game.G.selection.is_empty():
 		Game.set_selection([])
-	elif _battle_live() and not hud.dispatch.visible:
+	elif (_battle_live() or hud.rest_paper.visible) and not hud.dispatch.visible:
 		hud.menu.open(hud.tutorial.active)
 
 

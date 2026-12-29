@@ -84,8 +84,10 @@ func order() -> Variant:
 
 ## The order Battalion sends next, from what the sector allows.
 func pick_type() -> String:
-	var choices: Array = ["raid", "recon", "hold"]
-	if G.F >= 0 and G.F < 5:
+	# On the last day before the relief only what can still be done by night.
+	var last: bool = G.dayCount >= Game.billets.relief_day()
+	var choices: Array = ["hold"] if last else ["raid", "recon", "hold"]
+	if G.F >= 0 and G.F < 5 and not last:
 		choices.append("capture")
 		choices.append("capture")
 	if G.F >= 0:
@@ -125,6 +127,8 @@ func dispatch(type: String, renewed := false) -> Dictionary:
 	if renewed:
 		# Harsher: again, and sooner.
 		due = (G.dayCount + 1) * 1440.0 + 360.0
+	# Nothing is asked for after the relief.
+	due = minf(due, (Game.billets.relief_day() + 1) * 1440.0)
 	var words := describe(type, target)
 	var o := {
 		"type": type, "target": target, "title": words.title, "detail": words.detail,
@@ -214,7 +218,7 @@ func fail(o: Dictionary) -> void:
 	Game.toast("Order failed · standing %d" % roundi(o.loss))
 	var cut := "Rations for the company are cut by four as a mark of Battalion's displeasure."
 	Game.command.ration_change(-4.0, "Battalion displeasure")
-	if o.type == "capture" and not o.renewed and G.F >= 0 and G.F < 5:
+	if o.type == "capture" and not o.renewed and G.F >= 0 and G.F < 5 and not G.reliefPending:
 		Game.msg("Battalion order failed: %s. %s The order is renewed: you will attack again before dawn tomorrow, with what you have." % [o.title, cut])
 		change(o.loss, "The attack you were ordered to make was never pressed home.")
 		if G.result == "":

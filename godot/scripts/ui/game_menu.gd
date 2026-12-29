@@ -48,9 +48,10 @@ func _build() -> void:
 	_entry("Resume", close, true)
 	_entry("Settings", func(): settings_requested.emit())
 	if not _training:
-		_entry("Company Journal", func():
-			close()
-			journal_requested.emit())
+		if not Game.billets.resting():
+			_entry("Company Journal", func():
+				close()
+				journal_requested.emit())
 		_entry("Save game", func(): say(Game.campaign.save_game()))
 		if Game.campaign.has_save():
 			_entry("Load saved game", func(): _ask("Give up this position for the saved game?", [["Load it", _load]]))

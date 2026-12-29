@@ -149,12 +149,15 @@ func order_mask_service() -> bool:
 	return true
 
 
-## Ports planCalendarEvents(): three replacements arrive every Tuesday.
+## Ports planCalendarEvents(): three replacements arrive on the third day of each
+## turn in the line, or every Tuesday where there are no turns.
 func plan_calendar_events() -> void:
 	var to_tuesday := (2 - weekday(G.dayCount) + 7) % 7
 	if to_tuesday == 0:
 		to_tuesday = 7
 	var day: int = G.dayCount + to_tuesday
+	if Game.billets.rotates():
+		day = Billets.first_day(Billets.turn_of(G.dayCount)) + 2
 	if not G.calendarEvents.any(func(e): return e.day == day and e.type == "arrival"):
 		G.calendarEvents.append({"day": day, "type": "arrival", "count": 3, "status": "expected"})
 	G.calendarEvents.sort_custom(func(a, b): return a.day < b.day)
@@ -473,7 +476,7 @@ func campaign_morning() -> void:
 	ledger_day()
 	Game.comforts.dawn()
 	var s: Dictionary = G.sides[0]
-	if weekday(G.dayCount) == 1:
+	if G.dayCount == Billets.first_day(Billets.turn_of(G.dayCount)) if Game.billets.rotates() else weekday(G.dayCount) == 1:
 		Game.settle_friendly_billets()
 		plan_calendar_events()
 	review_delivery_schedules(G.dayCount)
@@ -535,6 +538,9 @@ func evening_dispatch() -> Array:
 	lines.append(["The men", "Company morale %d. %s%s" % [roundi(s.morale),
 		("1 letter written home today. " if letters == 1 else "%d letters written home today. " % letters) if letters > 0 else "",
 		("1 veteran in the company." if vets == 1 else "%d veterans in the company." % vets) if vets > 0 else "No veterans yet."]])
+	if G.dayCount == Game.billets.relief_day():
+		lines.append(["Relief", "The relieving company comes up tonight. %s" % ("Your tour ends with it." if G.dayCount == Billets.tour_end() \
+			else "Six days in billets, then back to these trenches. Finish what you can: they will keep it.")])
 	lines.append(["Stores", "%d rounds of work munitions, %.1f days of rations, %d field-gun shells." % [s.ammo, s.rations, s.shells]])
 	return lines
 

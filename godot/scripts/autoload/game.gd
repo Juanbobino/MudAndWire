@@ -46,6 +46,7 @@ var comforts := Comforts.new()
 var prisoners := Prisoners.new()
 var sandbox := Sandbox.new()
 var campaign := Campaign.new()
+var billets := Billets.new()
 var life := TrenchLife.new()
 var mutiny := Mutiny.new()
 var landscape := Landscape.new()
@@ -120,18 +121,7 @@ func toast(text: String) -> void:
 ## Ports mk(): creates a soldier and adds him to the company.
 func mk(side: int, t: int, role := "line", xp := 0) -> Dictionary:
 	_sid += 1
-	var s := {
-		"id": _sid, "side": side, "t": t, "role": role, "xp": xp,
-		"joinedDay": G.dayCount, "morale": 75.0, "rounds": 10, "reloadProgress": 0.0,
-		"fat": 0.0, "wounded": false, "shaken": 0.0, "alive": true, "heal": 0.0,
-		"job": null, "idle": null, "idleNext": G.get("seconds", 0.0) + rnd(4, 24),
-		"fixedSpot": null, "moveTarget": null,
-		"mgGun": 0, "injury": null, "rescuedBy": null, "bleed": 0.0, "severe": false,
-		"grenades": 0, "grenadeReady": 0.0, "grenadeIssue": 0.0, "grenadeThrowUntil": -1.0,
-		"visionFiredAt": -100.0, "visionExposureUntil": -1.0, "firedAt": -100.0,
-		"rest": null, "workTravel": null, "nextRestAt": G.get("seconds", 0.0) + 45.0 + (_sid * 23) % 100,
-		"hospitalHome": null, "recoverAt": 0.0, "recoveryEstimate": 0.0, "evacWaiting": "",
-	}
+	var s := fresh_man(_sid, side, t, role, xp)
 	if side == 0:
 		if _name_pool.is_empty():
 			_name_pool = shuffled(Config.SURNAMES.split(","))
@@ -142,6 +132,22 @@ func mk(side: int, t: int, role := "line", xp := 0) -> Dictionary:
 	G.men.append(s)
 	_by_id[s.id] = s
 	return s
+
+
+## A man fit, rested and with nothing to do.
+func fresh_man(id: int, side: int, t: int, role: String, xp: int) -> Dictionary:
+	return {
+		"id": id, "side": side, "t": t, "role": role, "xp": xp,
+		"joinedDay": G.dayCount, "morale": 75.0, "rounds": 10, "reloadProgress": 0.0,
+		"fat": 0.0, "wounded": false, "shaken": 0.0, "alive": true, "heal": 0.0,
+		"job": null, "idle": null, "idleNext": G.get("seconds", 0.0) + rnd(4, 24),
+		"fixedSpot": null, "moveTarget": null,
+		"mgGun": 0, "injury": null, "rescuedBy": null, "bleed": 0.0, "severe": false,
+		"grenades": 0, "grenadeReady": 0.0, "grenadeIssue": 0.0, "grenadeThrowUntil": -1.0,
+		"visionFiredAt": -100.0, "visionExposureUntil": -1.0, "firedAt": -100.0,
+		"rest": null, "workTravel": null, "nextRestAt": G.get("seconds", 0.0) + 45.0 + (id * 23) % 100,
+		"hospitalHome": null, "recoverAt": 0.0, "recoveryEstimate": 0.0, "evacWaiting": "",
+	}
 
 
 ## Ports init(): a fresh company, trenches and supplies.
@@ -228,6 +234,7 @@ func new_game(mode := "classic", difficulty := "line", map := Config.FIRST_MAP) 
 	comforts.init_state()
 	prisoners.init_state()
 	sandbox.init_state()
+	billets.init_state()
 	campaign.init_state()
 	life.init_state()
 	landscape.init_state()
@@ -384,6 +391,10 @@ func restore(game: Dictionary, sid: int, name_pool: Array) -> void:
 	G = game
 	# Games saved before there were maps were fought on the first.
 	use_map(G.get("map", Config.FIRST_MAP))
+	if not G.has("billets"):
+		# From before the company went in and out of the line by turns.
+		billets.init_state()
+		billets.lay_calendar()
 	_sid = sid
 	_name_pool = name_pool
 	_by_id.clear()
@@ -938,6 +949,8 @@ func order_move(to: int, over := false) -> int:
 
 ## Ports the parts of tick() that the ported systems use.
 func tick(dt: float) -> void:
+	if billets.resting():
+		return
 	G.seconds += dt
 	G.adminSeconds += dt
 	G.acc += dt

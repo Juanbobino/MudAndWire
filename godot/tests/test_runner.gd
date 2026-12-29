@@ -93,7 +93,7 @@ func _ready() -> void:
 		_test_sandbox, _test_sandbox_results,
 		_test_review_fixes,
 		_test_broken_works, _test_fill_holes, _test_attack_pace, _test_enemy_pace, _test_kept_in_sight, _test_fall_facing, _test_no_teleport,
-		_test_training, _test_field_tips, _test_maps, _test_high_ground,
+		_test_training, _test_field_tips, _test_maps, _test_high_ground, _test_turns, _test_rest_choices, _test_whole_tour, _test_whole_scripted_tour,
 		_test_soak,
 	]
 	# --only=NAME[,NAME] runs just those, in the suite's order.
@@ -1065,11 +1065,11 @@ func _quiet_game() -> Dictionary:
 func _test_supplies() -> void:
 	var G := _quiet_game()
 	var C := Game.command
-	# The campaign opens on Thursday 1 June 1916; replacements come on Tuesdays.
+	# The campaign opens on Thursday 1 June 1916.
 	check(Command.weekday(1) == 4, "day 1 is a Thursday")
 	check(Command.date_text(1) == "Thursday 1 Jun", "day 1 is Thursday 1 June")
 	check(Command.date_text(31) == "Saturday 1 Jul", "day 31 rolls into July")
-	check(G.calendarEvents.any(func(e): return e.type == "arrival" and e.day == 6 and e.count == 3), "three replacements are expected on Tuesday, day 6")
+	check(G.calendarEvents.any(func(e): return e.type == "arrival" and e.day == 3 and e.count == 3), "three replacements are expected on the third day in the line")
 	# Rations (rationRate): men / 3840 per second, scaled by difficulty.
 	near(C.ration_rate(), 16.0 / 3840.0, "ration rate for 16 men")
 	var before: float = G.sides[0].rations
@@ -1455,7 +1455,8 @@ func _test_hidden_offensive() -> void:
 		if o.kind == "enemy":
 			op = o
 	check(op != null and not C.operation_known(op), "an enemy offensive is unknown before any reconnaissance")
-	Game.G.dayCount = op.day - 3
+	check(Billets.in_line(op.day), "an offensive comes while the company is in the line")
+	Game.G.dayCount = op.day - 7
 	C.spot_enemy_operations("A test patrol")
 	check(C.operation_known(op), "reconnaissance close to the date reveals the enemy offensive")
 
@@ -2173,10 +2174,20 @@ func _test_weekly_orders() -> void:
 	check(w.objectives[0].status == "complete" and G.sides[0].rations > rations, "few deaths earn the ration reward on Sunday")
 	check(w.objectives[2].status == "failed", "an untaken trench misses its order")
 	check(G.ordersTotal == w.objectives.size() and G.ordersDone >= 2, "the week's orders are counted")
-	# Day 5 is Monday 5 June: a new week of orders.
-	G.dayCount = 4
+	# New orders come with each turn in the line, and on no other day.
+	G.dayCount = 11
 	_next_day()
-	check(G.week.startDay == 5 and G.week != w, "new orders arrive on Monday")
+	check(G.week == w, "a Monday in the line brings no new orders")
+	G.dayCount = 10
+	_next_day()
+	check(G.week.startDay == 11 and G.week != w, "a new turn in the line does")
+	check(G.week.objectives[2].type != "hold" or G.week.objectives[2].days == 4, "a line is to be held for the four days")
+	# Where there are no turns they come on Mondays, as they did.
+	Game.new_game("sandbox", "line")
+	w = Game.G.week
+	Game.G.dayCount = 4
+	_next_day()
+	check(Game.G.week.startDay == 5 and Game.G.week != w, "in the sandbox new orders arrive on Monday")
 
 
 func _test_battalion_orders() -> void:
@@ -2254,7 +2265,7 @@ func _test_battalion_orders() -> void:
 func _test_grade() -> void:
 	var G := _quiet_game()
 	var S := Game.standing
-	check(G.calendarEvents.any(func(e): return e.type == "relief" and e.day == Campaign.TOUR_DAYS + 1), "every game has a relief on the calendar")
+	check(G.calendarEvents.any(func(e): return e.type == "relief" and e.day == Billets.tour_end() + 1), "every game has a relief on the calendar")
 	check(S.grade().title == "Satisfactory", "an even tour is satisfactory")
 	G.standing = 85.0
 	check(S.grade().title == "Mentioned in dispatches", "a high standing is mentioned in dispatches")
@@ -2362,26 +2373,26 @@ func _test_scripted_tour() -> void:
 	G.nextEvent = 100000.0
 	G.nextHQOrder = 100000.0
 	check(G.tour != null and G.tour.chapter == 0, "the tour opens with its first orders")
-	check(G.calendarEvents.any(func(e): return e.type == "relief" and e.day == 31), "relief is on the calendar for 1 July")
+	check(G.calendarEvents.any(func(e): return e.type == "relief" and e.day == 25), "the last relief is on the calendar for 25 June")
 	check(C.goal_met(0, 0) and C.goal_met(0, 1), "holding the front with steady morale meets the first goals")
-	G.dayCount = 6
+	G.dayCount = 10
 	_next_day()
 	check(G.tour.chapter == 1 and G.tour.reviews[0].outcome == "Complete", "the first period is reviewed and the next begins")
-	check(G.calendarEvents.any(func(e): return e.type in ["ammunition", "arrival"] and e.day == 8) and "stores wagon" in G.tour.reviews[0].followUp, "a complete review earns a stores wagon")
-	check(G.companyEvents.operations.any(func(op): return op.kind == "enemy" and op.status == "active"), "the enemy push begins on day 7")
+	check(G.calendarEvents.any(func(e): return e.type in ["ammunition", "arrival"] and e.day == 12) and "stores wagon" in G.tour.reviews[0].followUp, "a complete review earns a stores wagon")
+	check(G.companyEvents.operations.any(func(op): return op.kind == "enemy" and op.status == "active"), "the enemy push begins on day 11")
 	check(is_equal_approx(C.regional_pressure(), 1.6), "the enemy push raises regional pressure")
 	C.on_result("repulse")
 	check(G.tour.enemyRepelled == 1, "repulses during the push are counted")
-	G.dayCount = 13
+	G.dayCount = 12
 	_next_day()
-	check(G.companyEvents.operations.any(func(op): return op.kind == "friendly" and op.status == "active"), "the battalion offensive begins on day 14")
-	check(G.calendarEvents.filter(func(e): return e.type == "assaultOrder").size() == 7, "seven daily assault orders are dated")
+	check(G.companyEvents.operations.any(func(op): return op.kind == "friendly" and op.status == "active"), "the battalion offensive begins on day 13")
+	check(G.calendarEvents.filter(func(e): return e.type == "assaultOrder").size() == 2, "both assault orders are dated")
 	C.on_assault_launched()
-	check(G.tour.offensiveDays == 1, "an assault on day 14 meets that day's order")
+	check(G.tour.offensiveDays == 1, "an assault on day 13 meets that day's order")
 	_next_day()
 	check(G.companyEvents.operations.any(func(op): return op.kind == "friendly" and op.status == "active"), "the offensive continues after a day with an assault")
 	_next_day()
-	check(G.companyEvents.operations.any(func(op): return op.kind == "friendly" and op.status == "failed"), "a missed day fails the offensive")
+	check(Game.billets.resting() and G.companyEvents.operations.any(func(op): return op.kind == "friendly" and op.status == "failed"), "a missed day fails the offensive")
 
 
 func _test_conversations() -> void:
@@ -2436,9 +2447,8 @@ func _test_company_events() -> void:
 	G.tour.chapter = 3
 	_next_day()
 	check(G.weather == "Heavy rain", "the rain week begins on day 21")
-	G.dayCount = 22
 	_next_day()
-	check(G.links[0].routes.bottom.hp <= 25.0 and G.tour.rainDamageApplied, "the rear connection floods on day 23")
+	check(G.links[0].routes.bottom.hp <= 25.0 and G.tour.rainDamageApplied, "the rear connection floods on day 22")
 	G.links[0].routes.bottom.hp = 80.0
 	run_for(0.5)
 	check(G.tour.rainRouteRepaired and C.goal_met(3, 1), "repairing it meets the rain-week goal")
@@ -2457,10 +2467,10 @@ func _test_relief_and_closing() -> void:
 	check(not s.alive and G.serviceRecord.losses.size() == 1, "a death is entered in the service record")
 	G.fallen.append("Pte. A. Test — missing, believed taken prisoner in an enemy raid")
 	G.tour.chapter = 4
-	G.dayCount = 30
+	G.dayCount = 24
 	_next_day()
 	run_for(0.5)
-	check(G.result != "" and G.endTitle == "RELIEVED", "the company is relieved after 30 days")
+	check(G.result != "" and G.endTitle == "RELIEVED", "the company is relieved after its last turn")
 	check(G.tour.reviews.any(func(r): return r.index == 4), "the handover is reviewed")
 	var facts = C.closing_facts()
 	check(facts.dead.size() == 1 and facts.missing.size() == 1, "the roll separates the dead from the missing")
@@ -3340,6 +3350,9 @@ func _test_long_soak() -> void:
 			for i in 200:
 				Game.tick(0.1)
 			t += 20.0
+			if Game.billets.resting():
+				_march_back(["train", "draft", "works"])
+				Game.billets.take_over()
 			_soak_act(G)
 			for p in _soak_problems(G):
 				problems[p] = int(problems.get(p, 0)) + 1
@@ -3439,7 +3452,7 @@ func _test_sandbox() -> void:
 		"reinforce", "morale_up", "morale_down", "half", "rum", "full", "post", "supplies", "shells", "wound_front", "replacements",
 		"rats", "sap_more", "sap_full", "sap_none", "lying_out", "wire_down", "scouted", "surrender", "taken", "no_quarter",
 		"standing_up", "standing_down", "order", "trust_up", "trust_down", "op_friendly", "op_enemy", "dispatch", "spotter", "dogfight", "rat_chase", "cards", "tired", "rested", "worn", "heal", "wagon", "works_now", "works_all", "mud", "flood", "dry", "break_trench", "cut_links", "mend_all", "their_wire", "gun_ours", "gun_theirs", "guns_mend", "desert", "walks_out", "mutiny", "our_assault", "fight_ours", "fight_theirs", "fight_won", "fight_lost", "dig_in", "warned", "dawn", "noon", "dusk", "meal", "next_day", "take_trench", "lose_trench",
-		"immortal", "frozen", "no_end", "week", "relief"]
+		"immortal", "frozen", "no_end", "week", "rest", "relief"]
 	for id in Sandbox.ACTIONS:
 		if not id in order:
 			check(false, "the sandbox test covers %s" % id)
@@ -3641,6 +3654,9 @@ func _test_panels_keep_still() -> void:
 		"the weekly orders": [hud.orders_paper, func(): hud.orders_paper.open()],
 		"the game menu": [hud.menu, func(): hud.menu.open()],
 		"the evening dispatch": [hud.dispatch, func(): hud.dispatch.open()],
+		"the days at rest": [hud.rest_paper, func():
+			Game.billets.begin()
+			hud.rest_paper.open()],
 	}
 	await get_tree().process_frame
 	for step: String in steps:
@@ -3740,3 +3756,168 @@ func _test_high_ground() -> void:
 	run_for(400.0)
 	check(Game.G.result == "", "the battle goes on there")
 	Game.new_game()
+
+
+# ---------- turns in the line ----------
+
+func _march_back(spent: Array) -> void:
+	for choice in spent:
+		Game.billets.spend(choice)
+	Game.billets.march_back()
+
+
+func _test_turns() -> void:
+	check(range(1, 31).filter(func(d): return Billets.in_line(d)) == [1, 2, 3, 4, 11, 12, 13, 14, 21, 22, 23, 24], "twelve days in the line, in three turns")
+	check(Billets.played(3) == 3 and Billets.played(5) == 11 and Billets.played(20) == 21 and Billets.played(25) == 0, "a date at rest moves to the next day in the line")
+	var G := _quiet_game()
+	var B := Game.billets
+	G.nextHQOrder = 100000.0
+	check(B.day_text() == "day 1 of 4 in the line", "the day is counted within the turn")
+	G.trenches[2].upgrade = 2
+	G.trenches[2].cond = 90.0
+	G.trenches[1].dugout = true
+	G.links[1].routes.top.hp = 0.0
+	G.links[1].routes.bottom.hp = 10.0
+	G.sides[0].rations = 40.0
+	Game.duties.start_trench_work("drain", 1)
+	check(G.trenches[1].project != null, "a work is in hand")
+	var hurt: Dictionary = _raiders(1)[0]
+	hurt.wounded = true
+	hurt.role = "down"
+	hurt.injury = {"x": 420.0, "y": 260.0}
+	var tired: Dictionary = Game.in_t(1, 0)[2]
+	tired.fat = 80.0
+	var men: Array = G.men.filter(func(s): return s.alive and s.side == 0).map(func(s): return s.id)
+	var names: Array = men.map(func(id): return Game.by_id(id).name)
+	G.calendarEvents.append({"day": 6, "type": "ammunition", "rations": 5.0, "ammo": 4, "status": "expected", "inspected": true})
+	# The relief waits for the fighting to stop.
+	G.dayCount = 4
+	G.dayMinute = 1439.99
+	Game.combat.launch(1, Game.in_t(3, 1).filter(func(s): return s.role == "line").map(func(s): return s.id))
+	Game.tick(0.2)
+	check(G.reliefPending and not B.resting(), "no relief in the middle of an assault")
+	G.assault = [null, null]
+	Game.tick(0.2)
+	check(B.resting() and not G.running and G.week.closed, "then the company is relieved, and its turn reckoned up")
+	var day: int = G.dayCount
+	Game.tick(5.0)
+	check(G.dayCount == day and G.result == "", "nothing happens in the line while it is out")
+	check(not B.march_back(), "the six days have to be spent first")
+	var enemy: int = G.trenches[3].upgrade
+	_march_back(["train", "leave", "stores"])
+	check(G.dayCount == 11 and is_equal_approx(G.dayMinute, 360.0), "it is back at dawn ten days after it first went in")
+	check(B.resting(), "and first is told how things stand")
+	B.take_over()
+	check(not B.resting() and G.running and G.ui.briefing and G.week.startDay == 11, "then the battle goes on, with new orders")
+	check(G.trenches[2].upgrade == 2 and G.trenches[1].dugout and G.trenches[1].drain, "upgrades are kept, and the work in hand was finished")
+	check(G.trenches[2].cond < 90.0 and G.trenches[2].cond > 60.0, "the parapet has worn a little (%d%%)" % roundi(G.trenches[2].cond))
+	check(Game.link_state(1) != "cut", "the way to the front is open")
+	check(G.trenches[3].upgrade == enemy + 1, "the enemy has built too")
+	check(not hurt.wounded and hurt.role in ["line", "mg"] and tired.fat < 1.0, "the wounded are mended and the tired rested")
+	check(men.all(func(id): return Game.by_id(id) != null) and names == men.map(func(id): return Game.by_id(id).name), "they are the same men")
+	check(G.calendarEvents.any(func(e): return e.type == "ammunition" and e.day == 11 and e.status == "inTransit"), "the wagon that came meanwhile is on its way up")
+	check(G.men.all(func(s): return s.side == 1 or (s.t >= 0 and s.t <= G.F)), "every man has a place")
+	run_for(120.0)
+	check(G.result == "" and G.dayCount == 11, "and the line runs on")
+	# After the last turn the tour ends.
+	G.dayCount = 24
+	G.restDays = 12
+	G.assault = [null, null]
+	_next_day()
+	run_for(0.5)
+	check(G.endTitle == "RELIEVED" and "12 days" in G.result, "after the third turn the tour is graded")
+
+
+func _test_rest_choices() -> void:
+	var B := Game.billets
+	var after := {}
+	for id: String in ["none"] + Billets.ORDER:
+		var G := _quiet_game()
+		G.sides[0].morale = 60.0
+		B.begin()
+		check(B.spells_left() == 3, "%s: three spells to spend" % id)
+		var other := "stores" if id == "none" else id
+		B.spend(other)
+		B.start_over()
+		_march_back([other, other, other])
+		after[id] = {"green": G.men.filter(func(s): return s.side == 0 and s.xp == 0).size(), "men": G.men.filter(func(s): return s.side == 0).size(),
+			"morale": G.sides[0].morale, "ammo": G.sides[0].ammo, "cond": G.trenches[2].cond, "up": G.trenches[2].upgrade}
+	var plain: Dictionary = after.stores
+	check(after.train.green == maxi(0, plain.green - 15), "training makes seasoned men of green ones")
+	check(after.draft.men == plain.men + 15, "a draft brings men")
+	check(after.leave.morale > plain.morale + 20, "leave lifts morale")
+	check(plain.ammo >= after.leave.ammo + 36, "carrying brings munitions")
+	check(after.works.cond == 100.0 and after.works.up == 1 and plain.cond < 100.0, "working parties keep the trench up and strengthen it")
+	# Saved at rest, it is loaded at rest.
+	var C := Game.campaign
+	C.save_path = "user://test-rest.tmp"
+	var G := _quiet_game()
+	B.begin()
+	B.spend("leave")
+	C.save_game()
+	Game.new_game()
+	check(not B.resting(), "a new battle is in the line")
+	C.load_game()
+	check(B.resting() and B.spells_left() == 2, "a game saved at rest comes back at rest")
+	_march_back(["train", "train"])
+	B.take_over()
+	run_for(5.0)
+	check(Game.G.dayCount == 11 and Game.G.result == "", "and goes on")
+	# One saved before there were turns goes on under them.
+	Game.new_game()
+	G = Game.G
+	G.erase("billets")
+	G.erase("restDays")
+	G.dayCount = 17
+	C.save_game()
+	C.load_game()
+	check(Game.G.calendarEvents.filter(func(e): return e.type == "relief").size() == 3, "an older game gets the reliefs on its calendar")
+	Game.G.ai.timer = 100000.0
+	_next_day()
+	run_for(0.5)
+	check(B.resting() and Game.G.billets.back == 21, "and is relieved at the next midnight")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(C.save_path))
+	C.save_path = "user://mud-and-wire.save"
+	Game.new_game()
+
+
+## The three turns one after the other, with the enemy about and the company
+## busy when the relief comes: only the end of each is played.
+func _play_tour(mode: String) -> void:
+	Game.new_game(mode, "line")
+	Game.vision.real_throttle = false
+	var G := Game.G
+	Game.rng.seed = 77
+	var problems := {}
+	for turn in 3:
+		G.dayCount = Billets.last_day(turn)
+		G.dayMinute = 1200.0
+		G.ai.timer = 60.0
+		var t := 0.0
+		while t < 700.0 and G.result == "" and not Game.billets.resting():
+			run_for(10.0, func(): return Game.billets.resting())
+			t += 10.0
+			if not Game.billets.resting():
+				_soak_act(G)
+			for p in _soak_problems(G):
+				problems[p] = true
+		if G.result != "" or not Game.billets.resting():
+			break
+		_march_back(Game.shuffled(Billets.ORDER).slice(0, 3))
+		Game.billets.take_over()
+		check(G.dayCount == Billets.first_day(turn + 1), "%s: turn %d begins on day %d" % [mode, turn + 2, G.dayCount])
+		for i in 4:
+			run_for(10.0)
+			_soak_act(G)
+			for p in _soak_problems(G):
+				problems[p] = true
+	check(problems.is_empty(), "%s: nothing is left inconsistent %s" % [mode, problems.keys()])
+	check(G.result != "", "%s: the tour comes to its end (%s)" % [mode, G.endTitle])
+
+
+func _test_whole_tour() -> void:
+	_play_tour("classic")
+
+
+func _test_whole_scripted_tour() -> void:
+	_play_tour("scripted")

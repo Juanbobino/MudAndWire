@@ -17,7 +17,8 @@ func open() -> void:
 	var G := Game.G
 	kicker("COMPANY HEADQUARTERS · EVENING DISPATCH")
 	title("Day %d at dusk" % G.dayCount, 30)
-	heading(long_date(G.dayCount))
+	var turn: String = Game.billets.day_text()
+	heading(long_date(G.dayCount) + (" · " + turn if turn != "" else ""))
 	for line in Game.command.evening_dispatch():
 		var entry := VBoxContainer.new()
 		entry.add_theme_constant_override("separation", 3)

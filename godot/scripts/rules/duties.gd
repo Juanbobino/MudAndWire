@@ -606,49 +606,56 @@ func process_trench_projects() -> void:
 			continue
 		if G.adminSeconds < p.endsAt:
 			continue
-		var note := ""
-		match p.type:
-			"upgrade":
-				T.upgrade = p.level
-				T.cond = minf(100.0, T.cond + 10)
-				note = "upgraded to level %d: shell damage reduced by %d%%" % [p.level, p.level * 12]
-			"repair":
-				T.cond = minf(100.0, T.cond + 40)
-				note = "repaired to %d%%" % roundi(T.cond)
-				var left := holes_in(idx).size()
-				if left > 0:
-					note += ", with %d shell hole%s still to fill" % [left, "" if left == 1 else "s"]
-			"wire":
-				T.wire = minf(100.0, T.wire + 50)
-				Game.combat.sync_wire(idx)
-				note = "wired: entanglement at %d%%" % roundi(T.wire)
-			"dugout":
-				T.dugout = true
-				note = "given a dugout: shelter from shellfire and somewhere to rest"
-			"drain":
-				T.drain = true
-				note = "drained: a sump and channels now carry the water off"
-			"op":
-				T.op = true
-				note = "given an observation post: the sentries can warn sooner of an enemy assault"
-			"mgBuild":
-				if gun_count(idx) < GUN_LIMIT:
-					T.extraGuns.append(Combat.fresh_gun())
-				note = "given a new machine-gun emplacement. Assign a crew and allow ammunition to arrive"
-			"mgRebuild":
-				for g in Game.combat.guns(idx):
-					if g.mgDestroyed:
-						g.mgDestroyed = false
-						g.mgCondition = 100.0
-						g.mgObserved = true
-						g.mgAmmo = 0
-						g.mgJam = 0.0
-						break
-				note = "fitted with a rebuilt machine gun. It is empty and needs a crew"
 		for s in crew:
 			return_from_work(s)
-		T.project = null
-		Game.msg("Works complete. The %s is %s." % [Game.tn(idx), note])
+		complete_work(idx)
+
+
+## The work in hand in a trench is done.
+func complete_work(idx: int) -> void:
+	var T: Dictionary = G.trenches[idx]
+	var p: Dictionary = T.project
+	var note := ""
+	match p.type:
+		"upgrade":
+			T.upgrade = p.level
+			T.cond = minf(100.0, T.cond + 10)
+			note = "upgraded to level %d: shell damage reduced by %d%%" % [p.level, p.level * 12]
+		"repair":
+			T.cond = minf(100.0, T.cond + 40)
+			note = "repaired to %d%%" % roundi(T.cond)
+			var left := holes_in(idx).size()
+			if left > 0:
+				note += ", with %d shell hole%s still to fill" % [left, "" if left == 1 else "s"]
+		"wire":
+			T.wire = minf(100.0, T.wire + 50)
+			Game.combat.sync_wire(idx)
+			note = "wired: entanglement at %d%%" % roundi(T.wire)
+		"dugout":
+			T.dugout = true
+			note = "given a dugout: shelter from shellfire and somewhere to rest"
+		"drain":
+			T.drain = true
+			note = "drained: a sump and channels now carry the water off"
+		"op":
+			T.op = true
+			note = "given an observation post: the sentries can warn sooner of an enemy assault"
+		"mgBuild":
+			if gun_count(idx) < GUN_LIMIT:
+				T.extraGuns.append(Combat.fresh_gun())
+			note = "given a new machine-gun emplacement. Assign a crew and allow ammunition to arrive"
+		"mgRebuild":
+			for g in Game.combat.guns(idx):
+				if g.mgDestroyed:
+					g.mgDestroyed = false
+					g.mgCondition = 100.0
+					g.mgObserved = true
+					g.mgAmmo = 0
+					g.mgJam = 0.0
+					break
+			note = "fitted with a rebuilt machine gun. It is empty and needs a crew"
+	T.project = null
+	Game.msg("Works complete. The %s is %s." % [Game.tn(idx), note])
 
 
 ## Ports the parapet and communication-trench orders of order(): the selected

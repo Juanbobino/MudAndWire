@@ -96,6 +96,7 @@ const ACTIONS := {
 	"dispatch": ["Campaign", "Evening dispatch"],
 	"take_trench": ["Campaign", "Take the next enemy trench"],
 	"lose_trench": ["Campaign", "Lose our front trench"],
+	"rest": ["Campaign", "Six days at rest"],
 	"relief": ["Campaign", "End the tour (relief)"],
 	"immortal": ["Toggles", "Our men can't be hit"],
 	"frozen": ["Toggles", "Enemy holds unless told"],
@@ -599,6 +600,11 @@ func _run(id: String) -> String:
 				return "we have no trench to fall back from."
 			Game.combat.capture(1, {"to": G.F, "ids": []}, [])
 			return "the enemy takes our front trench; the garrison falls back."
+		"rest":
+			if not Game.billets.quiet():
+				return "the line is not quiet enough for a relief."
+			Game.billets.begin()
+			return "the company goes out to rest."
 		"relief":
 			G.sandbox.endingAllowed = true
 			Game.campaign.finish_tour()

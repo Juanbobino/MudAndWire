@@ -2,13 +2,19 @@ class_name Campaign
 extends RefCounted
 ## The campaign around the battle: weekly battalion orders, battalion
 ## dispatches and ordered patrols, the morning post and news, regional
-## operations and rats in the stores, the authored 30-day scripted tour with its
+## operations and rats in the stores, the authored scripted tour with its
 ## company conversations, the service record and saved games.
 ## Ports scripted-campaign-and-saves.js, company-events.js, the weekly orders
 ## and dawn post of supplies-and-calendar.js and friendly-raids.js, finishTour()
 ## of aiming-and-tour-end.js and service-record-and-closing.js.
 
-const TOUR_DAYS := 30
+## The scripted tour's own dates, all of them days in the line (Billets).
+const RATS_DAY := 3
+const PUSH_DAYS := [11, 12]
+const ATTACK_DAYS := [13, 14]
+const RAIN_DAYS := [21, 23]
+const FLOOD_DAY := 22
+const SOMME_DAY := 24
 ## The one save slot (tests point it elsewhere).
 var save_path := "user://mud-and-wire.save"
 const SAVE_VERSION := 4
@@ -20,8 +26,6 @@ const NEWS := {
 	7: "Lord Kitchener is dead. HMS Hampshire, carrying him to Russia, struck a mine off Orkney on 5 June.",
 	9: "At Verdun the French garrison of Fort Vaux has surrendered (7 June) after a week of fighting inside the fort.",
 	24: "The guns have opened along the Somme front. The preliminary bombardment has begun (24 June).",
-	25: "At Verdun the Germans have attacked behind a new gas shell and taken the village of Fleury (23 June).",
-	28: "The attack on the Somme, set for the 29th, has been put back two days because of the weather.",
 }
 
 const LETTERS: Array[String] = [
@@ -40,26 +44,26 @@ const LETTERS: Array[String] = [
 ## TOUR_CHAPTERS: the five operation periods of the scripted tour. Goal checks
 ## are in goal_met().
 const CHAPTERS := [
-	{"start": 1, "end": 6, "title": "Relieve into the sector",
+	{"start": 1, "end": 4, "title": "Relieve into the sector",
 		"brief": "The line has just changed hands. Establish the watch, check stores and keep the communication routes open while the company learns its ground.",
-		"goals": [["Hold the original front", "Finish Day 6 holding the front line you inherited."],
+		"goals": [["Hold the original front", "Finish Day 4 holding the front line you inherited."],
 			["Keep the company steady", "Keep company morale at or above 60 through the review."]]},
-	{"start": 7, "end": 13, "title": "The enemy presses the line",
-		"brief": "Enemy activity is rising. Expect repeated attacks, roughly one every day or two. Keep the guns manned, ammunition forward and a reserve ready.",
-		"goals": [["Repulse two enemy assaults", "Stop two enemy assaults before they capture a trench."],
-			["Keep the supply route open", "Finish Day 13 holding the original front with no cut route behind it."]]},
-	{"start": 14, "end": 20, "title": "Battalion orders a sustained attack",
-		"brief": "A friendly offensive is under way nearby. Battalion expects a local assault every day of this period. Missing a day ends the offensive and counts as a failed operation. Reinforcements are being sent to support the push.",
-		"goals": [["Attack each day from Day 14 to Day 20", "Launch one assault on each campaign day. Raids and cancelled orders do not count."],
+	{"start": 11, "end": 12, "title": "The enemy presses the line",
+		"brief": "You are back in time for trouble. Enemy activity is rising: expect an attack on either of the next two days. Keep the guns manned, ammunition forward and a reserve ready.",
+		"goals": [["Repulse an enemy assault", "Stop an enemy assault before it captures a trench."],
+			["Keep the supply route open", "Finish Day 12 holding the original front with no cut route behind it."]]},
+	{"start": 13, "end": 14, "title": "Battalion orders an attack",
+		"brief": "A friendly offensive is under way nearby. Battalion expects a local assault on both of your last two days before relief. Missing a day counts as a failed operation. Reinforcements are being sent to support the push.",
+		"goals": [["Attack on Day 13 and on Day 14", "Launch one assault on each day. Raids and cancelled orders do not count."],
 			["Take the next enemy trench", "Capture at least one trench beyond the line held at the start of the offensive."]]},
-	{"start": 21, "end": 27, "title": "Hold through the rain",
-		"brief": "A week of heavy rain is forecast. The ground will stay soaked; routes slow, trenches flood and men tire. Protect stores, improve drainage and keep the line supplied.",
-		"goals": [["Keep the original front", "Hold the inherited front through Day 27."],
-			["Repair the flooded rear connection", "Restore the communication trench damaged by the flood to at least 70% condition by Day 27."]]},
-	{"start": 28, "end": 30, "title": "Prepare the handover",
-		"brief": "Relief is due on 1 July. Keep the front secure, account for the men and leave a ration reserve for the incoming company.",
-		"goals": [["Hand over the original front line", "Hold the original front at the end of Day 30."],
-			["Retain a ration reserve", "Have at least three company rations at the end of Day 30."]]},
+	{"start": 21, "end": 23, "title": "Hold through the rain",
+		"brief": "Three days of heavy rain are forecast. The ground will stay soaked; routes slow, trenches flood and men tire. Protect stores, improve drainage and keep the line supplied.",
+		"goals": [["Keep the original front", "Hold the inherited front through Day 23."],
+			["Repair the flooded rear connection", "Restore the communication trench damaged by the flood to at least 70% condition by Day 23."]]},
+	{"start": 24, "end": 24, "title": "Prepare the handover",
+		"brief": "Your last day in this sector: the relief comes up tonight. Keep the front secure, account for the men and leave a ration reserve for the incoming company.",
+		"goals": [["Hand over the original front line", "Hold the original front at the end of Day 24."],
+			["Retain a ration reserve", "Have at least three company rations at the end of Day 24."]]},
 ]
 
 ## TOUR_DIALOGUE: title, speaker's role, what he says, and answers
@@ -135,7 +139,7 @@ func init_state() -> void:
 	}
 	_events_init()
 	start_week()
-	G.calendarEvents.append({"day": TOUR_DAYS + 1, "type": "relief", "status": "expected"})
+	Game.billets.lay_calendar()
 	if scripted():
 		tour_begin()
 
@@ -151,8 +155,11 @@ func step(dt: float) -> void:
 	hq_step(dt)
 	events_step(dt)
 	tour_step()
-	if G.reliefPending and not G.attackPending and G.assault[0] == null and G.assault[1] == null and G.raid == null:
-		finish_tour()
+	if G.reliefPending and Game.billets.quiet():
+		if Billets.turn_of(G.dayCount) == Billets.TURNS - 1 and Game.billets.rotates():
+			finish_tour()
+		else:
+			Game.billets.begin()
 
 
 # ---------- the morning (campaignMorning, dawnPost) ----------
@@ -166,11 +173,17 @@ func dawn_begin() -> bool:
 			if o.type == "hold" and G.F >= o.target:
 				w.holdDays += 1
 	tour_dawn()
-	# Every game is a tour: relief comes after TOUR_DAYS, and with it the grade.
-	if G.dayCount > TOUR_DAYS:
+	# Every game is a tour: relief comes after four days in the line, and after
+	# the last turn the grade.
+	if G.dayCount > Game.billets.relief_day():
+		if not G.reliefPending:
+			Game.msg("The relieving company is on its way up. It takes over as soon as the line is quiet.")
 		G.reliefPending = true
 		return true
-	if Command.weekday(G.dayCount) == 1:
+	if Game.billets.rotates():
+		if G.dayCount == Billets.first_day(Billets.turn_of(G.dayCount)):
+			start_week()
+	elif Command.weekday(G.dayCount) == 1:
 		close_week()
 		start_week()
 		G.ui.briefing = true
@@ -208,7 +221,8 @@ func dawn_post() -> void:
 
 # ---------- weekly battalion orders (supplies-and-calendar.js) ----------
 
-## Ports startCampaignWeek(): three or four orders, each with a reward.
+## Ports startCampaignWeek(): three or four orders for the turn in the line (a
+## week, where there are no turns), each with a reward.
 func start_week() -> void:
 	var target: int = G.F + 1 if G.F < 3 else G.F
 	var capture: bool = G.F < 3
@@ -217,7 +231,9 @@ func start_week() -> void:
 	var to_sunday := (8 - Command.weekday(G.dayCount)) % 7
 	if to_sunday == 0:
 		to_sunday = 7
-	var days: int = maxi(1, mini(to_sunday, TOUR_DAYS + 1 - G.dayCount if scripted() else 7))
+	var days: int = maxi(1, mini(to_sunday, Game.billets.relief_day() + 1 - G.dayCount))
+	if Game.billets.rotates():
+		days = Game.billets.relief_day() + 1 - G.dayCount
 	G.week = {
 		"startDay": G.dayCount, "casualties": 0, "confirmedDeaths": 0, "attacks": 0, "repelled": 0,
 		"raids": 0, "holdDays": 0, "closed": false,
@@ -230,7 +246,7 @@ func start_week() -> void:
 				"reward": {"soldiers": 10}, "rewardText": "+10 soldiers at the supply line", "status": "active"},
 			{"type": "capture" if capture else "hold", "target": target, "days": days,
 				"title": (("Retake " if G.F < 2 else "Capture ") if capture else "Hold ") + name,
-				"detail": "Order an assault from your front line and take the %s." % name if capture else "Keep the %s in your hands through Sunday." % name,
+				"detail": "Order an assault from your front line and take the %s." % name if capture else "Keep the %s in your hands until the relief." % name,
 				"reward": {"ammo": 8} if capture else {"rations": 5, "morale": 3},
 				"rewardText": "+8 munitions" if capture else "+5 rations · +3 morale", "status": "active"},
 		],
@@ -239,7 +255,7 @@ func start_week() -> void:
 	if G.trenches[idx].upgrade < 3 and Game.rng.randf() < 0.35:
 		G.week.objectives.append({"type": "upgrade", "target": idx, "level": G.trenches[idx].upgrade + 1,
 			"title": "Reinforce the " + Config.TN[idx],
-			"detail": "Complete one trench upgrade on the %s before Sunday. Work takes 120 seconds and costs 8 munitions plus 5 rations." % Config.TN[idx],
+			"detail": "Complete one trench upgrade on the %s before the relief. Work takes 120 seconds and costs 8 munitions plus 5 rations." % Config.TN[idx],
 			"reward": {"ammo": 5, "morale": 2}, "rewardText": "+5 munitions · +2 morale", "status": "active"})
 
 
@@ -252,7 +268,7 @@ func award(o: Dictionary) -> void:
 	var s: Dictionary = G.sides[0]
 	var r: Dictionary = o.reward
 	if r.has("rations"):
-		Game.command.ration_change(r.rations, "Weekly objective reward")
+		Game.command.ration_change(r.rations, "Reward for an order met")
 	if r.has("morale"):
 		s.morale = clampf(s.morale + r.morale, 0, 100)
 	if r.has("ammo"):
@@ -265,8 +281,8 @@ func award(o: Dictionary) -> void:
 				man.role = "reserve"
 				man.t = -1
 				overflow.append(man.id)
-		Game.command.queue_surplus(overflow, "Weekly reward soldiers wait for trench billets")
-	Game.msg("Weekly order complete: %s. Reward delivered: %s." % [o.title, o.rewardText])
+		Game.command.queue_surplus(overflow, "The soldiers sent as a reward wait for trench billets")
+	Game.msg("Order for the turn met: %s. Reward delivered: %s." % [o.title, o.rewardText])
 	Game.standing.change(Standing.WEEKLY_MET, "")
 
 
@@ -284,7 +300,7 @@ func update_week() -> void:
 			award(o)
 
 
-## Ports closeCampaignWeek(): Sunday's reckoning.
+## Ports closeCampaignWeek(): the reckoning before the relief.
 func close_week() -> void:
 	var w = G.week
 	if w == null or w.closed:
@@ -299,18 +315,18 @@ func close_week() -> void:
 				award(o)
 			else:
 				o.status = "failed"
-				Game.msg("Weekly order missed: %s. Confirmed deaths reached %d." % [o.title, w.confirmedDeaths])
+				Game.msg("Order for the turn missed: %s. Confirmed deaths reached %d." % [o.title, w.confirmedDeaths])
 				Game.standing.change(Standing.WEEKLY_MISSED, "Too many men were lost for nothing.")
 		elif o.type == "hold":
 			if w.holdDays >= o.days:
 				award(o)
 			else:
 				o.status = "failed"
-				Game.msg("Weekly order missed: %s. The position was held %d of %d days." % [o.title, w.holdDays, o.days])
+				Game.msg("Order for the turn missed: %s. The position was held %d of %d days." % [o.title, w.holdDays, o.days])
 				Game.standing.change(Standing.WEEKLY_MISSED, "The weekly orders were not met.")
 		else:
 			o.status = "failed"
-			Game.msg("Weekly order missed: %s." % o.title)
+			Game.msg("Order for the turn missed: %s." % o.title)
 			Game.standing.change(Standing.WEEKLY_MISSED, "The weekly orders were not met.")
 
 
@@ -318,7 +334,7 @@ func objective_progress(o: Dictionary) -> String:
 	var w: Dictionary = G.week
 	match o.type:
 		"casualties":
-			return "Confirmed deaths this week: %d / %d maximum" % [w.confirmedDeaths, o.limit]
+			return "Confirmed deaths this turn: %d / %d maximum" % [w.confirmedDeaths, o.limit]
 		"repulse":
 			return "Enemy assaults stopped: %d / %d" % [mini(w.repelled, o.target), o.target]
 		"capture":
@@ -341,7 +357,7 @@ func on_result(kind: String, s: Variant = null, cause := "") -> void:
 		"repulse":
 			if w != null:
 				w.repelled += 1
-			if tour != null and G.dayCount >= 7 and G.dayCount <= 13:
+			if tour != null and G.dayCount >= PUSH_DAYS[0] and G.dayCount <= PUSH_DAYS[1]:
 				tour.enemyRepelled += 1
 		"death":
 			if w != null:
@@ -370,7 +386,7 @@ func on_assault_launched() -> void:
 	if G.week != null:
 		G.week.attacks += 1
 	var tour = G.tour
-	if tour != null and G.dayCount >= 14 and G.dayCount <= 20:
+	if tour != null and G.dayCount in ATTACK_DAYS:
 		var op = _operation("friendly", "active")
 		if op != null and op.scripted and not G.dayCount in tour.offensiveAttackDays:
 			tour.offensiveAttackDays.append(G.dayCount)
@@ -379,7 +395,7 @@ func on_assault_launched() -> void:
 			for e in G.calendarEvents:
 				if e.type == "assaultOrder" and e.day == G.dayCount:
 					e.status = "Assault launched"
-			log_event("Daily assault order", "Day %d: assault launched. Orders met %d/7." % [G.dayCount, tour.offensiveDays])
+			log_event("Daily assault order", "Day %d: assault launched. Orders met %d/%d." % [G.dayCount, tour.offensiveDays, ATTACK_DAYS.size()])
 	else:
 		for op in G.companyEvents.operations:
 			if op.kind == "friendly" and op.status == "active" and not op.scripted:
@@ -415,7 +431,10 @@ func patrol_report(done: bool) -> void:
 
 ## A dispatch from battalion every 20–30 minutes, carried by telephone and runner.
 func hq_step(dt: float) -> void:
-	# One binding order at a time (Standing): the next is sent once the last is closed.
+	# One binding order at a time (Standing): the next is sent once the last is
+	# closed, but none that the relief would overtake.
+	if G.dayCount >= Game.billets.relief_day() and G.dayMinute > 720.0:
+		return
 	if Game.standing.order() == null:
 		G.nextHQOrder -= dt
 	if G.nextHQOrder <= 0 and not G.hqPending and Game.standing.order() == null:
@@ -460,13 +479,13 @@ func _events_init() -> void:
 	var ops: Array
 	if scripted():
 		ops = [
-			{"id": "regional-friendly", "kind": "friendly", "day": 14, "duration": 7, "status": "expected", "attacks": 0, "requiredAttacks": 7, "scripted": true},
-			{"id": "regional-enemy", "kind": "enemy", "day": 7, "duration": 6, "status": "expected", "attacks": 0, "requiredAttacks": 0, "scripted": true},
+			{"id": "regional-friendly", "kind": "friendly", "day": ATTACK_DAYS[0], "duration": 1, "status": "expected", "attacks": 0, "requiredAttacks": ATTACK_DAYS.size(), "scripted": true},
+			{"id": "regional-enemy", "kind": "enemy", "day": PUSH_DAYS[0], "duration": 1, "status": "expected", "attacks": 0, "requiredAttacks": 0, "scripted": true},
 		]
 	else:
 		ops = [
-			{"id": "regional-friendly", "kind": "friendly", "day": G.dayCount + 8 + Game.rng.randi_range(0, 2), "duration": 4, "status": "expected", "attacks": 0, "requiredAttacks": 1, "scripted": false},
-			{"id": "regional-enemy", "kind": "enemy", "day": G.dayCount + 16 + Game.rng.randi_range(0, 2), "duration": 3, "status": "expected", "attacks": 0, "requiredAttacks": 0, "scripted": false},
+			{"id": "regional-friendly", "kind": "friendly", "day": 11 + Game.rng.randi_range(0, 1), "duration": 4, "status": "expected", "attacks": 0, "requiredAttacks": 1, "scripted": false},
+			{"id": "regional-enemy", "kind": "enemy", "day": 21 + Game.rng.randi_range(0, 1), "duration": 3, "status": "expected", "attacks": 0, "requiredAttacks": 0, "scripted": false},
 		]
 	G.companyEvents = {
 		"reports": [], "operations": ops, "rats": null, "lastDawn": 0,
@@ -491,10 +510,11 @@ func operation_of(id: String) -> Variant:
 
 
 ## Patrols and observers who see the enemy's rear may find a coming offensive:
-## any enemy operation expected within the next six days becomes known.
+## any enemy operation expected within the next ten days, so the next turn in
+## the line, becomes known.
 func spot_enemy_operations(source: String) -> void:
 	for op in G.companyEvents.operations:
-		if op.kind == "enemy" and op.status == "expected" and not op.get("spotted", false) and op.day <= G.dayCount + 6:
+		if op.kind == "enemy" and op.status == "expected" and not op.get("spotted", false) and op.day <= G.dayCount + Billets.CYCLE:
 			op.spotted = true
 			log_event("Enemy offensive expected", "%s reports troops, guns and stores gathering behind the enemy line. A regional enemy offensive is likely from %s." % [source, Command.date_text(op.day)])
 
@@ -512,7 +532,8 @@ func regional_pressure() -> float:
 
 
 func deadline(op: Dictionary) -> int:
-	return op.get("deadlineDay", mini(TOUR_DAYS, op.day + op.duration) if scripted() else op.day + op.duration)
+	var last: int = op.day + op.duration
+	return op.get("deadlineDay", mini(last, Billets.last_day(Billets.turn_of(op.day))) if Game.billets.rotates() else last)
 
 
 ## Ports companyEventLog().
@@ -581,14 +602,14 @@ func start_operation(op: Dictionary) -> void:
 	op.status = "active"
 	op.deadlineDay = deadline(op)
 	if op.kind == "friendly" and op.scripted:
-		op.requiredAttacks = 7
+		op.requiredAttacks = ATTACK_DAYS.size()
 		G.tour.offensiveStartFront = G.F
 		G.tour.offensiveDays = 0
 		G.tour.offensiveAttackDays = []
-		for d in range(14, 21):
+		for d in ATTACK_DAYS:
 			_entry(d, "Daily battalion assault order · launch one assault", "Scheduled").type = "assaultOrder"
 	if op.kind == "friendly":
-		log_event("Regional friendly offensive", "A major friendly offensive has begun nearby. Battalion orders one local assault every day from Day 14 through Day 20. Miss a day and the operation fails; raids and cancelled orders do not count. Six reinforcements are on the way." if op.scripted \
+		log_event("Regional friendly offensive", "A major friendly offensive has begun nearby. Battalion orders one local assault on Day 13 and one on Day 14. Miss a day and the operation fails; raids and cancelled orders do not count. Six reinforcements are on the way." if op.scripted \
 			else "A friendly offensive has begun nearby. Battalion asks for %d local assault%s by %s. Six reinforcements are on the way." % [op.requiredAttacks, "" if op.requiredAttacks == 1 else "s", Command.date_text(op.deadlineDay)])
 		var delivery := {"type": "reinforcements", "day": G.dayCount + 1, "count": 6, "status": "expected",
 			"companyOperationId": op.id, "reason": "Regional offensive support allocation"}
@@ -633,6 +654,10 @@ func resolve_operation(op: Dictionary, success: bool) -> void:
 			if x.status in ["active", "expected"]:
 				after = maxi(after, x.day + x.duration)
 		var day: int = after + 4 + Game.rng.randi_range(0, 6)
+		if Game.billets.rotates():
+			day = Billets.played(day)
+			if day == 0:
+				return
 		var next := {"id": "regional-%s-%d" % [kind, day], "kind": kind, "day": day, "duration": 4 if kind == "friendly" else 3,
 			"status": "expected", "attacks": 0, "requiredAttacks": 1 if kind == "friendly" else 0, "scripted": false}
 		G.companyEvents.operations.append(next)
@@ -653,7 +678,7 @@ func events_step(dt: float) -> void:
 			resolve_operation(op, true)
 	if _operation("enemy", "active") != null and G.assault[1] == null and not G.attackPending and G.ai.phase == "wait":
 		G.ai.timer = minf(G.ai.timer, 720.0)
-	if G.tour != null and G.dayCount >= 21 and G.dayCount <= 27:
+	if G.tour != null and G.dayCount >= RAIN_DAYS[0] and G.dayCount <= RAIN_DAYS[1]:
 		G.weather = "Heavy rain"
 		G.weatherLeft = maxf(G.weatherLeft, 100000.0)
 	var rats = state.rats
@@ -697,7 +722,7 @@ func events_dawn() -> void:
 	for op in s.operations:
 		if op.kind == "friendly" and op.scripted and op.status == "active":
 			daily = op
-	if daily != null and G.dayCount > 14 and G.dayCount <= 21 and not (G.dayCount - 1) in G.tour.offensiveAttackDays:
+	if daily != null and G.dayCount > ATTACK_DAYS[0] and G.dayCount <= ATTACK_DAYS[-1] + 1 and not (G.dayCount - 1) in G.tour.offensiveAttackDays:
 		resolve_operation(daily, false)
 		for e in G.calendarEvents:
 			if e.type == "assaultOrder" and e.status == "Scheduled":
@@ -711,33 +736,33 @@ func events_dawn() -> void:
 		if rats_active():
 			_rat_morning()
 		return
-	if G.dayCount == 9 and not rats_active():
+	if G.dayCount == RATS_DAY and not rats_active():
 		start_rats("Scheduled campaign stores report")
-		s.rats.responseDueDay = 10
-		_entry_status(9, "Rat infestation", "Reported · respond by Day 10")
+		s.rats.responseDueDay = RATS_DAY + 1
+		_entry_status(RATS_DAY, "Rat infestation", "Reported · respond by Day %d" % (RATS_DAY + 1))
 		tour_open_event("rats")
-	if G.dayCount == 21:
-		s.rainWeek = {"startDay": 21, "endDay": 27}
-		log_event("Seven days of rain", "Battalion weather report: heavy rain is expected to persist through Day 27. Low ground, stores routes and trench drainage are at risk.")
-		_entry_status(21, "Heavy rain", "Rain reported · through Day 27")
-	if G.dayCount == 23 and not G.tour.rainDamageApplied:
+	if G.dayCount == RAIN_DAYS[0]:
+		s.rainWeek = {"startDay": RAIN_DAYS[0], "endDay": RAIN_DAYS[1]}
+		log_event("Three days of rain", "Battalion weather report: heavy rain is expected to persist through Day 23. Low ground, stores routes and trench drainage are at risk.")
+		_entry_status(RAIN_DAYS[0], "Heavy rain", "Rain reported · through Day %d" % RAIN_DAYS[1])
+	if G.dayCount == FLOOD_DAY and not G.tour.rainDamageApplied:
 		G.tour.rainDamageApplied = true
 		var hp: float = G.links[0].routes.bottom.hp
 		Game.artillery.damage_route(0, "bottom", maxf(0.0, hp - 25.0))
 		log_event("Rear connection flooded", "The bank has slumped into the rear communication trench. The bottom route to the second line is cut. Parties use the top route until a working party repairs the flooded bank.")
-		_entry_status(23, "Flood damage", "Route cut · repair required")
+		_entry_status(FLOOD_DAY, "Flood damage", "Route cut · repair required")
 		for e in G.calendarEvents:
 			if e.status == "expected" and e.type in ["arrival", "ammunition", "reinforcements"] and e.day > G.dayCount:
 				e.day = maxi(e.day, G.dayCount + 2)
 				e.reason = "flood damage cut the rear communication trench"
 		log_event("Stores route delayed", "The carrying parties cannot move stores past the flooded connection. Deliveries remain on the calendar with revised dates until the route is restored.")
-	if G.dayCount >= 21 and G.dayCount <= 27:
+	if G.dayCount >= RAIN_DAYS[0] and G.dayCount <= RAIN_DAYS[1]:
 		G.weather = "Heavy rain"
 		G.weatherLeft = maxf(G.weatherLeft, 100000.0)
-	if G.dayCount == 28 and s.rainWeek != null:
+	if G.dayCount == RAIN_DAYS[1] + 1 and s.rainWeek != null:
 		G.weather = "Clear"
 		G.weatherLeft = 0.0
-		log_event("Rain eases", "The week-long rain has passed. The ground remains waterlogged and trenches will take time to drain.")
+		log_event("Rain eases", "The rain has passed. The ground remains waterlogged and trenches will take time to drain.")
 	if rats_active():
 		_rat_morning()
 
@@ -783,14 +808,14 @@ func tour_begin() -> void:
 		var c: Dictionary = CHAPTERS[i]
 		_entry(c.start, c.title, "Orders").chapter = i
 		_entry(c.end, "Review · " + c.title, "Due by end of day").review = i
-	_entry(7, "Enemy pressure period · repeated assaults", "Expected")
-	_entry(9, "Rat infestation · stores response due Day 10", "Expected · timed response")
-	_entry(14, "Battalion offensive · daily assaults begin", "Expected")
-	for d in range(21, 28):
-		_entry(d, "Heavy rain · Day %d of 7" % (d - 20), "Forecast")
-	_entry(23, "Flood damage · rear communication trench inspection", "Expected")
-	_entry(28, "Heavy rain expected to ease", "Expected")
-	_entry(24, "Somme bombardment reported along the wider front", "Historical event")
+	_entry(PUSH_DAYS[0], "Enemy pressure period · repeated assaults", "Expected")
+	_entry(RATS_DAY, "Rat infestation · stores response due Day %d" % (RATS_DAY + 1), "Expected · timed response")
+	_entry(ATTACK_DAYS[0], "Battalion offensive · daily assaults begin", "Expected")
+	for d in range(RAIN_DAYS[0], RAIN_DAYS[1] + 1):
+		_entry(d, "Heavy rain · Day %d of 3" % (d - RAIN_DAYS[0] + 1), "Forecast")
+	_entry(FLOOD_DAY, "Flood damage · rear communication trench inspection", "Expected")
+	_entry(RAIN_DAYS[1] + 1, "Heavy rain expected to ease", "Expected")
+	_entry(SOMME_DAY, "Somme bombardment reported along the wider front", "Historical event")
 	tour_log("Taking over", "Fictional British infantry company, Western Front sector near the Somme, June 1916.")
 
 
@@ -803,11 +828,11 @@ func goal_met(index: int, goal: int) -> bool:
 		[0, 1]:
 			return t.moraleLow >= 60
 		[1, 0]:
-			return t.enemyRepelled >= 2
+			return t.enemyRepelled >= 1
 		[1, 1]:
 			return G.F >= 2 and not Game.combat.isolated(2)
 		[2, 0]:
-			return t.offensiveDays >= 7
+			return t.offensiveDays >= ATTACK_DAYS.size()
 		[2, 1]:
 			return G.F >= t.offensiveStartFront + 1
 		[3, 1]:
@@ -824,9 +849,9 @@ func goal_progress(index: int, goal: int) -> String:
 		[0, 1]:
 			return "Lowest recorded morale %d" % floori(t.moraleLow)
 		[1, 0]:
-			return "Enemy assaults repulsed during the push: %d / 2" % t.enemyRepelled
+			return "Enemy assaults repulsed during the push: %d / 1" % t.enemyRepelled
 		[2, 0]:
-			return "Daily assaults launched: %d / 7" % t.offensiveDays
+			return "Daily assaults launched: %d / %d" % [t.offensiveDays, ATTACK_DAYS.size()]
 		[2, 1]:
 			return "Front held at trench %d · offensive began at %d" % [maxi(0, G.F), t.offensiveStartFront]
 		[3, 1]:
@@ -851,12 +876,13 @@ func tour_review(index: int, early := false) -> void:
 	if not early:
 		tour.divisionConfidence += score - 1
 		G.sides[0].morale = clampf(G.sides[0].morale + score - 1, 0, 100)
-		if c.end < 30 and score == 2:
-			var day: int = G.dayCount + 1
+		var more: bool = index < CHAPTERS.size() - 1
+		if more and score == 2:
+			var day: int = Billets.played(G.dayCount + 1)
 			G.calendarEvents.append({"type": "ammunition", "day": day, "status": "expected", "rations": 4.0, "ammo": 2,
 				"rifleRounds": 30, "mgReserve": 20, "grenades": 4, "maskFilters": 10})
 			follow = "Battalion allocated a small stores wagon for %s. The delivery follows the usual route and may be delayed." % Command.date_text(day)
-		elif c.end < 30 and score == 0:
+		elif more and score == 0:
 			follow = "Battalion has withheld the extra stores wagon and asks the company to fit the next orders around its present resources."
 	for e in G.calendarEvents:
 		if e.get("review", -1) == index:
@@ -882,7 +908,7 @@ func tour_dawn() -> void:
 	for s in G.men:
 		if s.role == "tourRest" and s.tourRestUntil <= G.seconds:
 			_return_to_duty(s)
-	if G.dayCount == 24:
+	if G.dayCount == SOMME_DAY:
 		tour_open_event("operation")
 
 
@@ -1103,7 +1129,7 @@ func resolve_scene(scene: Dictionary, choice: int) -> void:
 ## Ports tourOpenEvent(): reports tied to something happening in the sector.
 func tour_open_event(id: String, details := {}) -> void:
 	var tour = G.tour
-	if tour == null or tour.events.has(id) or G.dayCount > TOUR_DAYS:
+	if tour == null or tour.events.has(id) or G.dayCount > Billets.tour_end():
 		return
 	var event := {"id": id, "day": G.dayCount, "status": "open", "resolveAt": INF}
 	event.merge(details, true)
@@ -1117,12 +1143,12 @@ func tour_open_event(id: String, details := {}) -> void:
 			if r.index == 3:
 				readiness = r
 		if readiness != null and readiness.outcome == "Complete" and tour.divisionConfidence >= 0:
-			G.calendarEvents.append({"type": "reinforcements", "day": 25, "count": 2, "status": "expected"})
-			tour_log("Battalion reserve", "Two replacements are expected %s through the usual delivery system." % Command.date_text(25))
+			G.calendarEvents.append({"type": "reinforcements", "day": SOMME_DAY, "count": 2, "status": "expected"})
+			tour_log("Battalion reserve", "Two replacements are expected this morning through the usual delivery system.")
 		else:
-			G.calendarEvents.append({"type": "ammunition", "day": 25, "status": "expected", "rations": 4.0, "ammo": 2,
+			G.calendarEvents.append({"type": "ammunition", "day": SOMME_DAY, "status": "expected", "rations": 4.0, "ammo": 2,
 				"rifleRounds": 20, "mgReserve": 0, "grenades": 3, "maskFilters": 10})
-			tour_log("Battalion stores", "A small sustainment wagon is expected %s. Travel on the roads may be delayed." % Command.date_text(25))
+			tour_log("Battalion stores", "A small sustainment wagon is expected this morning. Travel on the roads may be delayed.")
 	if id == "night":
 		event.resolveAt = G.seconds + 85.0
 		event.visit = Game.rng.randf() < 0.5
@@ -1215,7 +1241,7 @@ func tour_step() -> void:
 				break
 
 
-## Ports finishTour(): relief on 1 July.
+## Ports finishTour(): the last relief.
 func finish_tour() -> void:
 	G.reliefPending = false
 	close_week()
@@ -1226,17 +1252,17 @@ func finish_tour() -> void:
 	G.endTitle = "RELIEVED"
 	var grade: Dictionary = Game.standing.grade()
 	var verdict := "Battalion's verdict: %s. %s" % [grade.title, grade.text]
-	var close := " It is the first of July. As the company marches out, the guns to the south stop at half past seven and the infantry go over on the Somme." if scripted() \
+	var close := " Behind you the guns are at work along the whole front. A week later, on the first of July, the men stand outside their billets at half past seven in the morning and hear them stop: the infantry have gone over on the Somme." if scripted() \
 		else " The relieving company files in after dark, and yours marches back toward billets, rest and the next tour."
-	Game.finish("Relieved after %d days in the line. You hand over the sector with %s. %d men were killed and %d replacements joined; %d of %d weekly orders were met. %s%s" % [
-		TOUR_DAYS, ground, lost, G.campaignArrivals, G.ordersDone, G.ordersTotal, verdict, close], grade.passed)
+	Game.finish("Relieved after %d days in the line. You hand over the sector with %s. %d men were killed and %d replacements joined; %d of %d orders for the line were met. %s%s" % [
+		maxi(1, G.dayCount - 1 - int(G.get("restDays", 0))), ground, lost, G.campaignArrivals, G.ordersDone, G.ordersTotal, verdict, close], grade.passed)
 
 
 ## Ports the tour part of finish(): the last review and the final return.
 func on_finish(text: String) -> void:
 	G.verdict = Game.standing.final_verdict()
 	if G.tour != null:
-		tour_review(G.tour.chapter, G.dayCount <= TOUR_DAYS)
+		tour_review(G.tour.chapter, G.dayCount <= Billets.tour_end())
 		tour_log("Final company return", text)
 
 
@@ -1323,7 +1349,7 @@ func closing_stats() -> Array:
 	var p: Dictionary = G.sides[0]
 	var record: Dictionary = G.serviceRecord
 	var raids: Array = G.raidRecords.filter(func(r): return r.finished)
-	var elapsed: float = maxf(0.0, (G.dayCount - 1) * 1440.0 + G.dayMinute - 360.0)
+	var elapsed: float = maxf(0.0, (G.dayCount - 1 - int(G.get("restDays", 0))) * 1440.0 + G.dayMinute - 360.0)
 	var days := floori(elapsed / 1440.0)
 	var hours := floori(fmod(elapsed, 1440.0) / 60.0)
 	var arrived: Array = G.calendarEvents.filter(func(e): return e.type in ["arrival", "reinforcements", "ammunition"] and e.status == "arrived")
@@ -1343,7 +1369,7 @@ func closing_stats() -> Array:
 			["Wounds suffered", str(record.wounds)], ["Replacements joined", str(G.campaignArrivals)],
 			["Final company morale", "%d%%" % roundi(p.morale)]]],
 		["Operations", [
-			["Weekly orders met", "%d / %d" % [G.ordersDone, total_orders]],
+			["Orders for the turn met", "%d / %d" % [G.ordersDone, total_orders]],
 			["Battalion orders met · failed · withdrawn", "%d · %d · %d" % [Game.standing.grade().met, Game.standing.grade().failed, Game.standing.grade().withdrawn]],
 			["Final standing with Battalion", "%d / 100" % roundi(Game.standing.value())],
 			["Night raids sent · successful", "%d · %d" % [raids.size(), raids.filter(func(r): return r.status in ["Success", "Partial success"]).size()]],

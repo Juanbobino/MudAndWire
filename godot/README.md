@@ -41,7 +41,7 @@ The **Godot web build** workflow (`.github/workflows/godot-web.yml`) runs the ru
 | Very light (at night) | `F`, or **Very light** in the orders panel with front-line men selected |
 | Keep the raiders flat under a flare | Hold `Space`, or **Go to ground** in the raid bar; **Abort** brings them home |
 | Company journal: the captain's overview, the day so far, word from outside, the post and the roll of honour; the morale and rations guides with the daily ration ledger | `Tab`, the journal label bottom left |
-| Company Command: calendar and weekly orders / trench works / troop deployment (reconnaissance in the same window) | `C` / `R` / `D` |
+| Company Command: calendar and orders for the turn / trench works / troop deployment (reconnaissance in the same window) | `C` / `R` / `D` |
 | Campaign dispatches (scripted campaign) | `O` |
 | Game speed | The clock's controls top right: pause, play, fast. Rest the pointer on fast to set how fast (×2–×8); `T` switches it on and off |
 | Pause / resume | `P`, or the controls top right |
@@ -82,7 +82,7 @@ godot --path godot -- --capture=/tmp/shot.png --select=1 --move=2
 | `scripts/rules/combat.gd` | Rifles, machine guns, wire, grenades, casualties, assaults, trench fights, captures and the enemy's attack timer |
 | `scripts/rules/duties.gd` | Working parties and trench works, route repairs, rest in the dugouts, rotations, hospital runs, stretcher parties, each man's fatigue and morale |
 | `scripts/rules/raids.gd` | Night raids and the raid book, enemy raids and the night watch, the captain's intelligence reports and weather outlook, reconnaissance patrols |
-| `scripts/rules/campaign.gd` | Weekly orders, battalion dispatches, the post and news, company events (regional operations, rats, the rain week), the 30-day scripted tour with its reviews and conversations, the service record and closing report, saved games |
+| `scripts/rules/campaign.gd` | The orders for each turn, battalion dispatches, the post and news, company events (regional operations, rats, the rain), the scripted tour with its reviews and conversations, the service record and closing report, saved games |
 | `scripts/rules/trench_life.gd` | Life in a quiet trench: men having a smoke or walking to another place along the line |
 | `scripts/rules/command.gd` | Rations and hunger, the daily ration ledger, the campaign calendar and morning report, deliveries and replacements, support talks with battalion, deployment postures, surplus men, stand-to and dawn mist |
 | `scripts/rules/artillery.gd` | Shells and their scatter, impacts on trenches, routes, wire and guns, craters, smoke and gas, the field gun and battery wagon, enemy bombardment and gas, Very lights, weather |
@@ -90,6 +90,7 @@ godot --path godot -- --capture=/tmp/shot.png --select=1 --move=2
 | `scripts/battlefield/terrain.gd` | The original's relief (trench strokes and rear ramps sampled into a height grid) with its per-vertex light, laid with pixel art earth chosen by its shape |
 | `scripts/battlefield/ground_style.gd`, `ground_pieces.gd` | The shared settings of the field's pixel art; everything that lies or stands on the ground, each kind with its own picture |
 | `maps/*.tres`, `scripts/maps/field_map.gd` | A battlefield each: its trench lines, connections, shell holes, trees and how high the land lies. A new one is listed in `Config.MAPS` |
+| `scripts/rules/billets.gd`, `scripts/ui/rest_paper.gd` | The turns in the line: four days played, six at rest on one sheet, three times over in the same trenches; what the rest brings, and what the enemy does meanwhile |
 | `scripts/rules/high_ground.gd` | What height is worth: sight, aim, the crossing, water and gas. All of it is 1 on level ground |
 | `scripts/battlefield/map_art.gd` | Where things run and lie, by the original's numbers (connections, saps, shell holes, damage, gaps in the wire), and the places of the field guns |
 | `scripts/battlefield/soldier_view.gd` | Soldier sprites from the original sheets, shadow, selection ring, and the cigarette smoke of a man at ease |

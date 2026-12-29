@@ -341,9 +341,9 @@ func _weekly_orders() -> void:
 	var left := VBoxContainer.new()
 	left.size_flags_horizontal = Control.SIZE_EXPAND_FILL
 	head.add_child(left)
-	left.add_child(_spaced("BATTALION ORDERS · WEEK OF", 10, GOLDEN, UiTheme.bold(), 2))
-	left.add_child(UiTheme.text_label(PaperSheet.long_date(monday), 15, TITLE, UiTheme.bold()))
-	var note := UiTheme.text_label("New orders every Monday", 10, Color("#d5c58f"))
+	left.add_child(_spaced("BATTALION ORDERS · UNTIL THE RELIEF AFTER" if Game.billets.rotates() else "BATTALION ORDERS · WEEK OF", 10, GOLDEN, UiTheme.bold(), 2))
+	left.add_child(UiTheme.text_label(PaperSheet.long_date(Game.billets.relief_day() if Game.billets.rotates() else monday), 15, TITLE, UiTheme.bold()))
+	var note := UiTheme.text_label("New orders each time in the line" if Game.billets.rotates() else "New orders every Monday", 10, Color("#d5c58f"))
 	note.autowrap_mode = TextServer.AUTOWRAP_OFF
 	head.add_child(note)
 	var grid := GridContainer.new()
@@ -449,6 +449,8 @@ func _month() -> void:
 			top.add_child(_spaced("TODAY", 8, Color("#f2d77d"), UiTheme.bold(), 1))
 		if day >= 1:
 			cell.add_child(_spaced("DAY %d" % day, 9, Color("#b1aa92"), UiTheme.body(), 0))
+			if Game.billets.rotates() and not Billets.in_line(day) and day < Billets.tour_end() + 1:
+				cell.add_child(UiTheme.text_label("At rest", 9, Color("#c5c9b1"), UiTheme.italic()))
 		for e in G.calendarEvents:
 			if e.day == day and e.status != "cancelled" and _event_known(e):
 				cell.add_child(_event_chip(e))
@@ -474,12 +476,16 @@ func _event_chip(e: Dictionary) -> PanelContainer:
 		"ammunition":
 			text = "Supply wagon"
 		"relief":
-			text = "Relief of the company"
+			text = "Relieved in the night"
+		"intoLine":
+			text = "Back into the line"
 		"patrolDue":
 			text = "Patrol report due"
 		"orderDue":
 			text = "Order due: " + String(e.get("title", ""))
 			colours = [Color("#5a3a30"), Color("#f2c2a8")]
+		"tourEntry", "assaultOrder":
+			text = String(e.get("title", ""))
 		"companyOperation":
 			text = ("Friendly" if e.get("kind", "") == "friendly" else "Enemy") + " regional offensive"
 			colours = [Color("#5c4430"), Color("#f0cb8a")]

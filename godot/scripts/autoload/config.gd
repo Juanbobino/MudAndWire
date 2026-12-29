@@ -41,7 +41,6 @@ const SURNAMES := "Ashworth,Baker,Barlow,Booth,Carter,Chadwick,Clegg,Cooper,Daws
 const INITIALS := "ABCDEFGHJLMNPRSTW"
 const RANK: Array[String] = ["Pte.", "L/Cpl.", "Cpl."]
 const XPN: Array[String] = ["green", "seasoned", "veteran"]
-const TOUR_DAYS := 30
 
 const DIFFICULTY_LEVELS := {
 	"reserve": {
@@ -78,11 +77,11 @@ const DIFFICULTY_ORDER: Array[String] = ["reserve", "line", "front", "verdun"]
 const GAME_MODES := {
 	"classic": {
 		"label": "Classic",
-		"detail": "A 30-day tour in a random sector, graded by Battalion at relief. Take all enemy trenches, or break the enemy company's morale, to win outright; events are drawn from the random pool.",
+		"detail": "Three turns of four days in the line, with rest between them, graded by Battalion at the end. Take all enemy trenches, or break the enemy company's morale, to win outright; events are drawn from the random pool.",
 	},
 	"scripted": {
 		"label": "Scripted Campaign",
-		"detail": "The authored 30-day tour: dated battalion orders, company conversations and changing operation periods.",
+		"detail": "The authored tour of June 1916, in three turns of four days: dated battalion orders, company conversations and changing operation periods.",
 	},
 	"sandbox": {
 		"label": "Sandbox",

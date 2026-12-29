@@ -60,9 +60,9 @@ func open() -> void:
 func _build() -> void:
 	clear()
 	var G := Game.G
-	var week: int = floori((G.dayCount + 2) / 7.0) + 1
+	var week: int = Billets.turn_of(G.dayCount) + 1 if Game.billets.rotates() else floori((G.dayCount + 2) / 7.0) + 1
 	_masthead(week)
-	_line("ORDERS OF THE WEEK", 42, INK, UiTheme.bold(), body)
+	_line("ORDERS FOR THE LINE" if Game.billets.rotates() else "ORDERS OF THE WEEK", 42, INK, UiTheme.bold(), body)
 	_line("Battalion’s instructions for the sector are to be carried out at all costs", 16, GREY, UiTheme.italic(), body)
 	body.add_child(rule(1, RULE))
 	_lead(week)
@@ -154,8 +154,9 @@ func _lead(week: int) -> void:
 	under.custom_minimum_size = Vector2(352, 0)
 	plate.add_child(under)
 	var columns := [
-		["FROM OUR HEADQUARTERS", "Captain, these orders come from battalion headquarters. You must abide by them at all costs; our victory is on the line. New orders are given out every Monday."],
-		["HOW LOSSES ARE COUNTED", "The weekly casualty ceiling counts confirmed deaths; wounded or missing men do not count. Assault and casualty orders may demand different choices."],
+		["FROM OUR HEADQUARTERS", "Captain, these orders come from battalion headquarters. You must abide by them at all costs; our victory is on the line. New orders are given out " + ("each time you go into the line."
+			if Game.billets.rotates() else "every Monday.")],
+		["HOW LOSSES ARE COUNTED", "The casualty ceiling counts confirmed deaths; wounded or missing men do not count. Assault and casualty orders may demand different choices."],
 	]
 	for i in columns.size():
 		row.add_child(_upright())
@@ -240,7 +241,8 @@ func _weekly_orders() -> void:
 	if w == null:
 		return
 	var monday: int = G.dayCount - (Command.weekday(G.dayCount) + 6) % 7
-	_section("What Battalion asks in the week of %s" % long_date(monday), "")
+	_section("What Battalion asks before the relief on the night of %s" % long_date(Game.billets.relief_day()) if Game.billets.rotates() \
+		else "What Battalion asks in the week of %s" % long_date(monday), "")
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 14)
 	body.add_child(row)

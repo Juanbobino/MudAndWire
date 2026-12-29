@@ -22,6 +22,7 @@ var time_bar: TimeBar
 var orders: OrdersPanel
 var orders_paper: OrdersPaper
 var dispatch: EveningDispatch
+var rest_paper: RestPaper
 var tour: FirstDayTour
 var command_panel: CommandPanel
 var journal_panel: JournalPanel
@@ -222,6 +223,8 @@ func _ready() -> void:
 	add_child(orders_paper)
 	dispatch = EveningDispatch.new()
 	add_child(dispatch)
+	rest_paper = RestPaper.new()
+	add_child(rest_paper)
 	tour = FirstDayTour.new()
 	add_child(tour)
 	tour.set_anchors_and_offsets_preset(Control.PRESET_CENTER_TOP, Control.PRESET_MODE_MINSIZE, 64)
@@ -260,6 +263,7 @@ func _ready() -> void:
 		menu.visible = false
 		orders_paper.visible = false
 		dispatch.visible = false
+		rest_paper.visible = false
 		tour.visible = false
 		closing_report.visible = false
 		if not Game.G.result.is_empty():
@@ -297,7 +301,7 @@ func _process(delta: float) -> void:
 	if not sandbox_button.visible:
 		sandbox_panel.visible = false
 	# The dispatch holds the battle until it is read: Carry On resumes it.
-	time_bar.visible = not dispatch.visible
+	time_bar.visible = not dispatch.visible and not rest_paper.visible
 	time_bar.refresh(delta)
 	journal_hint.text = "%s · Company Journal" % UserSettings.key_label("journal")
 	var latest: String = "Select soldiers or a battlefield position to issue orders."
@@ -330,7 +334,7 @@ func _process(delta: float) -> void:
 			orders.size = orders.get_combined_minimum_size()
 			UiTheme.settle(orders)
 		orders.position = Vector2(round((size.x - orders.size.x) / 2.0), size.y - orders.size.y - 14)
-	battle_bar.refresh(_aiming, not orders.visible and not dispatch.visible)
+	battle_bar.refresh(_aiming, not orders.visible and not dispatch.visible and not rest_paper.visible)
 	# The colonel stands aside for the battle.
 	colonel.modulate.a = 1.0 - battle_bar.shown()
 	slip.modulate.a = colonel.modulate.a
@@ -340,7 +344,7 @@ func _process(delta: float) -> void:
 	if tutorial.active:
 		tutorial.observe(self)
 	tips.refresh(delta, not (tutorial.active or tour.visible or journal_panel.visible or command_panel.visible or orders_paper.visible \
-		or dispatch.visible or menu.visible or settings_panel.visible or " ".join(OS.get_cmdline_user_args()).contains("--capture")))
+		or dispatch.visible or rest_paper.visible or menu.visible or settings_panel.visible or " ".join(OS.get_cmdline_user_args()).contains("--capture")))
 	_toast_time = maxf(0.0, _toast_time - delta)
 	toast_panel.modulate.a = clampf(_toast_time / 0.3, 0.0, 1.0)
 	# Under whichever bar stands there already.
@@ -382,6 +386,12 @@ func show_settings(open := true) -> void:
 ## Shows the Orders of the Week, or a new company conversation, once the line is quiet.
 func _auto_open() -> void:
 	var G := Game.G
+	if Game.billets.resting():
+		if not rest_paper.visible:
+			for sheet: Control in [journal_panel, command_panel, orders_paper, dispatch, tour]:
+				sheet.visible = false
+			rest_paper.open()
+		return
 	if G.result != "" or G.attackPending or G.assault[0] != null or G.assault[1] != null or G.raid != null or tutorial.active:
 		return
 	if G.ui.get("openScene", "") != "" and not orders_paper.visible:
