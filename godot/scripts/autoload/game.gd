@@ -64,6 +64,13 @@ func _ready() -> void:
 		# --seed=N: the same battle every time (tools/check_textures.py).
 		if arg.begins_with("--seed="):
 			rng.seed = int(arg.get_slice("=", 1))
+	use_map(Config.FIRST_MAP)
+
+
+## Puts a battlefield in play (FieldMap).
+func use_map(id: String) -> void:
+	Config.use_map(id)
+	trench_points.clear()
 	for path in Config.TRENCH_PATHS:
 		trench_points.append(Config.parse_path(path))
 
@@ -138,11 +145,12 @@ func mk(side: int, t: int, role := "line", xp := 0) -> Dictionary:
 
 
 ## Ports init(): a fresh company, trenches and supplies.
-func new_game(mode := "classic", difficulty := "line") -> void:
+func new_game(mode := "classic", difficulty := "line", map := Config.FIRST_MAP) -> void:
 	if not Config.GAME_MODES.has(mode):
 		mode = "classic"
 	if not Config.DIFFICULTY_LEVELS.has(difficulty):
 		difficulty = "line"
+	use_map(map)
 	_sid = 0
 	_by_id.clear()
 	_name_pool = shuffled(Config.SURNAMES.split(","))
@@ -165,7 +173,7 @@ func new_game(mode := "classic", difficulty := "line") -> void:
 			"routes": {"top": {"hp": hp, "dug": i != 2}, "bottom": {"hp": hp, "dug": i != 2}},
 		})
 	G = {
-		"mode": mode, "difficulty": difficulty,
+		"mode": mode, "difficulty": difficulty, "map": Config.map.id,
 		"started": false, "running": false, "result": "", "won": false,
 		"seconds": 0.0, "adminSeconds": 0.0, "dayMinute": 360.0, "timeSpeed": 1,
 		"dayCount": 1, "acc": 0.0, "simAcc": 0.0,
@@ -374,6 +382,8 @@ func finish(text: String, won: bool) -> void:
 ## Ports tourLoad(): replaces the battle with a saved one.
 func restore(game: Dictionary, sid: int, name_pool: Array) -> void:
 	G = game
+	# Games saved before there were maps were fought on the first.
+	use_map(G.get("map", Config.FIRST_MAP))
 	_sid = sid
 	_name_pool = name_pool
 	_by_id.clear()
@@ -626,7 +636,7 @@ func connection_travel_points(from: int, to: int, kind: String) -> Array:
 		return points
 	var order := [0, 1, 2] if friendly else [5, 4, 3]
 	var sign := 1.0 if friendly else -1.0
-	var edge := 65.0 if friendly else 935.0
+	var edge: float = Config.XS[0] if friendly else Config.XS[5]
 	var normal_y := 80.0 if top else 470.0
 	var kink_y := 64.0 if top else 454.0
 	var pts := [

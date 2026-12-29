@@ -4,8 +4,19 @@ extends Node
 ## Map coordinates are the original game's units: x runs from the friendly supply
 ## line (65) to the enemy supply line (935); y runs down the trenches (0 to 520).
 
-## Centre x of each trench, friendly supply line first.
-const XS: Array[float] = [65.0, 205.0, 325.0, 675.0, 795.0, 935.0]
+## The battlefields, a file each (FieldMap).
+const MAPS := {
+	"somme": "res://maps/somme.tres",
+}
+const FIRST_MAP := "somme"
+
+## The battlefield in play (use_map), and what is asked of it most: the centre
+## x of each trench, friendly supply line first, and the centre-lines of the
+## trenches and of the connections between them.
+var map: FieldMap
+var XS: Array[float]
+var TRENCH_PATHS: Array[String]
+var CONNECTION_PATHS: Array[String]
 
 ## Trench names, indexed like XS.
 const TN: Array[String] = [
@@ -97,24 +108,6 @@ const RAIDS := {
 const HOSPITAL := Vector2(-82, 425)
 const OFFICERS_CAMP := Vector2(-82, 95)
 
-## Centre-lines of the six fire trenches (SVG path data from the original).
-const TRENCH_PATHS: Array[String] = [
-	"M65 0L73 35 62 70 72 105 60 140 72 175 61 210 72 245 60 280 72 315 61 350 72 385 60 420 72 455 64 490 68 520",
-	"M205 0L216 35 201 70 216 105 203 140 216 175 201 210 216 245 201 280 216 315 201 350 216 385 201 420 216 455 207 490 210 520",
-	"M325 0L336 35 321 70 336 105 321 140 336 175 321 210 336 245 321 280 336 315 321 350 336 385 321 420 336 455 327 490 330 520",
-	"M675 0L664 35 679 70 664 105 679 140 664 175 679 210 664 245 679 280 664 315 679 350 664 385 679 420 664 455 673 490 670 520",
-	"M795 0L784 35 799 70 784 105 797 140 784 175 799 210 784 245 799 280 784 315 799 350 784 385 799 420 784 455 793 490 790 520",
-	"M935 0L924 35 937 70 927 105 939 140 927 175 938 210 927 245 939 280 927 315 938 350 927 385 938 420 927 455 936 490 932 520",
-]
-
-## Communication trenches joining the lines on each side.
-const CONNECTION_PATHS: Array[String] = [
-	"M69 470L105 454 145 470 212 470 245 454 285 470 332 470L324 414",
-	"M931 470L895 454 855 470 788 470 755 454 715 470 668 470L676 414",
-	"M65 80L105 64 145 80 205 80 245 64 285 80 325 80L325 130",
-	"M935 80L895 64 855 80 795 80 755 64 715 80 675 80L675 130",
-]
-
 ## Sprite frames: region on the PNG (pixels) and placement in map units relative
 ## to the soldier's position. The original SVG sheets were drawn at 4x the PNG size.
 const SHEET_SCALE := 4.0
@@ -173,3 +166,15 @@ static func parse_path(d: String) -> PackedVector2Array:
 	for m in regex.search_all(d):
 		points.append(Vector2(float(m.get_string(1)), float(m.get_string(2))))
 	return points
+
+
+func _init() -> void:
+	use_map(FIRST_MAP)
+
+
+## Puts a battlefield in play; one it does not know is the first.
+func use_map(id: String) -> void:
+	map = load(MAPS.get(id, MAPS[FIRST_MAP]))
+	XS = map.lines
+	TRENCH_PATHS = map.trench_paths
+	CONNECTION_PATHS = map.connection_paths

@@ -8,8 +8,6 @@ extends RefCounted
 ## assault make for one or two on their way, drop into it for a few seconds,
 ## then push on (Combat._crossing).
 
-## Old shell holes laid down before the battle, by where they lie.
-const OLD_HOLES := {"field": 34, "ours": 7, "theirs": 7}
 ## Seconds a man stays down in cover before he pushes on.
 const HOLD := Vector2(2.4, 4.4)
 ## How far from his line a man will go for cover (map units, across).
@@ -50,11 +48,12 @@ func _old_holes(random: RandomNumberGenerator) -> void:
 	var areas := {"field": Rect2(XS[2] + 40, 8, XS[3] - XS[2] - 80, 505),
 		"ours": Rect2(XS[0] + 25, 10, XS[2] - XS[0] - 50, 500),
 		"theirs": Rect2(XS[3] + 25, 10, XS[5] - XS[3] - 50, 500)}
-	for key in OLD_HOLES:
+	var number := {"field": Config.map.holes_field, "ours": Config.map.holes_ours, "theirs": Config.map.holes_theirs}
+	for key in number:
 		var area: Rect2 = areas[key]
 		var placed := 0
 		var tries := 0
-		while placed < OLD_HOLES[key] and tries < 400:
+		while placed < number[key] and tries < 400:
 			tries += 1
 			var p := Vector2(area.position.x + random.randf() * area.size.x, area.position.y + random.randf() * area.size.y)
 			if key != "field" and _near_works(p, 26.0):
@@ -93,7 +92,7 @@ static func plant(random: RandomNumberGenerator) -> Array:
 		trees.append({"x": p.x, "y": p.y, "kind": kind, "h": height,
 			"lean": random.randf_range(-0.25, 0.25), "seed": random.randi() & 0xffffff})
 	# No man's land: what is left of a wood that stood across it.
-	for i in 17:
+	for i in Config.map.trees:
 		var p := Vector2(random.randf_range(XS[2] + 75, XS[3] - 75), random.randf_range(25, 495))
 		var r := random.randf()
 		# None where the ways through to a captured line will be dug, nor so
