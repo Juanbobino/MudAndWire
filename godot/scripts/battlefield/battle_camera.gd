@@ -162,7 +162,7 @@ func step(delta: float) -> void:
 func _towards(at: Vector2, zoom: float, delta: float, rate: float, zoom_rate: float) -> void:
 	# Near enough, the scale holds still: a zoom that creeps on for ever would
 	# have the picture swim.
-	rig.look(rig.focus.lerp(TrenchTerrain.world(at.x, at.y), 1.0 - exp(-rate * delta)),
+	rig.look(rig.focus.lerp(TrenchTerrain.sighted(at), 1.0 - exp(-rate * delta)),
 		rig.zoom if absf(zoom - rig.zoom) < ZOOM_REST else lerpf(rig.zoom, zoom, 1.0 - exp(-zoom_rate * delta)))
 
 

@@ -197,6 +197,8 @@ func _add(kind: String, body: String, layer: int, nearer: float) -> void:
 	var node := MeshInstance3D.new()
 	node.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
 	node.material_override = material
+	# On hills the shader lifts it off the place its mesh was made for.
+	node.extra_cull_margin = 12.0
 	add_child(node)
 	_materials[kind] = material
 	_nodes[kind] = node

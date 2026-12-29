@@ -22,6 +22,7 @@ const FOG_WEIGHT := 2.0
 const SPREAD := Vector2(0.017, 0.043)
 
 var _layers: Array[MeshInstance3D] = []
+var _plane := PlaneMesh.new()
 var _flare := 0.0
 var _flare_at := Vector2(-999, -999)
 
@@ -31,11 +32,10 @@ func _ready() -> void:
 	shader.code = RearFog.SHADER
 	var broad := RearFog._noise(0.7, 3)
 	var fine := RearFog._noise(2.2, 4)
+	_plane.size = Vector2(1.0, 1.0)
 	for i in LAYERS.size():
-		var plane := PlaneMesh.new()
-		plane.size = Vector2(1.0, 1.0)
 		var node := MeshInstance3D.new()
-		node.mesh = plane
+		node.mesh = _plane
 		var m := ShaderMaterial.new()
 		m.shader = shader
 		m.set_shader_parameter("broad", broad)
@@ -78,8 +78,7 @@ func refresh(light: Color, delta := 0.0) -> void:
 	for i in _layers.size():
 		var node := _layers[i]
 		var spec: Array = LAYERS[i]
-		node.position = TrenchTerrain.world(field.get_center().x, field.get_center().y, spec[0])
-		node.scale = Vector3(field.size.x * S, 1.0, field.size.y * S)
+		TrenchTerrain.lay_sheet(node, _plane, field, spec[0])
 		var m: ShaderMaterial = node.material_override
 		m.set_shader_parameter("tint", Vector3(tint.r, tint.g, tint.b))
 		m.set_shader_parameter("density", float(spec[1]) * w)

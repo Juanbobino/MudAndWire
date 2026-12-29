@@ -65,10 +65,10 @@ func _ready() -> void:
 	battlefield.battle_camera.enabled = _capture.is_empty() or "--cinema" in OS.get_cmdline_user_args()
 
 
-func _begin(mode: String, difficulty: String) -> void:
+func _begin(mode: String, difficulty: String, map := Config.FIRST_MAP) -> void:
 	start_screen.visible = false
 	hud.visible = true
-	Game.new_game(mode, difficulty)
+	Game.new_game(mode, difficulty, map)
 	# The original opens the Orders of the Week as every battle begins.
 	Game.G.ui.briefing = true
 	_set_view()
@@ -325,7 +325,7 @@ func _parse_capture_args() -> void:
 			var part := arg.get_slice("=", 1).split(",")
 			battlefield.rig.zoom = float(part[0])
 			if part.size() >= 3:
-				battlefield.rig.focus = TrenchTerrain.world(float(part[1]), float(part[2]))
+				battlefield.rig.focus = TrenchTerrain.sighted(Vector2(float(part[1]), float(part[2])))
 			battlefield.rig._apply()
 		if arg.begins_with("--walk-strip="):
 			_save_walk_strip(arg.get_slice("=", 1))
@@ -633,7 +633,7 @@ func _parse_capture_args() -> void:
 		if man != null:
 			var at: Vector2 = TrenchTerrain.across(man.t, Game.pos_of(man).y, 19.0).p
 			battlefield.rig.zoom = 0.22
-			battlefield.rig.focus = TrenchTerrain.world(at.x, at.y)
+			battlefield.rig.focus = TrenchTerrain.sighted(at)
 			battlefield.rig._apply()
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--gun-blast="):
@@ -899,7 +899,7 @@ func _stage_casualties() -> void:
 
 func _look_at(at: Vector2, zoom: float) -> void:
 	battlefield.rig.zoom = zoom
-	battlefield.rig.focus = TrenchTerrain.world(at.x, at.y)
+	battlefield.rig.focus = TrenchTerrain.sighted(at)
 	battlefield.rig._apply()
 
 
@@ -1043,7 +1043,7 @@ func _capture_enemy_down(what: String) -> void:
 		if man.alive:
 			p = Game.pos_of(man)
 		battlefield.rig.zoom = 0.2
-		battlefield.rig.focus = TrenchTerrain.world(p.x, p.y)
+		battlefield.rig.focus = TrenchTerrain.sighted(Vector2(p.x, p.y))
 		battlefield.rig._apply()
 		await RenderingServer.frame_post_draw
 		var dt := get_process_delta_time()

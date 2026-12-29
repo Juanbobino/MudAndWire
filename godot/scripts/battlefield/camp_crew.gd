@@ -282,7 +282,7 @@ func muzzle(gun: Vector2) -> Vector3:
 ## drawn. One long along the map.
 static func barrel() -> Vector3:
 	var view := GroundStyle.facing()
-	var ahead := TrenchTerrain.world(1.0, 0.0).normalized()
+	var ahead := TrenchTerrain.level(1.0, 0.0).normalized()
 	var rise := ahead.dot(view.x) * BARREL.y / BARREL.x - ahead.dot(view.y)
 	return ahead + Vector3.UP * rise / view.y.y
 

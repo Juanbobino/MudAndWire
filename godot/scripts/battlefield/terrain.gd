@@ -47,6 +47,12 @@ uniform int breach_count = 0;
 // the connections between two lines stand as deep as their neighbours.
 uniform float water[6];
 uniform float line_x[6];
+// The land the works are dug in (TrenchTerrain.hills): at every grid point its
+// height, then its slope down each axis of the map.
+uniform bool hilly = false;
+uniform sampler2D hill_map : filter_nearest, repeat_disable;
+uniform vec2 hill_from;
+uniform float hill_step = 5.0;
 // The water is a flat sheet of its own through the trenches (COLOR.r = 0,
 // build): its edge falls where it meets the walls. How deep it is here.
 varying float depth;
@@ -62,6 +68,10 @@ varying float shade;
 varying float works_h;
 varying float open_k;
 varying vec2 slope_v;
+// How steep the land itself is.
+varying float steep;
+// How high it lies, and which way it rises.
+varying vec3 lies;
 varying float loose;
 void vertex() {
 	map = VERTEX.xz / map_scale;
@@ -149,12 +159,21 @@ void vertex() {
 		h = level;
 		slope = vec2(0.0);
 	}
-	VERTEX.y = h * lift;
+	// Everything above was worked out as on level ground: what the earth is made
+	// of goes by the works. Now all of it is set on the land.
+	vec3 land = vec3(0.0);
+	if (hilly) {
+		ivec2 at = clamp(ivec2(round((map - hill_from) / hill_step)), ivec2(0), textureSize(hill_map, 0) - 1);
+		land = texelFetch(hill_map, at, 0).rgb;
+	}
+	VERTEX.y = (h + land.r) * lift;
 	slope_v = slope;
+	steep = length(land.gb);
+	lies = land;
 	cam = vec2(dot(VERTEX, cam_right), dot(VERTEX, cam_up));
 	VERTEX += cam_out * nearer;
 	// Light from the upper left of the field, as the original's relief.
-	vec2 g = slope * shade_gain;
+	vec2 g = (slope + land.gb) * shade_gain;
 	shade = clamp(0.45 + 0.55 * (0.45 * g.x + 0.55 * g.y + 0.7) / (0.7 * length(vec3(g, 1.0))), 0.66, 1.12);
 }
 "
@@ -179,7 +198,7 @@ vec3 lay(sampler2D tex, vec2 at, float lod) {
 }
 // The earth at a spot on the map: its height, how open, slope, light and how
 // broken it is there; `lie` is where the broad patches fall, `wet_k` the mud.
-vec3 pixel_ground(vec2 m, float h, float o, vec2 g, float l, float torn, float lie, float wet_k, float lod) {
+vec3 pixel_ground(vec2 m, float h, float o, vec2 g, float l, float torn, float bare, float lie, float wet_k, float lod) {
 	vec2 spot = floor(m / pixel);
 	// Edges between one earth and another are ragged, in clods.
 	float rag = soft(m / 3.1) - 0.5;
@@ -187,6 +206,15 @@ vec3 pixel_ground(vec2 m, float h, float o, vec2 g, float l, float torn, float l
 	if (torn + rag * 0.16 > 0.2) {
 		// Works blown in: loose earth, darker the deeper it lies.
 		c = lay(tex_spoil, m, lod) * (h < -9.0 + rag * 5.0 ? 0.72 : (h < -4.0 + rag * 5.0 ? 0.86 : 1.0));
+	} else if (o + rag * 0.4 > 0.8 && bare + rag * 0.2 > 0.34) {
+		// A bank in the land: its face stands bare and dark as a trench's wall
+		// does, with loose earth along its crest and its foot.
+		if (bare + rag * 0.3 > 0.56) {
+			c = abs(lies.y) > abs(lies.z) * 1.2 ? lay(tex_wall_side, vec2(m.y, -lies.x), lod) : lay(tex_wall, vec2(m.x, -lies.x), lod);
+			c = mix(c, lay(tex_spoil, m, lod), 0.45);
+		} else {
+			c = lay(tex_bank, m, lod);
+		}
 	} else if (o + rag * 0.4 > 0.8) {
 		// Open ground: two lays of the same dirt, neither in step with the
 		// other, and mud where it lies wet. None shows its repeat.
@@ -230,7 +258,7 @@ void fragment() {
 	for (int i = 0; i < 4; i++) {
 		if (share[i] > 0.02) {
 			vec4 k = vec4(works_h, open_k, shade, loose) + kx * off[i].x + ky * off[i].y;
-			c += share[i] * pixel_ground(map + mx * off[i].x + my * off[i].y, k.x, k.y, slope_v + gx * off[i].x + gy * off[i].y, k.z, k.w, lie, wet_k, lod);
+			c += share[i] * pixel_ground(map + mx * off[i].x + my * off[i].y, k.x, k.y, slope_v + gx * off[i].x + gy * off[i].y, k.z, k.w, steep, lie, wet_k, lod);
 			whole += share[i];
 		}
 	}
@@ -352,9 +380,128 @@ const POCKS := 560
 const POCK_RADIUS := Vector2(7.0, 21.0)
 
 
-## Map point (x, y) to a world position at height h.
+## The height of the land at every grid point (FieldMap.height_at), in map
+## units; empty where it is level. `heights` and all that is worked out from it
+## are the works alone, as if dug in level ground: world() sets them on the land.
+static var hills := PackedFloat32Array()
+static var hill_picture: ImageTexture
+static var built_map := ""
+
+
+## Map point (x, y) to a world position at height h above the land.
 static func world(x: float, y: float, h := 0.0) -> Vector3:
+	return Vector3(x * S, h if hills.is_empty() else h + hill_at(Vector2(x, y)) * LIFT, y * S)
+
+
+## The same over the level plane the camera moves on: for distances and
+## directions, and for whatever is set on the land later.
+static func level(x: float, y: float, h := 0.0) -> Vector3:
 	return Vector3(x * S, h, y * S)
+
+
+## Where on that plane the camera must look to have map point p in the middle.
+static func sighted(p: Vector2) -> Vector3:
+	var at := world(p.x, p.y)
+	var out := GroundStyle.facing().z
+	return at - out * (at.y / out.y)
+
+
+## The height of the land at p, in map units.
+static func hill_at(p: Vector2) -> float:
+	if hills.is_empty():
+		return 0.0
+	var fx := clampf((p.x - REGION.position.x) / STEP, 0.0, nx - 1.001)
+	var fy := clampf((p.y - REGION.position.y) / STEP, 0.0, ny - 1.001)
+	var i := int(fx)
+	var j := int(fy)
+	var tx := fx - i
+	var k := j * nx + i
+	return lerpf(lerpf(hills[k], hills[k + 1], tx), lerpf(hills[k + nx], hills[k + nx + 1], tx), fy - j)
+
+
+## How the land slopes round p, taken `reach` out from it: its rise for each map
+## unit along x and along y.
+static func hill_slope(p: Vector2, reach: float) -> Vector2:
+	if hills.is_empty():
+		return Vector2.ZERO
+	var x := Vector2(reach, 0)
+	var y := Vector2(0, reach)
+	return Vector2(hill_at(p + x) - hill_at(p - x), hill_at(p + y) - hill_at(p - y)) / (2.0 * reach)
+
+
+## Lays the land of the map in play.
+static func _build_hills() -> void:
+	if built_map == Config.map.id:
+		return
+	built_map = Config.map.id
+	hills = PackedFloat32Array()
+	hill_picture = null
+	_sheet = null
+	if not Config.map.hilly():
+		return
+	hills.resize(nx * ny)
+	for j in ny:
+		for i in nx:
+			hills[j * nx + i] = Config.map.height_at(REGION.position + Vector2(i, j) * STEP)
+	var data := PackedFloat32Array()
+	data.resize(nx * ny * 4)
+	for j in ny:
+		for i in nx:
+			var k := j * nx + i
+			data[k * 4] = hills[k]
+			data[k * 4 + 1] = (hills[j * nx + mini(nx - 1, i + 1)] - hills[j * nx + maxi(0, i - 1)]) / (STEP * 2)
+			data[k * 4 + 2] = (hills[mini(ny - 1, j + 1) * nx + i] - hills[maxi(0, j - 1) * nx + i]) / (STEP * 2)
+	hill_picture = ImageTexture.create_from_image(Image.create_from_data(nx, ny, false, Image.FORMAT_RGBAF, data.to_byte_array()))
+
+
+## A sheet over the whole field that follows the land, for mist and fog.
+static var _sheet: ArrayMesh
+## Every so many grid points; and once more out to the ground's own edges.
+const SHEET_STEP := 5
+
+
+## Lays a flat unit plane (`plane`) `up` above the ground over `area`: on hills
+## a sheet that follows the land over all the field instead.
+static func lay_sheet(node: MeshInstance3D, plane: Mesh, area: Rect2, up: float) -> void:
+	if hills.is_empty():
+		node.mesh = plane
+		var c := area.get_center()
+		node.position = level(c.x, c.y, up)
+		node.scale = Vector3(area.size.x * S, 1.0, area.size.y * S)
+		return
+	if _sheet == null:
+		_sheet = _make_sheet()
+	node.mesh = _sheet
+	node.position = Vector3(0.0, up, 0.0)
+	node.scale = Vector3.ONE
+
+
+static func _make_sheet() -> ArrayMesh:
+	var xs: Array[float] = [REGION.position.x - APRON]
+	var ys: Array[float] = [REGION.position.y - APRON]
+	for i in range(0, nx, SHEET_STEP):
+		xs.append(REGION.position.x + i * STEP)
+	for j in range(0, ny, SHEET_STEP):
+		ys.append(REGION.position.y + j * STEP)
+	xs.append(REGION.end.x + APRON)
+	ys.append(REGION.end.y + APRON)
+	var v := PackedVector3Array()
+	var index := PackedInt32Array()
+	for y in ys:
+		for x in xs:
+			v.append(world(x, y))
+	var w := xs.size()
+	for j in ys.size() - 1:
+		for i in w - 1:
+			var k := j * w + i
+			index.append_array(PackedInt32Array([k, k + 1, k + w, k + 1, k + w + 1, k + w]))
+	var arrays := []
+	arrays.resize(Mesh.ARRAY_MAX)
+	arrays[Mesh.ARRAY_VERTEX] = v
+	arrays[Mesh.ARRAY_INDEX] = index
+	var mesh := ArrayMesh.new()
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	return mesh
 
 
 ## World position back to map coordinates.
@@ -430,7 +577,7 @@ static func dugouts() -> String:
 
 ## Whether the works have changed since the relief was built.
 static func out_of_date() -> bool:
-	return Game.central_sap_built() != with_sap or front() != built_front or Game.raids.sap_drawn() != built_dig \
+	return Config.map.id != built_map or Game.central_sap_built() != with_sap or front() != built_front or Game.raids.sap_drawn() != built_dig \
 		or Game.raids.link_dug() != built_link or dugouts() != built_dugouts
 
 
@@ -452,6 +599,7 @@ static func build_relief(sap: bool) -> void:
 	nx = ceili(REGION.size.x / STEP) + 1
 	ny = ceili(REGION.size.y / STEP) + 1
 	heights.resize(nx * ny)
+	_build_hills()
 	for j in ny:
 		for i in nx:
 			var c := image.get_pixel(i, j)
@@ -706,7 +854,7 @@ static func build() -> ArrayMesh:
 			var k := j * nx + i
 			var x := REGION.position.x + i * STEP
 			var y := REGION.position.y + j * STEP
-			vertices[k] = world(x, y, H[k] * LIFT)
+			vertices[k] = level(x, y, H[k] * LIFT)
 			uvs[k] = Vector2((x - REGION.position.x) / REGION.size.x, (y - REGION.position.y) / REGION.size.y)
 			var dx := (H[j * nx + mini(nx - 1, i + 1)] - H[j * nx + maxi(0, i - 1)]) / (STEP * 2)
 			var dy := (H[mini(ny - 1, j + 1) * nx + i] - H[maxi(0, j - 1) * nx + i]) / (STEP * 2)
@@ -735,7 +883,7 @@ static func build() -> ArrayMesh:
 	for j in ny:
 		for i: int in ([0, nx - 1] if j > 0 and j < ny - 1 else range(nx)):
 			var out := Vector2(int(i == nx - 1) - int(i == 0), int(j == ny - 1) - int(j == 0)) * APRON
-			vertices[j * nx + i] += world(out.x, out.y)
+			vertices[j * nx + i] += level(out.x, out.y)
 	var arrays := []
 	arrays.resize(Mesh.ARRAY_MAX)
 	_add_water_sheet(vertices, uvs, colours, indices)
@@ -779,7 +927,7 @@ static func make_material() -> ShaderMaterial:
 	return material
 
 
-## Ground height at a map point, in map units (battlefieldGroundHeight), with
+## Ground height at a map point above the land, in map units (battlefieldGroundHeight), with
 ## the works as the shells have left them.
 static func relief_at(p: Vector2) -> float:
 	return broken(p, whole_relief_at(p)) if not breaches.is_empty() else whole_relief_at(p)
@@ -800,7 +948,7 @@ static func whole_relief_at(p: Vector2) -> float:
 	return (H[j * nx + i] * (1 - tx) + H[j * nx + i + 1] * tx) * (1 - ty) + (H[(j + 1) * nx + i] * (1 - tx) + H[(j + 1) * nx + i + 1] * tx) * ty
 
 
-## World height of the ground at a map point (for placing soldiers and props).
+## World height of the ground at a map point above the land (for placing soldiers and props).
 static func height_at(p: Vector2, _fire: Array = [], _links: Array = []) -> float:
 	var h := whole_relief_at(p)
 	if not holes.is_empty():

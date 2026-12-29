@@ -2,13 +2,16 @@ class_name StartScreen
 extends CenterContainer
 ## New-game screen: game mode and difficulty.
 
-signal begin(mode: String, difficulty: String)
+signal begin(mode: String, difficulty: String, map: String)
 signal load_requested
 signal training_requested
 signal settings_requested
 
 var mode := "classic"
 var difficulty := "line"
+## The battlefield: a choice in the sandbox only, for now.
+var map := Config.FIRST_MAP
+var _maps: HBoxContainer
 var _groups := {}
 var _load: Button
 var _message: Label
@@ -138,6 +141,19 @@ func _ready() -> void:
 	for key in Config.DIFFICULTY_ORDER:
 		levels.append([key, Config.DIFFICULTY_LEVELS[key].label, DESCRIPTIONS.get(key, "")])
 	box.add_child(_choice("Difficulty", "difficulty", levels))
+	_maps = HBoxContainer.new()
+	_maps.add_theme_constant_override("separation", 8)
+	_maps.add_child(UiTheme.text_label("Battlefield", 14, UiTheme.LEGEND, UiTheme.bold(), false))
+	for key in Config.MAPS:
+		var sector: FieldMap = load(Config.MAPS[key])
+		var pick := func():
+			map = key
+			_sync()
+		var b := UiTheme.make_button(sector.label, "small", pick)
+		b.tooltip_text = sector.detail
+		b.set_meta("value", key)
+		_maps.add_child(b)
+	box.add_child(_maps)
 	_selected = UiTheme.text_label("", 14, UiTheme.ACCENT, UiTheme.bold())
 	box.add_child(_selected)
 	_keys = UiTheme.rich("", 14, UiTheme.SOFT)
@@ -145,7 +161,7 @@ func _ready() -> void:
 	var row := HBoxContainer.new()
 	row.add_theme_constant_override("separation", 8)
 	box.add_child(row)
-	row.add_child(UiTheme.make_button("Begin battle", "go", func(): begin.emit(mode, difficulty)))
+	row.add_child(UiTheme.make_button("Begin battle", "go", func(): begin.emit(mode, difficulty, map if mode == "sandbox" else Config.FIRST_MAP)))
 	var training := UiTheme.make_button("Play Tutorial", "order", func(): training_requested.emit())
 	training.tooltip_text = "A guided practice battle, one lesson at a time"
 	row.add_child(training)
@@ -241,5 +257,12 @@ func _sync() -> void:
 	for field in _groups:
 		for card in _groups[field]:
 			card.selected = card.get_meta("value") == get(field)
+	if _maps != null:
+		_maps.visible = mode == "sandbox"
+		for b in _maps.get_children():
+			if b is Button:
+				b.text = ("✓ " if b.get_meta("value") == map else "") + (load(Config.MAPS[b.get_meta("value")]) as FieldMap).label
 	if _selected != null:
 		_selected.text = "%s · %s" % [Config.GAME_MODES[mode].label, Config.DIFFICULTY_LEVELS[difficulty].label]
+		if mode == "sandbox":
+			_selected.text += " · " + (load(Config.MAPS[map]) as FieldMap).detail

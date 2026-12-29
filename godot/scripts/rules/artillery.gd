@@ -437,7 +437,7 @@ func _wire_and_gun_damage(sh: Dictionary) -> void:
 
 ## Ports gasTick(): a cloud drifts on the wind and poisons the men it reaches.
 func gas_tick(c: Dictionary, dt: float) -> void:
-	c.x += c.wind * 40.0 * dt
+	c.x += c.wind * 40.0 * HighGround.drift(Vector2(c.x, c.y), c.wind) * dt
 	c.age += dt
 	c.exp += dt
 	if c.exp < 0.9:
@@ -550,9 +550,9 @@ func ground_step(step: float) -> void:
 		var own: bool = Game.owner(t) == 0
 		if rain:
 			# Third-level duckboards and a sump each keep out much of it.
-			T.water = minf(100.0, T.water + 0.17 * (0.6 if T.upgrade >= 3 else 1.0) * (0.6 if T.drain else 1.0) * step)
+			T.water = minf(100.0, T.water + 0.17 * (0.6 if T.upgrade >= 3 else 1.0) * (0.6 if T.drain else 1.0) * HighGround.wet(t) * step)
 		else:
-			T.water = maxf(0.0, T.water - (0.09 if T.drain else (0.05 if own else 0.08)) * step)
+			T.water = maxf(0.0, T.water - (0.09 if T.drain else (0.05 if own else 0.08)) * HighGround.dry(t) * step)
 		if T.water >= FLOODED and T.cond > 30.0:
 			T.cond = maxf(30.0, T.cond - 0.008 * step)
 		var level := 2 if T.water >= FLOODED else (1 if T.water >= MUDDY else 0)

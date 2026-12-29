@@ -221,6 +221,10 @@ func _apply_view() -> void:
 func _build_relief() -> void:
 	TrenchTerrain.build_relief(Game.central_sap_built())
 	terrain.mesh = TrenchTerrain.build()
+	_tell_ground("hilly", not TrenchTerrain.hills.is_empty())
+	_tell_ground("hill_map", TrenchTerrain.hill_picture)
+	_tell_ground("hill_from", TrenchTerrain.REGION.position)
+	_tell_ground("hill_step", TrenchTerrain.STEP)
 	_sink_holes()
 
 
@@ -372,7 +376,7 @@ func _process(delta: float) -> void:
 			# The body hangs just behind the ladder, boots and hands on its
 			# rungs ahead of him.
 			_place(view, spot[0] - Vector2(TrenchTerrain.facing(s.t) * BEHIND_LADDER, 0.0))
-			view.position.y = spot[1]
+			view.position.y = TrenchTerrain.world(spot[0].x, spot[0].y, spot[1]).y
 			pose = pose.duplicate()
 			pose.climbPhase = spot[2]
 		else:
@@ -1014,7 +1018,9 @@ func _ring(colour: Color) -> MeshInstance3D:
 func _place_ring(ring: MeshInstance3D, p: Vector2, radius: float, kind := "he", live := true, fade := 1.0) -> void:
 	ring.visible = true
 	ring.position = TrenchTerrain.world(p.x, p.y, 0.8 if rig.view == "top" else _ground(p) + 0.1)
-	ring.scale = Vector3.ONE * radius * AIM_MARGIN * S
+	# Laid along the slope it lies on.
+	var lean := TrenchTerrain.hill_slope(p, radius) * TrenchTerrain.LIFT / S
+	ring.basis = Basis(Vector3(1.0, lean.x, 0.0), Vector3.UP, Vector3(0.0, lean.y, 1.0)).scaled_local(Vector3.ONE * radius * AIM_MARGIN * S)
 	var m: ShaderMaterial = ring.material_override
 	m.set_shader_parameter("colour", AIM_COLOURS.get(kind, AIM_COLOURS.he))
 	m.set_shader_parameter("live", 1.0 if live else 0.0)

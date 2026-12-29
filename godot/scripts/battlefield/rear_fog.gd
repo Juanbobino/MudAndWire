@@ -64,6 +64,7 @@ void fragment() {
 """
 
 var _layers: Array[MeshInstance3D] = []
+var _plane := PlaneMesh.new()
 var _rumour_labels: Array[Label3D] = []
 var _flare := 0.0
 var _flare_at := Vector2(-999, -999)
@@ -77,11 +78,10 @@ func _ready() -> void:
 	shader.code = SHADER
 	var broad := _noise(0.9, 3)
 	var fine := _noise(2.6, 4)
+	_plane.size = Vector2(1.0, 1.0)
 	for i in LAYERS.size():
-		var plane := PlaneMesh.new()
-		plane.size = Vector2(1.0, 1.0)
 		var node := MeshInstance3D.new()
-		node.mesh = plane
+		node.mesh = _plane
 		var m := ShaderMaterial.new()
 		m.shader = shader
 		m.set_shader_parameter("broad", broad)
@@ -150,8 +150,7 @@ func refresh(light: Color, delta: float) -> void:
 	for i in _layers.size():
 		var node := _layers[i]
 		var spec: Array = LAYERS[i]
-		node.position = TrenchTerrain.world((start + right) / 2.0, field.get_center().y, spec[0])
-		node.scale = Vector3((right - start) * S, 1.0, field.size.y * S)
+		TrenchTerrain.lay_sheet(node, _plane, Rect2(start, field.position.y, right - start, field.size.y), spec[0])
 		var m: ShaderMaterial = node.material_override
 		m.set_shader_parameter("tint", Vector3(tint.r, tint.g, tint.b))
 		m.set_shader_parameter("density", float(spec[1]) * _shown)

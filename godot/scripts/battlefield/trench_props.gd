@@ -278,7 +278,7 @@ func _wreckage() -> void:
 			if k % 3 == 2:
 				# Burst and trodden flat.
 				var long := BAG.x * _random.randf_range(0.7, 0.95) * S
-				var lie := Vector3(p.x * S, TrenchTerrain.relief_at(p) * LIFT + 0.3 * S, p.y * S)
+				var lie := TrenchTerrain.world(p.x, p.y, TrenchTerrain.relief_at(p) * LIFT + 0.3 * S)
 				_put("bag", MUDDY[3].darkened(_random.randf() * 0.2), lie, Vector3(dir.x, 0.0, dir.y) * long,
 					Vector3.UP * BAG.y * 0.55 * S, Vector3(-dir.y, 0.0, dir.x) * BAG.z * 0.8 * S)
 				continue
@@ -286,8 +286,8 @@ func _wreckage() -> void:
 			var length := _random.randf_range(6.0, 13.0)
 			var a := p - dir * length * 0.5
 			var c := p + dir * length * 0.5
-			var from := Vector3(a.x * S, TrenchTerrain.relief_at(a) * LIFT - 0.6 * S, a.y * S)
-			var to := Vector3(c.x * S, TrenchTerrain.relief_at(c) * LIFT + _random.randf_range(0.6, 3.5) * S, c.y * S)
+			var from := TrenchTerrain.world(a.x, a.y, TrenchTerrain.relief_at(a) * LIFT - 0.6 * S)
+			var to := TrenchTerrain.world(c.x, c.y, TrenchTerrain.relief_at(c) * LIFT + _random.randf_range(0.6, 3.5) * S)
 			var X := to - from
 			var Z := Vector3(-dir.y, 0.0, dir.x) * _random.randf_range(1.3, 2.4) * S
 			_put("box", MUDDY[_random.randi() % 3].darkened(_random.randf() * 0.2), (from + to) * 0.5, X, Z.cross(X).normalized() * 0.8 * S, Z)
@@ -370,7 +370,7 @@ func _bag(p: Vector2, dir: Vector2, floor := -INF) -> float:
 	var z := Vector3(-d.y, 0.0, d.x) * deep * S
 	var y := Vector3.UP * high * S
 	var shade: String = ["bag", "bag", "bag_dark", "bag_light"][_random.randi() % 4]
-	_put("bag", _vary(shade, 0.06), Vector3(p.x * S, base + high * S * 0.5, p.y * S), x, y, z)
+	_put("bag", _vary(shade, 0.06), TrenchTerrain.world(p.x, p.y, base + high * S * 0.5), x, y, z)
 	return base + high * S * 0.82
 
 
@@ -493,7 +493,7 @@ func _planks(t: int, y: float, length: float, sign: float, count: int) -> void:
 	for k in count + 1:
 		var o := lerpf(wall.x, wall.y, float(k) / count)
 		var p: Vector2 = TrenchTerrain.across(t, y + length * 0.5, sign * o).p
-		points.append(Vector3(p.x * S, TrenchTerrain.relief_at(p) * LIFT + 0.35 * S, p.y * S))
+		points.append(TrenchTerrain.world(p.x, p.y, TrenchTerrain.relief_at(p) * LIFT + 0.35 * S))
 	for k in count:
 		var a: Vector3 = points[k]
 		var b: Vector3 = points[k + 1]
@@ -525,7 +525,7 @@ func _step_boards(t: int, y: float, length: float) -> void:
 	var X := Vector3(along.x, 0.0, along.y) * length * 0.97 * S
 	var point := func(o: float, h: float) -> Vector3:
 		var p: Vector2 = TrenchTerrain.across(t, at, o).p
-		return Vector3(p.x * S, h, p.y * S)
+		return TrenchTerrain.world(p.x, p.y, h)
 	var top := -INF
 	for o in [ledge - 2.0, ledge, ledge + 1.0]:
 		top = maxf(top, TrenchTerrain.relief_at(TrenchTerrain.across(t, at, o).p) * LIFT)
@@ -556,7 +556,7 @@ func _landings(t: int) -> void:
 		var floor_h := TrenchTerrain.relief_at(c.p) * LIFT
 		var across3 := Vector3(-along.y, 0.0, along.x) * TrenchTerrain.facing(t)
 		var A := Vector3(along.x, 0.0, along.y)
-		var at := Vector3(c.p.x * S, floor_h + 0.75 * S, c.p.y * S)
+		var at := TrenchTerrain.world(c.p.x, c.p.y, floor_h + 0.75 * S)
 		_put("box", _vary("wood_light", 0.1), at, A * 1.5 * S, Vector3.UP * 0.5 * S, across3 * 7.0 * S)
 		if int(y) % 13 < 3:
 			for side in [-2.6, 2.6]:

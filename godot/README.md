@@ -50,7 +50,7 @@ The **Godot web build** workflow (`.github/workflows/godot-web.yml`) runs the ru
 | Back to the main menu, with or without saving | `Esc`, then **Main menu** |
 | Move the view / look closer | Drag the ground (or the arrow keys, or two fingers on a trackpad) / mouse wheel or pinch |
 
-**Sandbox** (a game mode on the start screen) is for trying things out: `F9` opens a panel with a button for everything that can happen, from the hour and the weather to trench fights, floods and mutinies. The buttons are listed in `scripts/rules/sandbox.gd` (`Sandbox.ACTIONS`); a new mechanic should get one. The story dispatches belong to the scripted campaign.
+**Sandbox** (a game mode on the start screen) is for trying things out: `F9` opens a panel with a button for everything that can happen, from the hour and the weather to trench fights, floods and mutinies. The buttons are listed in `scripts/rules/sandbox.gd` (`Sandbox.ACTIONS`); a new mechanic should get one. The story dispatches belong to the scripted campaign. It can be fought on any battlefield (**Battlefield** on the start screen); the other modes are fought on the Somme sector.
 
 Each battle opens with the **Orders of the Week**, the battalion's dispatch for the week; acknowledge it to take command.
 
@@ -89,6 +89,8 @@ godot --path godot -- --capture=/tmp/shot.png --select=1 --move=2
 | `scripts/autoload/sound.gd` | Battle sound: the original recordings plus the original's synthesised noises and tones, ambient beds, panning, and the company wireless (Morse and the radio song) |
 | `scripts/battlefield/terrain.gd` | The original's relief (trench strokes and rear ramps sampled into a height grid) with its per-vertex light, laid with pixel art earth chosen by its shape |
 | `scripts/battlefield/ground_style.gd`, `ground_pieces.gd` | The shared settings of the field's pixel art; everything that lies or stands on the ground, each kind with its own picture |
+| `maps/*.tres`, `scripts/maps/field_map.gd` | A battlefield each: its trench lines, connections, shell holes, trees and how high the land lies. A new one is listed in `Config.MAPS` |
+| `scripts/rules/high_ground.gd` | What height is worth: sight, aim, the crossing, water and gas. All of it is 1 on level ground |
 | `scripts/battlefield/map_art.gd` | Where things run and lie, by the original's numbers (connections, saps, shell holes, damage, gaps in the wire), and the places of the field guns |
 | `scripts/battlefield/soldier_view.gd` | Soldier sprites from the original sheets, shadow, selection ring, and the cigarette smoke of a man at ease |
 | `scripts/battlefield/trench_flag.gd` | Ownership flags with a wind-driven cloth shader |

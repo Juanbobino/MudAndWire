@@ -362,7 +362,8 @@ func sight_range(s: Dictionary, target_point: Variant = null) -> float:
 	var lit := target_point != null and Game.flare_light_at(target_point.x, target_point.y)
 	var night := NIGHT if Game.is_night() and not lit else 1.0
 	var post := POST if main >= 0 and G.trenches[main].op else 1.0
-	return float(s.get("visionRange", SIGHT)) * night * (RAIN if Game.is_rain() else 1.0) * (1.0 - FOG * G.fog) * post
+	var height := 1.0 if target_point == null else HighGround.sight(Vector2(p.x, p.y), Vector2(target_point.x, target_point.y))
+	return float(s.get("visionRange", SIGHT)) * night * (RAIN if Game.is_rain() else 1.0) * (1.0 - FOG * G.fog) * post * height
 
 
 func _engaged(a: Dictionary, b: Dictionary, pa: Dictionary, pb: Dictionary) -> bool:

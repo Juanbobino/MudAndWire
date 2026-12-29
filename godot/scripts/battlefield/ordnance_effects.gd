@@ -374,6 +374,8 @@ func _draw_flare() -> void:
 		glow.rotation = Vector3(-PI / 2.0, 0.0, 0.0)
 		glow.position = TrenchTerrain.world(f.x, f.y, 0.72 if top_view else 0.3)
 		glow.scale = Vector3(380.0 * S, 290.0 * S, 1.0)
+		# Flat over a slope, the ground would hide half of it.
+		(glow.material_override as StandardMaterial3D).no_depth_test = not TrenchTerrain.hills.is_empty()
 		glow.transparency = 1.0 - bright * Game.night_strength() / 0.68 * 0.8
 		_flare_light.visible = true
 		_flare_light.position = at + Vector3(0, 1.5 if top_view else 0.0, 0)

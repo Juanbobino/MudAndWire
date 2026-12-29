@@ -7,6 +7,7 @@ extends Node
 ## The battlefields, a file each (FieldMap).
 const MAPS := {
 	"somme": "res://maps/somme.tres",
+	"ridge": "res://maps/ridge.tres",
 }
 const FIRST_MAP := "somme"
 

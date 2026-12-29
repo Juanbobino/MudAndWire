@@ -26,6 +26,8 @@ const KINDS := {
 }
 ## Seconds to well up to its full size.
 const WELL := 2.6
+## How far to each side a bank takes the slope of the land from.
+const LEANS := 70.0
 
 ## Red: the tone. Green: the strip it belongs to. Alpha: how much is there.
 const PAINT := "
@@ -43,6 +45,8 @@ uniform vec2 size;
 uniform vec2 middle;
 uniform float pixel;
 uniform float rows;
+// How the land under it rises from left to right.
+uniform float slope = 0.0;
 
 float hash(vec2 p) {
 	p = fract(p * vec2(0.1031, 0.1130));
@@ -62,6 +66,7 @@ float heads(vec2 p) {
 
 void fragment() {
 	vec2 p = (floor(UV * size) + 0.5 - middle) * vec2(pixel, -pixel);
+	p.y -= floor(slope * p.x / pixel + 0.5) * pixel;
 	float tone = 0.0;
 	float strip = 0.0;
 	float there = 0.0;
@@ -213,6 +218,16 @@ func _draw_bank(bank: Dictionary, cloud: Dictionary, spec: Dictionary, id: int, 
 		m.set_shader_parameter("tint", Vector3(NightDim.tint.r, NightDim.tint.g, NightDim.tint.b))
 		m.set_shader_parameter("solid", spec.solid)
 		m.set_shader_parameter("kind", spec.tones)
+	var lean := TrenchTerrain.hill_slope(at, LEANS)
+	if not TrenchTerrain.hills.is_empty() or bank.leant:
+		# Clear of whatever stands above that slope, a bank or a knoll.
+		var over := 0.0
+		for x in [-75.0, -45.0, -20.0, 20.0, 45.0, 75.0]:
+			for y in [-70.0, 0.0, 70.0]:
+				over = maxf(over, TrenchTerrain.hill_at(at + Vector2(x, y)) - TrenchTerrain.hill_at(at) - lean.x * x)
+		for k in ROWS:
+			_set_near(bank.quads[k], k, lean.x, over)
+		bank.leant = not TrenchTerrain.hills.is_empty()
 	var beat := floorf(clock * RATE)
 	if beat == bank.painted:
 		return
@@ -221,6 +236,7 @@ func _draw_bank(bank: Dictionary, cloud: Dictionary, spec: Dictionary, id: int, 
 	var age := maxf(0.0, cloud.age)
 	var well := 1.0 - pow(1.0 - clampf(age / WELL, 0.0, 1.0), 3.0)
 	m.set_shader_parameter("clock", beat / RATE)
+	m.set_shader_parameter("slope", lean.x)
 	m.set_shader_parameter("seed", float(id % 89) + 0.5)
 	m.set_shader_parameter("wind", 1.0 if cloud.get("wind", 1) >= 0 else -1.0)
 	m.set_shader_parameter("grow", 0.15 + 0.85 * well)
@@ -264,7 +280,7 @@ func _take() -> Dictionary:
 	var node := Node3D.new()
 	add_child(node)
 	var strips: Array = []
-	var axes := GroundStyle.facing()
+	var quads: Array = []
 	var cell := GroundStyle.PIXEL * S
 	var quad := QuadMesh.new()
 	quad.size = Vector2(SIZE) * cell
@@ -280,16 +296,27 @@ func _take() -> Dictionary:
 		strip.mesh = quad
 		strip.material_override = m
 		strip.cast_shadow = GeometryInstance3D.SHADOW_CASTING_SETTING_OFF
-		strip.basis = axes
-		# As near as the ground its puffs stand on, and clear of its bumps.
-		var down := (2.0 * (k + 0.5) / ROWS - 1.0) * 75.0 * sin(CameraRig.ELEVATION) * S
-		var near := down / tan(CameraRig.ELEVATION) + NEARER
-		strip.position = axes.x * (SIZE.x / 2.0 - MIDDLE.x) * cell + axes.y * (MIDDLE.y - SIZE.y / 2.0) * cell + axes.z * near
+		_set_near(strip, k)
+		quads.append(strip)
 		# Among the men by where they stand, not by the middle of their bodies.
 		strip.sorting_use_aabb_center = false
 		strip.sorting_offset = MAN_MIDDLE - NEARER + 0.3
 		node.add_child(strip)
-	return {"view": view, "paint": paint, "node": node, "strips": strips, "painted": -1.0}
+	return {"view": view, "paint": paint, "node": node, "strips": strips, "quads": quads, "leant": false, "painted": -1.0}
+
+
+## Sets a strip as near the camera as the ground its puffs stand on, and clear
+## of its bumps. Where the land rises to one side it is turned with it, in depth
+## alone: on the screen nothing of it moves.
+static func _set_near(strip: MeshInstance3D, k: int, lean := 0.0, over := 0.0) -> void:
+	var axes := GroundStyle.facing()
+	var cell := GroundStyle.PIXEL * S
+	var down := (2.0 * (k + 0.5) / ROWS - 1.0) * 75.0 * sin(CameraRig.ELEVATION) * S
+	var near := down / tan(CameraRig.ELEVATION) + NEARER + over * TrenchTerrain.LIFT / sin(CameraRig.ELEVATION)
+	var turned := axes
+	turned.x += axes.z * lean * TrenchTerrain.LIFT / S / sin(CameraRig.ELEVATION)
+	strip.basis = turned
+	strip.position = axes.x * (SIZE.x / 2.0 - MIDDLE.x) * cell + axes.y * (MIDDLE.y - SIZE.y / 2.0) * cell + axes.z * near
 
 
 ## Far enough before the ground that parapets and wire do not cut into it.

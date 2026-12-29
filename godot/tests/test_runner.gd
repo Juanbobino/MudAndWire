@@ -93,7 +93,7 @@ func _ready() -> void:
 		_test_sandbox, _test_sandbox_results,
 		_test_review_fixes,
 		_test_broken_works, _test_fill_holes, _test_attack_pace, _test_enemy_pace, _test_kept_in_sight, _test_fall_facing, _test_no_teleport,
-		_test_training, _test_field_tips,
+		_test_training, _test_field_tips, _test_maps, _test_high_ground,
 		_test_soak,
 	]
 	# --only=NAME[,NAME] runs just those, in the suite's order.
@@ -3673,3 +3673,70 @@ func _places(c: Control) -> Array:
 		if child is Control and child.visible:
 			out.append_array(_places(child))
 	return out
+
+
+# ---------- battlefields ----------
+
+func _test_maps() -> void:
+	for id in Config.MAPS:
+		Game.new_game("sandbox", "line", id)
+		var map := Config.map
+		check(map.id == id and Game.G.map == id, "%s is in play and remembered" % id)
+		check(map.lines.size() == 6 and map.trench_paths.size() == 6 and map.connection_paths.size() == 4, "%s has six trenches and their connections" % id)
+		near(map.lines[0], 65.0, "%s: the camp's ways out meet the first trench" % id)
+		near(map.height_at(Vector2(-82, 260)), 0.0, "%s: the camp lies at the foot of the land" % id)
+		# The works, the men and the guns are drawn for level shelves.
+		var uneven := 0.0
+		for t in 6:
+			for y in range(40, 500, 20):
+				var middle := map.height_at(Vector2(Game.trench_x_at(t, y), y))
+				for x in [-30.0, 30.0]:
+					uneven = maxf(uneven, absf(map.height_at(Vector2(Game.trench_x_at(t, y) + x, y)) - middle))
+		check(uneven < 3.0, "%s: every trench runs along level ground (%.1f)" % [id, uneven])
+		# Nothing may stand hidden behind a bank from the camera.
+		var hides := 0.0
+		for x in range(-400, 1300, 10):
+			for y in range(-300, 900, 10):
+				hides = maxf(hides, (map.height_at(Vector2(x, y + 5)) - map.height_at(Vector2(x, y - 5))) / 10.0)
+		check(hides < 0.79, "%s: no bank hides the ground behind it (%.2f)" % [id, hides])
+	Game.new_game("sandbox", "line", "nowhere")
+	check(Config.map.id == Config.FIRST_MAP, "a map it does not know is the first")
+	# A saved game comes back on its own ground; one from before there were maps on the first.
+	Game.new_game("sandbox", "line", "ridge")
+	var saved: Dictionary = Game.G.duplicate(true)
+	Game.new_game()
+	check(not Config.map.hilly(), "a new game is fought on level ground")
+	Game.restore(saved, 500, [])
+	check(Config.map.id == "ridge", "a saved game brings its battlefield back")
+	saved.erase("map")
+	Game.restore(saved, 500, [])
+	check(Config.map.id == Config.FIRST_MAP, "an older one is fought where it always was")
+
+
+func _test_high_ground() -> void:
+	var low := Vector2(325, 258)
+	var high := Vector2(675, 258)
+	Game.new_game("classic", "line")
+	check(HighGround.sight(low, high) == 1.0 and HighGround.aim(high, low) == 1.0 and HighGround.crossing(2, 3) == 1.0
+		and HighGround.wet(0) == 1.0 and HighGround.dry(3) == 1.0 and HighGround.drift(low, 1.0) == 1.0 and HighGround.word(2, 3) == "",
+		"on level ground nothing is worth more than anything else")
+	var level: float = Game.combat.cross_time(2, 3)
+	Game.new_game("sandbox", "line", "ridge")
+	near(Game.combat.cross_time(2, 3) / level, HighGround.CLIMB, "the way up the ridge takes longer")
+	check(Game.combat.cross_time(3, 2) < level, "and the way down less")
+	check(HighGround.sight(high, low) > 1.0 and HighGround.sight(low, high) < 1.0, "from the top one sees further")
+	check(HighGround.aim(high, low) > 1.0 and HighGround.aim(low, high) < 1.0, "and shoots straighter")
+	check(HighGround.wet(5) < HighGround.wet(2) and HighGround.dry(5) > HighGround.dry(2), "the high trenches stay drier")
+	check(HighGround.drift(Vector2(565, 258), 1.0) < 1.0 and HighGround.drift(Vector2(565, 258), -1.0) > 1.0, "gas creeps up a slope and rolls down it")
+	check(HighGround.word(2, 3).begins_with("Uphill") and HighGround.word(3, 2).begins_with("Downhill"), "the captain is told so")
+	var climb: float = Game.combat.cross_time(2, 3)
+	Game.sandbox.run("take_trench")
+	check(climb > 0.0 and Game.G.F == 3, "the ridge can be taken")
+	await get_tree().process_frame
+	# A day and night of it, with an assault each way.
+	Game.sandbox.run("our_assault")
+	run_for(200.0)
+	Game.sandbox.run("assault")
+	run_for(400.0)
+	check(Game.G.result == "", "the battle goes on there")
+	Game.new_game()

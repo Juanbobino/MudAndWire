@@ -63,7 +63,7 @@ func _ready() -> void:
 
 func reset_focus() -> void:
 	var c := FIELD.get_center()
-	focus = TrenchTerrain.world(c.x, c.y)
+	focus = TrenchTerrain.level(c.x, c.y)
 	zoom = 1.0
 	_apply()
 
@@ -74,7 +74,7 @@ func recenter() -> void:
 	taken.emit()
 	_speed = Vector2.ZERO
 	_wheel = 0.0
-	glide_to(TrenchTerrain.world(c.x, c.y), 1.0)
+	glide_to(TrenchTerrain.level(c.x, c.y), 1.0)
 
 
 ## Glides to a view in so many seconds.
@@ -177,12 +177,14 @@ func limits() -> Rect2:
 	var turn := absf(YAW) if view == "angled" else 0.0
 	var reach := Vector2(half.x * cos(turn) + half.y * sin(turn), half.x * sin(turn) + half.y * cos(turn))
 	var room := TrenchTerrain.REGION.grow(-TrenchTerrain.STEP)
-	var from := ROAM.position.max(room.position + reach)
-	var to := ROAM.end.min(room.end - reach)
+	# High ground stands higher on the screen than its place on the plane.
+	var roam := ROAM.grow_side(SIDE_TOP, Config.map.top() / sin(ELEVATION))
+	var from := roam.position.max(room.position + reach)
+	var to := roam.end.min(room.end - reach)
 	# A window too wide or tall for that: the middle of what there is.
 	for axis in 2:
 		if from[axis] > to[axis]:
-			from[axis] = clampf((from[axis] + to[axis]) / 2.0, ROAM.position[axis], ROAM.end[axis])
+			from[axis] = clampf((from[axis] + to[axis]) / 2.0, roam.position[axis], roam.end[axis])
 			to[axis] = from[axis]
 	return Rect2(from, to - from)
 
@@ -190,7 +192,7 @@ func limits() -> Rect2:
 func _keep_in() -> void:
 	var r := limits()
 	var at := TrenchTerrain.map_point(focus)
-	focus = TrenchTerrain.world(clampf(at.x, r.position.x, r.end.x), clampf(at.y, r.position.y, r.end.y), focus.y)
+	focus = TrenchTerrain.level(clampf(at.x, r.position.x, r.end.x), clampf(at.y, r.position.y, r.end.y), focus.y)
 
 
 func set_view(mode: String) -> void:
@@ -225,7 +227,7 @@ func _apply(freely := false) -> void:
 	if not freely and is_equal_approx(camera.size, _size):
 		var pixel := camera.size / maxf(get_window().size.y, 1.0)
 		var c := FIELD.get_center()
-		var gone := focus - TrenchTerrain.world(c.x, c.y)
+		var gone := focus - TrenchTerrain.level(c.x, c.y)
 		at += basis.x * (snappedf(gone.dot(basis.x), pixel) - gone.dot(basis.x))
 		at += basis.y * (snappedf(gone.dot(basis.y), pixel) - gone.dot(basis.y))
 	_size = camera.size
@@ -260,17 +262,30 @@ func _unhandled_input(event: InputEvent) -> void:
 ## Zooms by `factor` (below 1 is in) about a screen point: the ground under
 ## the pointer stays under it, so you zoom in on wherever you point.
 func zoom_at(screen: Vector2, factor: float) -> void:
-	var before := screen_to_map(screen)
+	var before := _on_plane(screen)
 	zoom = clampf(zoom * factor, ZOOM_MIN, ZOOM_MAX)
 	_apply()
-	var after := screen_to_map(screen)
-	focus += TrenchTerrain.world(before.x - after.x, before.y - after.y)
+	var after := _on_plane(screen)
+	focus += TrenchTerrain.level(before.x - after.x, before.y - after.y)
 	_keep_in()
 	_apply(true)
 
 
-## Where a screen point meets the ground plane (y = 0), in map coordinates.
+## The spot of the field under a screen point, in map coordinates.
 func screen_to_map(screen: Vector2) -> Vector2:
+	var p := _on_plane(screen)
+	if TrenchTerrain.hills.is_empty() or view == "top":
+		return p
+	# Nearer along the line of sight by as much as the land there rises.
+	var out := camera.global_transform.basis.z
+	var at := p
+	for i in 6:
+		at = p + Vector2(out.x, out.z) / out.y * TrenchTerrain.hill_at(at) * TrenchTerrain.LIFT / TrenchTerrain.S
+	return at
+
+
+## Where a screen point meets the level plane the camera moves on.
+func _on_plane(screen: Vector2) -> Vector2:
 	var origin := camera.project_ray_origin(screen)
 	var dir := camera.project_ray_normal(screen)
 	if absf(dir.y) < 0.0001:

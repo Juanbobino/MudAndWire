@@ -367,6 +367,9 @@ func _assault_section(men: Array, t: int) -> void:
 	_para("Prospects %s · %d riflemen against the %s." % [fc.rating.to_lower(), fit.size(), Game.tn(G.F + 1)], true)
 	_para("%s. Men use their carried rounds. The party assembles at the parapet before crossing." % fc.why, false, true)
 	_para(fc.fight, true)
+	var lie := HighGround.word(G.F, G.F + 1)
+	if lie != "":
+		_para(lie, true)
 	# How the party crosses, and what scouting says for it.
 	var advice: Dictionary = Game.combat.pace_advice()
 	_para(advice.text, advice.pace != "", advice.pace == "")

@@ -24,6 +24,15 @@ The field is pixel art, laid piece by piece. No texture is baked into another, s
 - **Sandbag walls, ladders, crates and dugouts** are 3D models (`trench_props.gd`, `rear_area.gd`), not textures.
 - **Thin models and detailed pictures shimmer too.** The ladders soften their own edges (`TrenchProps.ROD`); the machine guns take the mean of their texels (`MachineGuns.SHADER`). Do not go back to plain boxes or nearest filtering for them.
 
+## Battlefields and hills
+
+- Each battlefield is one file, `godot/maps/*.tres` (`FieldMap`), listed in `Config.MAPS`. Do not put a map's numbers in the code.
+- **Everything is dug and drawn as if in level ground.** The height of the land is added once, in `TrenchTerrain.world()` for whatever stands on the field and in the ground shader. Never add it a second time; `level()` is the place without it, `sighted(p)` where the camera looks to have p in the middle.
+- Trenches lie on level shelves, and no bank may hide the ground behind it: `_test_maps` checks both for every map.
+- What height does in the rules is in `high_ground.gd` alone, and is 1 on level ground.
+
+## Checking a texture
+
 After any change to a texture, compare before and after, and look at the picture it makes:
 
     cd godot

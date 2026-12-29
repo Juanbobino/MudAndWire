@@ -29,3 +29,41 @@ extends Resource
 @export var holes_theirs := 7
 ## Trees and stumps left of the wood in no man's land.
 @export var trees := 17
+
+@export_group("Heights")
+## How high the land lies from our rear to theirs: points of (x, height), left
+## to right, the land rising or falling evenly from one to the next and level at
+## each. A trench needs a level shelf about 70 wide, so two points of the same
+## height round it. None at all: level ground. The camp must lie at 0.
+@export var heights: Array[Vector2] = []
+## How far the banks in no man's land wind to left and right, down the map. A
+## bank that winds shows its face, and is seen to be one; an even slope looks
+## like level ground. It dies away toward the trenches, which stay on their
+## shelves. No bank may rise faster than 0.79 down the map, or it hides what is behind it.
+@export var wander := 0.0
+
+
+func hilly() -> bool:
+	return not heights.is_empty()
+
+
+## How high the land lies at p, shell holes and trenches aside. The rules and
+## the drawing both ask this and nothing else.
+func height_at(p: Vector2) -> float:
+	if heights.is_empty():
+		return 0.0
+	var x := p.x
+	if wander > 0.0:
+		var room := smoothstep(lines[2] + 35.0, lines[2] + 120.0, x) * (1.0 - smoothstep(lines[3] - 120.0, lines[3] - 35.0, x))
+		x += wander * room * (0.6 * sin(p.y * 0.021 + 1.1) + 0.4 * sin(p.y * 0.047 + 4.0 + x * 0.012))
+	if x <= heights[0].x:
+		return heights[0].y
+	for i in range(1, heights.size()):
+		if x < heights[i].x:
+			return lerpf(heights[i - 1].y, heights[i].y, smoothstep(heights[i - 1].x, heights[i].x, x))
+	return heights[-1].y
+
+
+## The highest it lies anywhere.
+func top() -> float:
+	return heights.reduce(func(most, p): return maxf(most, p.y), 0.0)

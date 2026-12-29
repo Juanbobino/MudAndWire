@@ -277,7 +277,8 @@ func _gun_bullet(side: int, muzzle: Vector2, target: Vector2, id: int, hit: bool
 
 func _gun_hit_chance(t: int, index: int, muzzle: Vector2, target: Dictionary) -> float:
 	return 0.8 * gunner_readiness(t, index) * (0.6 if Game.is_night() else 1.0) * (0.85 if Game.is_rain() else 1.0) \
-		* (0.25 if smoked(muzzle.x, muzzle.y, target.x, target.y) else 1.0) * fog_hit()
+		* (0.25 if smoked(muzzle.x, muzzle.y, target.x, target.y) else 1.0) * fog_hit() \
+		* HighGround.aim(muzzle, Vector2(target.x, target.y))
 
 
 func extra_gun_burst(t: int, gun: Dictionary, target: Dictionary) -> void:
@@ -426,7 +427,8 @@ func fire_rifle_round(shooter: Dictionary, target: Dictionary) -> void:
 		"tx": to.x, "ty": to.y, "vx": u.x * RIFLE_SPEED, "vy": u.y * RIFLE_SPEED, "ux": u.x, "uy": u.y,
 		"side": shooter.side, "id": target.id, "rifle": true, "machineGun": false,
 		"visionValidated": true, "shooter": shooter.id,
-		"hit": Game.rng.randf() < accuracy * morale * smoke * fog_hit() * cover_factor(target),
+		"hit": Game.rng.randf() < accuracy * morale * smoke * fog_hit() * cover_factor(target) \
+			* HighGround.aim(Vector2(from.x, from.y), Vector2(to.x, to.y)),
 	})
 	shooter.visionFiredAt = G.seconds
 	shooter.firedAt = G.seconds
@@ -755,7 +757,7 @@ func casualty(s: Variant, x: float, y: float, cause: String) -> void:
 
 func cross_time(a: int, b: int) -> float:
 	return maxf(28.0, absf(Config.XS[b] - Config.XS[a]) / 16.0) / (0.65 if Game.is_rain() else 1.0) \
-		* (1.0 + 0.5 * G.trenches[b].wire / 100.0) * (1.0 + 0.4 * G.mud / 100.0)
+		* (1.0 + 0.5 * G.trenches[b].wire / 100.0) * (1.0 + 0.4 * G.mud / 100.0) * HighGround.crossing(a, b)
 
 
 ## What the men and guns of a trench can bring to bear on a crossing,
