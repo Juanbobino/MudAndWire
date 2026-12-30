@@ -69,7 +69,7 @@ func time_left() -> float:
 	var warn: float = (55.0 if G.trenches[G.F].op else 35.0) + (WARNED_BONUS if known() else 0.0)
 	if A.phase == "warned":
 		return maxf(0.0, A.timer)
-	var level: Dictionary = Config.DIFFICULTY_LEVELS[G.difficulty]
+	var level: Dictionary = Game.level()
 	return maxf(0.0, A.timer - 6.0) / maxf(0.01, float(level.enemyRate)) + warn
 
 
@@ -144,7 +144,7 @@ func learn(source: String) -> bool:
 	b.error = err
 	_set_window()
 	# The wave they can send (Combat.ai), as an estimate.
-	var level: Dictionary = Config.DIFFICULTY_LEVELS[G.difficulty]
+	var level: Dictionary = Game.level()
 	var n: int = maxi(int(level.enemyMin), ceili(_ready_men().size() * float(level.enemyShare)))
 	b.men = maxi(1, roundi(n * Game.rnd(0.8, 1.25)))
 	var what: Array = ["men gathering in their support trench" if b.signs.any(func(s): return s.kind == "assembly") else "men gathering in their front line"]
@@ -267,7 +267,7 @@ func shell_landed(x: float, y: float) -> void:
 		Game.msg("Shells burst among them again, but the enemy has dug in its assembly. They will come regardless.")
 		return
 	b.postponed += 1
-	var level: Dictionary = Config.DIFFICULTY_LEVELS[G.difficulty]
+	var level: Dictionary = Game.level()
 	if G.ai.phase == "warned":
 		G.ai.phase = "wait"
 		G.ai.timer = 6.0 + POSTPONE * float(level.enemyRate)

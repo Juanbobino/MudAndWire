@@ -8,6 +8,9 @@ extends Node
 const MAPS := {
 	"somme": "res://maps/somme.tres",
 	"ridge": "res://maps/ridge.tres",
+	"spur": "res://maps/spur.tres",
+	"wood": "res://maps/wood.tres",
+	"craters": "res://maps/craters.tres",
 }
 const FIRST_MAP := "somme"
 
@@ -83,12 +86,16 @@ const GAME_MODES := {
 		"label": "Scripted Campaign",
 		"detail": "The authored tour of June 1916, in three turns of four days: dated battalion orders, company conversations and changing operation periods.",
 	},
+	"run": {
+		"label": "Three Postings",
+		"detail": "One company, three different sectors of four days each. Choose where to go and what to take along; your men and their experience come with you. Lose a sector and it is over.",
+	},
 	"sandbox": {
 		"label": "Sandbox",
 		"detail": "A test ground: press F9 for a panel that sets the hour and weather, sends the enemy over, raids, shells, prisoners, night work and the campaign on command. The enemy holds unless told and the game cannot be lost.",
 	},
 }
-const MODE_ORDER: Array[String] = ["classic", "scripted", "sandbox"]
+const MODE_ORDER: Array[String] = ["classic", "scripted", "run", "sandbox"]
 
 const WORKS := {
 	"repair": {"name": "Repair parapet", "men": 2, "ammo": 3, "rations": 2, "dur": 60},

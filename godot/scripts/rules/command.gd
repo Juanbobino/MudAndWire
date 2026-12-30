@@ -61,7 +61,7 @@ func init_state() -> void:
 
 
 func difficulty() -> Dictionary:
-	return Config.DIFFICULTY_LEVELS[G.difficulty]
+	return Game.level()
 
 
 # ---------- the calendar (aiming-and-tour-end.js campaignDate) ----------
@@ -540,7 +540,10 @@ func evening_dispatch() -> Array:
 		("1 veteran in the company." if vets == 1 else "%d veterans in the company." % vets) if vets > 0 else "No veterans yet."]])
 	if G.dayCount == Game.billets.relief_day():
 		lines.append(["Relief", "The relieving company comes up tonight. %s" % ("Your tour ends with it." if G.dayCount == Billets.tour_end() \
+			else "Six days in billets, then another sector. Every two works finished raise the next front line by a level." if Game.postings.on() \
 			else "Six days in billets, then back to these trenches. Finish what you can: they will keep it.")])
+	if Game.postings.on():
+		lines.append(["Your task", "%s. %s." % [Game.postings.task_words()[0], Game.postings.progress()]])
 	lines.append(["Stores", "%d rounds of work munitions, %.1f days of rations, %d field-gun shells." % [s.ammo, s.rations, s.shells]])
 	return lines
 

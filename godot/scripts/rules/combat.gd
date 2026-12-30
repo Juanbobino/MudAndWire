@@ -64,6 +64,13 @@ func init_state() -> void:
 	G.grenadeTransfer = 0.0
 	G.mwGunSupplyClock = 0.0
 	G.sides[0].cool = {"attack": 0.0}
+	fit_trenches(ENEMY_GUN_COUNTS.get(G.difficulty, 1))
+	for s in G.men:
+		s.grenades = 1 if s.role == "line" and ((s.side == 0 and s.t == G.F) or (s.side == 1 and s.t == G.F + 1)) else 0
+
+
+## The guns, grenades and wire of freshly dug trenches.
+func fit_trenches(enemy_guns: int) -> void:
 	for t in 6:
 		var T: Dictionary = G.trenches[t]
 		T.extraGuns = []
@@ -78,13 +85,10 @@ func init_state() -> void:
 		T.wireSections.fill(T.wire)
 		T.wireAggregate = T.wire
 	for t in range(G.F + 1, 6):
-		var want: int = ENEMY_GUN_COUNTS.get(G.difficulty, 1)
-		while guns(t).size() < want:
+		while guns(t).size() < enemy_guns:
 			var g := fresh_gun()
 			g.mgAmmo = 60
 			G.trenches[t].extraGuns.append(g)
-	for s in G.men:
-		s.grenades = 1 if s.role == "line" and ((s.side == 0 and s.t == G.F) or (s.side == 1 and s.t == G.F + 1)) else 0
 
 
 static func fresh_gun() -> Dictionary:
@@ -95,7 +99,7 @@ static func fresh_gun() -> Dictionary:
 # ---------- small rules (supplies-and-calendar.js, configuration.js) ----------
 
 func moral_loss(amount: float, side := 0) -> float:
-	return amount * (Config.DIFFICULTY_LEVELS[G.difficulty].moraleLoss if side == 0 else 1.0)
+	return amount * (Game.level().moraleLoss if side == 0 else 1.0)
 
 
 ## Ports weight(): a soldier's fighting value.
@@ -1878,7 +1882,7 @@ func grenade_step(dt: float) -> void:
 
 func ai(step: float) -> void:
 	var A: Dictionary = G.ai
-	var level: Dictionary = Config.DIFFICULTY_LEVELS[G.difficulty]
+	var level: Dictionary = Game.level()
 	var ft: int = G.F + 1
 	if G.F < 0 or ft > 5:
 		return
@@ -1959,7 +1963,7 @@ func assault_coming(within: float) -> bool:
 		return false
 	if A.phase == "warned":
 		return true
-	var level: Dictionary = Config.DIFFICULTY_LEVELS[G.difficulty]
+	var level: Dictionary = Game.level()
 	if A.phase != "wait" or A.timer <= 0.0 or A.timer / maxf(0.01, float(level.enemyRate)) >= within:
 		return false
 	var ready := Game.in_t(G.F + 1, 1).filter(func(s): return s.role == "line" and not s.wounded)

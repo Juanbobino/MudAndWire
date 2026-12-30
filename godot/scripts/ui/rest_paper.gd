@@ -18,7 +18,9 @@ func open() -> void:
 func _build() -> void:
 	clear(false)
 	body.add_theme_constant_override("separation", 8)
-	if Game.G.billets.has("found"):
+	if Game.postings.on():
+		PostingPages.new(self).build()
+	elif Game.G.billets.has("found"):
 		_found()
 	else:
 		_rest()

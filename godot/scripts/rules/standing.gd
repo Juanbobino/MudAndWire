@@ -333,7 +333,7 @@ const ORDER_WEIGHT := 20.0
 
 ## The verdict on the tour so far. With every part of the score, for the report.
 func grade() -> Dictionary:
-	var advance: int = G.F - 2
+	var advance: int = Game.postings.ground()
 	# The dead as a share of every man who served: the company and its replacements.
 	var start: int = maxi(1, int(G.serviceRecord.startingStrength) + int(G.get("campaignArrivals", 0)))
 	var dead: int = Game.campaign.closing_facts().dead.size()
@@ -344,13 +344,15 @@ func grade() -> Dictionary:
 	var ground := advance * PER_TRENCH
 	var losses := -DEATH_WEIGHT * dead / float(start)
 	var orders := ORDER_WEIGHT * ((met / float(judged)) - 0.5) if judged > 0 else 0.0
-	var score := value() + ground + losses + orders
+	var score := value() + ground + losses + orders + Game.postings.grade_points()
 	var lines: Array = [
 		["Standing with Battalion", "%d" % roundi(value())],
 		["Ground (%s%d trench%s)" % ["+" if advance > 0 else "", advance, "" if absi(advance) == 1 else "es"], "%+d" % roundi(ground)],
 		["The dead (%d of %d who served)" % [dead, start], "%+d" % roundi(losses)],
 		["Battalion orders met (%d of %d)" % [met, judged], "%+d" % roundi(orders)],
 	]
+	if Game.postings.on():
+		lines.append(["Tasks of the postings done (%d of %d)" % [Game.postings.tasks_done(), G.run.log.size()], "%+d" % roundi(Game.postings.grade_points())])
 	var row: Array = GRADES[GRADES.size() - 1]
 	for g in GRADES:
 		if score >= float(g[0]):

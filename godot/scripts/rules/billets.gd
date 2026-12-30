@@ -134,6 +134,8 @@ func quiet() -> bool:
 func begin() -> void:
 	G.reliefPending = false
 	var C := Game.campaign
+	if Game.postings.on():
+		_finish_works()
 	C.close_week()
 	for op in G.companyEvents.operations.duplicate():
 		if op.status == "active":
@@ -141,6 +143,10 @@ func begin() -> void:
 	var o = Game.standing.order()
 	if o != null:
 		Game.standing._close(o, "withdrawn")
+	if G.result != "":
+		# The reckoning cost the captain his command.
+		return
+	Game.postings.close()
 	Game.set_selection([])
 	G.billets = {"spent": [], "report": _report(), "news": _news(), "from": G.dayCount, "back": back_day()}
 	G.running = false
@@ -159,6 +165,8 @@ func _ours() -> Array:
 
 ## How the turn went: [heading, text].
 func _report() -> Array:
+	if Game.postings.on():
+		return Game.postings.report()
 	var w: Dictionary = G.week
 	var met: int = w.objectives.filter(func(o): return o.status == "complete").size()
 	var men := _ours()
@@ -238,7 +246,7 @@ func take_over() -> void:
 	G.billetsFrom = G.F
 	G.ui.briefing = true
 	G.running = true
-	Game.msg("The company is back in the line, in the trenches it left.")
+	Game.msg("The company takes over %s." % Game.postings.sector().name if Game.postings.on() else "The company is back in the line, in the trenches it left.")
 
 
 ## The company in the line finishes the work in hand.

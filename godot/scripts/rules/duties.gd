@@ -318,7 +318,7 @@ func work_alarm_step(dt: float) -> void:
 	for t in G.trenches.size():
 		var p = G.trenches[t].project
 		if p != null and not p.has("held") and work_alarm(t) != "":
-			p.held = clampf(p.endsAt - G.adminSeconds, 0.0, float(WORKS[p.type].dur))
+			p.held = clampf(p.endsAt - G.adminSeconds, 0.0, float(work(p.type).dur))
 	if called:
 		Game.msg("The working parties drop their tools and run to their posts. They will go back to the job when it is quiet.")
 		Game.selection_changed.emit()
@@ -492,12 +492,22 @@ func gun_count(t: int) -> int:
 	return Game.combat.guns(t).size()
 
 
+## A trench work as this company does it: pioneers are quicker and sparing (Postings).
+func work(type: String) -> Dictionary:
+	if not Game.postings.has("pioneers"):
+		return WORKS[type]
+	var W: Dictionary = WORKS[type].duplicate()
+	W.dur = roundi(W.dur * 2.0 / 3.0)
+	W.ammo = ceili(W.ammo * 2.0 / 3.0)
+	return W
+
+
 ## Ports workBlock(): why a work cannot start, or "".
 func work_block(type: String, idx: int) -> String:
 	if not WORKS.has(type) or idx < 0 or idx > G.F:
 		return "Choose one of your trenches"
 	var T: Dictionary = G.trenches[idx]
-	var W: Dictionary = WORKS[type]
+	var W: Dictionary = work(type)
 	var s: Dictionary = G.sides[0]
 	var crew := Game.in_t(idx, 0).filter(func(x): return (x.role == "line" or rest_role(x)) and not x.wounded)
 	if not G.running:
@@ -551,7 +561,7 @@ func start_trench_work(type: String, idx: int) -> bool:
 	if why != "":
 		Game.toast(why)
 		return false
-	var W: Dictionary = WORKS[type]
+	var W: Dictionary = work(type)
 	var T: Dictionary = G.trenches[idx]
 	var crew: Array = Game.in_t(idx, 0).filter(func(x): return x.role == "line" and not x.wounded)
 	if crew.size() < W.men:
@@ -581,7 +591,7 @@ func project_progress(t: int) -> float:
 	var p = G.trenches[t].project
 	if p == null:
 		return 0.0
-	var W: Dictionary = WORKS[p.type]
+	var W: Dictionary = work(p.type)
 	if p.has("held"):
 		return clampf(1.0 - float(p.held) / W.dur, 0.0, 1.0)
 	if G.adminSeconds < p.arrivesAt:
@@ -655,6 +665,7 @@ func complete_work(idx: int) -> void:
 					break
 			note = "fitted with a rebuilt machine gun. It is empty and needs a crew"
 	T.project = null
+	Game.postings.on_work(p.type)
 	Game.msg("Works complete. The %s is %s." % [Game.tn(idx), note])
 
 
@@ -1393,7 +1404,7 @@ func queue_hospital_evac(patient: Variant) -> void:
 	if patient.fixedSpot is Dictionary:
 		patient.hospitalHome = patient.fixedSpot.duplicate()
 		patient.hospitalHome.t = from
-	patient.recoveryEstimate = 180.0 if patient.severe else 90.0
+	patient.recoveryEstimate = (180.0 if patient.severe else 90.0) * (0.5 if Game.postings.has("doctor") else 1.0)
 	patient.recoverAt = 0.0
 	patient.evacWaiting = ""
 	leave_moves(patient)

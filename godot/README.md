@@ -91,6 +91,7 @@ godot --path godot -- --capture=/tmp/shot.png --select=1 --move=2
 | `scripts/battlefield/ground_style.gd`, `ground_pieces.gd` | The shared settings of the field's pixel art; everything that lies or stands on the ground, each kind with its own picture |
 | `maps/*.tres`, `scripts/maps/field_map.gd` | A battlefield each: its trench lines, connections, shell holes, trees and how high the land lies. A new one is listed in `Config.MAPS` |
 | `scripts/rules/billets.gd`, `scripts/ui/rest_paper.gd` | The turns in the line: four days played, six at rest on one sheet, three times over in the same trenches; what the rest brings, and what the enemy does meanwhile |
+| `scripts/rules/postings.gd`, `scripts/ui/posting_pages.gd`, `scripts/ui/sector_sketch.gd` | "Three Postings", a run of one company through three sectors: the sectors and what each changes (`SECTORS`), their tasks (`TASKS`), what can be taken along (`KIT`), and the sheets where they are chosen |
 | `scripts/rules/high_ground.gd` | What height is worth: sight, aim, the crossing, water and gas. All of it is 1 on level ground |
 | `scripts/battlefield/map_art.gd` | Where things run and lie, by the original's numbers (connections, saps, shell holes, damage, gaps in the wire), and the places of the field guns |
 | `scripts/battlefield/soldier_view.gd` | Soldier sprites from the original sheets, shadow, selection ring, and the cigarette smoke of a man at ease |

@@ -597,7 +597,7 @@ func _build_works() -> void:
 	grid.add_theme_constant_override("v_separation", 8)
 	_body.add_child(grid)
 	for type in Duties.WORK_ORDER:
-		var W: Dictionary = Duties.WORKS[type]
+		var W: Dictionary = Game.duties.work(type)
 		var card := _section(grid)
 		card.get_parent().size_flags_horizontal = Control.SIZE_EXPAND_FILL
 		card.get_parent().custom_minimum_size = Vector2(300, 0)

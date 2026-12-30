@@ -473,7 +473,7 @@ func step(dt: float) -> void:
 	_weather_step(dt)
 	G.nextShell -= dt
 	if G.nextShell <= 0 and G.F >= 0:
-		G.nextShell = Game.rnd(600, 900)
+		G.nextShell = Game.rnd(600, 900) * Game.postings.shelling()
 		_enemy_bombardment()
 	for sh in G.shells:
 		sh.elapsed += dt
@@ -577,7 +577,8 @@ func _weather_step(dt: float) -> void:
 	if G.nextEvent > 0:
 		return
 	var event := Game.rng.randf()
-	if event < 0.55:
+	var wet: bool = Game.postings.value("wet", false)
+	if event < (0.85 if wet else 0.55):
 		G.weather = "Heavy rain"
 		G.weatherLeft = Game.rnd(120, 240)
 		# Now and then the rain comes with a storm: thunder, lightning and a
@@ -596,7 +597,7 @@ func _weather_step(dt: float) -> void:
 		Game.command.ration_change(-loss, "Damp stores spoilage")
 		side.equipment = maxf(0.0, side.equipment - 2)
 		Game.msg("A damp stores inspection finds spoiled rations and corroded fittings. %d rations and some equipment readiness are lost." % loss)
-	G.nextEvent = Game.rnd(300, 600)
+	G.nextEvent = Game.rnd(240, 420) if wet else Game.rnd(300, 600)
 
 
 # ---------- Very lights (night-watch.js) ----------

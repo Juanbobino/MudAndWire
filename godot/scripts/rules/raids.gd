@@ -86,7 +86,12 @@ func init_state() -> void:
 	G.nightWatch.serial = 0
 	G.reconPlan = null
 	G.reconMission = null
-	G.captainKnowledge = {
+	G.captainKnowledge = fresh_knowledge()
+
+
+## What is known of an enemy nobody has looked at yet.
+static func fresh_knowledge() -> Dictionary:
+	return {
 		"serial": 0, "reports": [], "notes": [], "forecasts": [], "lastForecastDay": 0,
 		"nextObservationAt": 0.0, "nextAircraftAt": 600.0, "shells": [], "lastWire": -1.0, "lastFront": -1,
 	}

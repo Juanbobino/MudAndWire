@@ -126,8 +126,8 @@ func _ready() -> void:
 	panel.add_theme_stylebox_override("panel", UiTheme.box(UiTheme.SETUP_BOX, UiTheme.SETUP_BORDER, 7, 24, 24))
 	add_child(panel)
 	var box := VBoxContainer.new()
-	box.custom_minimum_size = Vector2(670, 0)
-	box.add_theme_constant_override("separation", 14)
+	box.custom_minimum_size = Vector2(880, 0)
+	box.add_theme_constant_override("separation", 12)
 	panel.add_child(box)
 	var title := UiTheme.text_label("HOLD THE LINE", 28, UiTheme.ACCENT, UiTheme.bold(), false)
 	title.add_theme_constant_override("outline_size", 0)
@@ -220,7 +220,8 @@ func _choice(title: String, field: String, options: Array) -> Control:
 	var box := VBoxContainer.new()
 	frame.add_child(box)
 	var grid := GridContainer.new()
-	grid.columns = 3 if options.size() == 3 else 2
+	# The difficulties, with a line or two each, stand in one row.
+	grid.columns = 4 if field == "difficulty" else 2
 	grid.add_theme_constant_override("h_separation", 8)
 	grid.add_theme_constant_override("v_separation", 8)
 	box.add_child(grid)

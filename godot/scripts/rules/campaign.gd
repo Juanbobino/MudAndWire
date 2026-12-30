@@ -257,6 +257,11 @@ func start_week() -> void:
 			"title": "Reinforce the " + Config.TN[idx],
 			"detail": "Complete one trench upgrade on the %s before the relief. Work takes 120 seconds and costs 8 munitions plus 5 rations." % Config.TN[idx],
 			"reward": {"ammo": 5, "morale": 2}, "rewardText": "+5 munitions · +2 morale", "status": "active"})
+	if Game.postings.on() and not Game.postings.sector().is_empty():
+		# The sector's task comes first, in place of the order it repeats.
+		var task: String = Game.postings.sector().task
+		G.week.objectives = [Game.postings.objective()] + G.week.objectives.filter(func(o):
+			return not (o.type == "repulse" and task == "repulse") and not o.type in ["capture", "hold"])
 
 
 ## Ports awardWeeklyObjective().
@@ -310,7 +315,9 @@ func close_week() -> void:
 	for o in w.objectives:
 		if o.status != "active":
 			continue
-		if o.type == "casualties":
+		if o.type == "posting" and Game.postings.task_met(true):
+			award(o)
+		elif o.type == "casualties":
 			if w.confirmedDeaths <= o.limit:
 				award(o)
 			else:
@@ -333,6 +340,8 @@ func close_week() -> void:
 func objective_progress(o: Dictionary) -> String:
 	var w: Dictionary = G.week
 	match o.type:
+		"posting":
+			return Game.postings.progress()
 		"casualties":
 			return "Confirmed deaths this turn: %d / %d maximum" % [w.confirmedDeaths, o.limit]
 		"repulse":
@@ -1244,8 +1253,13 @@ func tour_step() -> void:
 ## Ports finishTour(): the last relief.
 func finish_tour() -> void:
 	G.reliefPending = false
+	if Game.postings.on():
+		Game.billets._finish_works()
 	close_week()
-	var adv: int = G.F - 2
+	if G.result != "":
+		return
+	Game.postings.close()
+	var adv: int = Game.postings.ground()
 	var lost: int = G.campaignLosses
 	var ground := ("the line advanced by %d trench%s" % [adv, "es" if adv > 1 else ""]) if adv > 0 \
 		else ("the line exactly where you found it" if adv == 0 else "%d trench%s lost" % [-adv, "es" if adv < -1 else ""])
@@ -1253,6 +1267,7 @@ func finish_tour() -> void:
 	var grade: Dictionary = Game.standing.grade()
 	var verdict := "Battalion's verdict: %s. %s" % [grade.title, grade.text]
 	var close := " Behind you the guns are at work along the whole front. A week later, on the first of July, the men stand outside their billets at half past seven in the morning and hear them stop: the infantry have gone over on the Somme." if scripted() \
+		else " The company marches out of its last posting: %d of %d tasks were done." % [Game.postings.tasks_done(), Postings.COUNT] if Game.postings.on() \
 		else " The relieving company files in after dark, and yours marches back toward billets, rest and the next tour."
 	Game.finish("Relieved after %d days in the line. You hand over the sector with %s. %d men were killed and %d replacements joined; %d of %d orders for the line were met. %s%s" % [
 		maxi(1, G.dayCount - 1 - int(G.get("restDays", 0))), ground, lost, G.campaignArrivals, G.ordersDone, G.ordersTotal, verdict, close], grade.passed)
@@ -1302,7 +1317,7 @@ func closing_facts() -> Dictionary:
 		"dead": losses.filter(func(r): return r.fate == "dead"),
 		"missing": losses.filter(func(r): return r.fate != "dead"),
 		"wounded": men.filter(func(s): return s.wounded),
-		"advance": G.F - 2, "relieved": G.endTitle == "RELIEVED",
+		"advance": Game.postings.ground(), "relieved": G.endTitle == "RELIEVED",
 		"held": maxi(0, G.F + 1),
 	}
 
@@ -1323,6 +1338,8 @@ func closing_article() -> Dictionary:
 	var ground := ("The men of the front-line sector pushed the German line back by %d trench position%s from the company's original front." % [adv, "" if adv == 1 else "s"]) if adv > 0 \
 		else ("After the long watches, the mud and the fighting, the company's last recorded front stands where it began." if adv == 0 \
 		else "The company was forced back by %d trench position%s. Survivors describe a line worn down by the strain of holding it." % [-adv, "" if adv == -1 else "s"])
+	if Game.postings.on() and f.relieved:
+		ground = "Three sectors in twelve days of trench duty: %s." % ", ".join(G.run.log.map(func(l): return Postings.SECTORS[l.sector].name))
 	var ending := "Battalion has replaced the company's captain. The men stay in the line under a new officer; the old one was gone before stand-to." if G.endTitle == "RELIEVED OF COMMAND" \
 		else "Relief has reached the sector. The surviving men hand over their positions and leave the trenches behind." if f.relieved \
 		else ("Battalion has recorded the operation as a success. The work of carrying in the wounded and accounting for the company remains." if G.won \
@@ -1382,6 +1399,8 @@ func closing_stats() -> Array:
 			["Gas masks · equipment", "%d%% · %d%%" % [roundi(p.gasMasks), roundi(p.equipment)]],
 			["Deliveries received", str(arrived.size())]]],
 	]
+	if Game.postings.on():
+		groups.push_front(["The postings", Game.postings.record()])
 	if G.tour != null and not G.tour.reviews.is_empty():
 		var rows: Array = []
 		for r in G.tour.reviews:

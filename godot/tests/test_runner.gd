@@ -93,7 +93,7 @@ func _ready() -> void:
 		_test_sandbox, _test_sandbox_results,
 		_test_review_fixes,
 		_test_broken_works, _test_fill_holes, _test_attack_pace, _test_enemy_pace, _test_kept_in_sight, _test_fall_facing, _test_no_teleport,
-		_test_training, _test_field_tips, _test_maps, _test_high_ground, _test_turns, _test_rest_choices, _test_whole_tour, _test_whole_scripted_tour,
+		_test_training, _test_field_tips, _test_maps, _test_high_ground, _test_turns, _test_rest_choices, _test_whole_tour, _test_whole_scripted_tour, _test_postings, _test_sectors, _test_whole_run,
 		_test_soak,
 	]
 	# --only=NAME[,NAME] runs just those, in the suite's order.
@@ -108,6 +108,10 @@ func _ready() -> void:
 		if arg.begins_with("--shard="):
 			shard = int(arg.trim_prefix("--shard=").get_slice("/", 0))
 			shards = int(arg.get_slice("/", 1))
+	if only == "_measure_sectors":
+		_measure_sectors()
+	if only == "_measure_attacks":
+		_measure_attacks()
 	for k in tests.size():
 		# The long soak, last, has a shard to itself.
 		var mine: bool = shards == 1 or (shard == shards - 1 if k == tests.size() - 1 else k % (shards - 1) == shard)
@@ -3921,3 +3925,218 @@ func _test_whole_tour() -> void:
 
 func _test_whole_scripted_tour() -> void:
 	_play_tour("scripted")
+
+
+# ---------- a run of three postings ----------
+
+## Into the first (or a named) sector of a run, with something named or not.
+func _posted(sector := "", kit: Array = []) -> Dictionary:
+	if not Game.postings.on() or not Game.billets.resting():
+		Game.new_game("run", "line")
+		Game.vision.real_throttle = false
+	var run: Dictionary = Game.G.run
+	if sector != "":
+		run.offers[0] = sector
+	run.picked = []
+	run.draw = kit + run.draw.filter(func(k): return not k in kit)
+	Game.postings.choose(run.offers[0])
+	for k in run.draw.slice(0, run.picks):
+		Game.postings.pick(k)
+	Game.postings.march_up()
+	Game.billets.take_over()
+	return Game.G
+
+
+func _test_postings() -> void:
+	var P := Game.postings
+	Game.new_game("run", "line")
+	var G := Game.G
+	check(P.on() and Game.billets.resting() and not G.running, "a run begins with a choice")
+	check(G.run.offers.size() == 3 and G.run.offers.all(func(id): return Postings.SECTORS[id].hard == 0), "of three of the milder sectors")
+	check(G.run.draw.size() == 3 and G.run.picks == 1, "and of one thing out of three")
+	check(not P.march_up(), "nobody marches before it is made")
+	P.choose("redoubt")
+	check(G.run.choice == "", "only what is offered can be chosen")
+	P.pick(G.run.draw[0])
+	P.pick(G.run.draw[1])
+	check(G.run.picked.size() == 1, "and no more than is allowed")
+	G = _posted("marsh", ["gun"])
+	check(G.running and not Game.billets.resting() and G.dayCount == 1 and G.dayMinute == 360.0, "the first posting starts on the first morning")
+	check(Game.combat.guns(2).size() == 2 and not Game.combat.gun_crew(2, 1).is_empty(), "the second machine gun stands manned in the front line")
+	check(G.trenches[2].water > 30.0 and Game.in_t(5, 1).size() + Game.in_t(4, 1).size() == 10, "the marsh is wet, and thinly held")
+	check(G.week.objectives[0].type == "posting" and not G.week.objectives.any(func(o): return o.type in ["capture", "hold"]), "its task is the first of the orders")
+	run_for(3.0)
+	check(G.week.objectives[0].status == "active", "which is not done yet")
+	# Works, the task and a death; then the relief.
+	G.nextHQOrder = 1e6
+	for t in [1, 2]:
+		G.trenches[t].project = {"type": "drain", "level": 1}
+		Game.duties.complete_work(t)
+	run_for(0.5)
+	check(G.week.objectives[0].status == "complete", "both lines drained: the task is done")
+	var men: Array = G.men.filter(func(s): return s.alive and s.side == 0)
+	var lost: Dictionary = men[0]
+	Game.combat.casualty(lost, 300, 260, "by shellfire")
+	lost.alive = false
+	men = men.filter(func(s): return s.alive)
+	men[0].xp = 2
+	G.standing = 70.0
+	G.dayCount = 4
+	G.dayMinute = 1439.99
+	G.ai.timer = 1e6
+	run_for(0.3)
+	check(Game.billets.resting() and G.run.index == 1 and G.run.picks == 2 and G.run.draw.size() == 4, "a task done allows two things out of four")
+	check(G.run.offers.size() == 3 and not "marsh" in G.run.offers, "among sectors not seen before")
+	check(not "gun" in G.run.draw, "and nothing the company already has")
+	var ids: Array = men.map(func(s): return s.id)
+	var names: Array = men.map(func(s): return s.name)
+	# Saved out of the line, it comes back to the same choices.
+	var C := Game.campaign
+	C.save_path = "user://test-run.tmp"
+	C.save_game()
+	var offers: Array = G.run.offers.duplicate()
+	Game.new_game()
+	check(not Game.postings.on() and Game.level() == Config.DIFFICULTY_LEVELS.line, "another game has nothing of the run")
+	C.load_game()
+	G = Game.G
+	check(G.run.offers == offers and Game.billets.resting(), "a saved run offers what it offered")
+	DirAccess.remove_absolute(ProjectSettings.globalize_path(C.save_path))
+	C.save_path = "user://mud-and-wire.save"
+	G = _posted("ridge", ["battery", "pioneers"])
+	check(Config.map.id == "ridge" and G.map == "ridge" and G.dayCount == 11 and G.F == 2, "the second posting is on other ground, ten days on")
+	check(ids.all(func(id): return Game.by_id(id) != null) and names == ids.map(func(id): return Game.by_id(id).name), "the men who lived come along")
+	check(Game.by_id(ids[0]).xp == 2 and G.standing > 60.0, "with what they learned, and the captain's standing")
+	check(not G.trenches[2].drain and G.trenches[2].upgrade == 1 and G.trenches[2].water == 0.0, "the works stay behind, but two of them raise the next front line")
+	check(Game.combat.guns(2).size() == 2 and G.sides[0].shellCapacity == 18 and G.sides[0].shells == 18, "what lasts is there again")
+	check(Game.duties.work("upgrade").dur == 80 and Duties.WORKS.upgrade.dur == 120, "pioneers work faster")
+	check(G.trenches[3].upgrade == 1 and G.men.all(func(s): return s.side == 1 or (s.t >= 0 and s.t <= 2)), "a later enemy is stronger, and every man has a place")
+	run_for(30.0)
+	# The enemy breaks: the posting is over, not the run.
+	Game.finish("The enemy company breaks.", true)
+	check(G.result == "" and G.run.broken, "breaking the enemy does not end the run")
+	G.assault = [null, null]
+	run_for(0.5)
+	check(Game.billets.resting() and G.run.log[-1].met and G.run.index == 2, "it ends the posting early, with its task done")
+	G = _posted("redoubt", [])
+	check(G.dayCount == 21 and Game.combat.guns(3).size() == 2 and G.trenches[3].upgrade == 3, "the redoubt is what it is said to be")
+	G.F = 3
+	G.trenches[3].captured = true
+	G.nextHQOrder = 1e6
+	G.ai.timer = 1e6
+	G.dayCount = 24
+	G.dayMinute = 1439.99
+	run_for(0.5)
+	check(G.endTitle == "RELIEVED" and G.run.log.size() == 3 and P.tasks_done() == 3, "after the third the run is graded")
+	check(P.ground() == G.run.log.reduce(func(sum, l): return sum + l.ground, 0) and P.ground() >= 1, "on all the ground gained")
+	check(C.closing_stats()[0][1].size() == 3 and G.verdict.lines.any(func(l): return "Tasks" in l[0]), "and on its tasks")
+	# Losing one is the end.
+	G = _posted_anew("wood")
+	Game.finish("The sector is lost.", false)
+	check(G.result != "" and not G.won and P.record().size() == 1, "a sector lost ends the run")
+	Game.new_game()
+	check(Config.map.id == Config.FIRST_MAP, "and the next game is on the usual ground")
+
+
+func _posted_anew(sector: String, kit: Array = []) -> Dictionary:
+	Game.new_game("run", "line")
+	return _posted(sector, kit)
+
+
+## Every sector is laid as described, and runs.
+func _test_sectors() -> void:
+	for id: String in Postings.SECTORS:
+		var S: Dictionary = Postings.SECTORS[id]
+		check(Config.MAPS.has(S.map) and Postings.TASKS.has(S.task), "%s has its ground and its task" % id)
+		var G := _posted_anew(id, ["draft"])
+		check(not Game.postings.task_met(), "%s: the task is still to do" % id)
+		check(G.sides[0].shells == mini(12, 6 + int(S.get("shells", 0))) and G.men.filter(func(s): return s.side == 0).size() == 22 + int(S.get("men", 0)), "%s: what comes with it" % id)
+		near(Game.level().enemyRate, float(S.get("rate", 1.0)), "%s: how bold the enemy is" % id)
+		var problems := {}
+		G.ai.timer = 30.0
+		for i in 12:
+			run_for(10.0)
+			_soak_act(G)
+			for p in _soak_problems(G):
+				problems[p] = true
+		check(problems.is_empty(), "%s: nothing is inconsistent %s" % [id, problems.keys()])
+		# Sappers find none of it broken.
+		G = _posted_anew(id, ["sappers"])
+		check(range(3).all(func(t): return G.trenches[t].cond == 100.0 and G.trenches[t].water == 0.0) and Game.route_state(1, "top") == "ok", "%s: sappers put it right" % id)
+	Game.new_game()
+
+
+func _test_whole_run() -> void:
+	Game.new_game("run", "line")
+	Game.rng.seed = 41
+	var problems := {}
+	for turn in 3:
+		var G := _posted()
+		G.dayCount = Billets.last_day(turn)
+		G.dayMinute = 1250.0
+		G.ai.timer = 40.0
+		var t := 0.0
+		while t < 600.0 and G.result == "" and not Game.billets.resting():
+			run_for(10.0, func(): return Game.billets.resting())
+			t += 10.0
+			if not Game.billets.resting():
+				_soak_act(G)
+			for p in _soak_problems(G):
+				problems[p] = true
+		if G.result != "":
+			break
+	check(problems.is_empty(), "a whole run leaves nothing inconsistent %s" % [problems.keys()])
+	check(Game.G.result != "", "and comes to its end (%s)" % Game.G.endTitle)
+	Game.new_game()
+
+
+## Not a check: how a company that does nothing fares in each sector
+## (--only=_measure_sectors --part=I/N).
+func _measure_sectors() -> void:
+	var part := 0
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--part="):
+			part = int(arg.trim_prefix("--part="))
+	var ids: Array = Postings.SECTORS.keys()
+	for k in ids.size():
+		if k % 5 != part:
+			continue
+		Game.new_game("run", "line")
+		Game.G.run.index = Postings.SECTORS[ids[k]].hard
+		var G := _posted(ids[k], ["stores"])
+		G.nextHQOrder = 1e6
+		G.ai.timer = 60.0
+		run_for(600.0, func(): return G.result != "")
+		print("MEASURE %s: front %d, ours %d, theirs %d, dead %d, thrown back %d, morale %d, food %d, %s" % [ids[k], G.F, Game.in_t(0, 0).size() + Game.in_t(1, 0).size() + Game.in_t(2, 0).size(),
+			G.men.filter(func(s): return s.alive and s.side == 1).size(), G.week.confirmedDeaths, G.week.repelled, G.sides[0].morale, G.sides[0].rations, G.result])
+
+
+## Not a check: how often ten men take the enemy front line at midday in the
+## sectors that ask for it, in odd parts with its machine guns out first
+## (--only=_measure_attacks --part=0..5).
+func _measure_attacks() -> void:
+	var part := 0
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--part="):
+			part = int(arg.trim_prefix("--part="))
+	var id: String = ["ridge", "craters", "redoubt"][floori(part / 2.0)]
+	var won := 0
+	for trial in 7:
+		Game.new_game("run", "line")
+		Game.G.run.index = Postings.SECTORS[id].hard
+		var G := _posted(id, ["draft"])
+		G.dayMinute = 720.0
+		G.ai.timer = 1e6
+		G.nextShell = 1e6
+		G.nextHQOrder = 1e6
+		var party: Array = G.men.filter(func(s): return s.alive and s.side == 0 and s.role == "line").slice(0, 10)
+		for s in party:
+			s.t = 2
+			s.fixedSpot = null
+			s.grenades = 1
+		if part % 2 == 1:
+			for g in Game.combat.guns(3):
+				g.mgDestroyed = true
+		Game.combat.launch(0, party.map(func(s): return s.id))
+		run_for(260.0, func(): return G.assault[0] == null)
+		won += int(G.F >= 3)
+	print("MEASURE %s, %s: %d of 7 won" % [id, "guns out" if part % 2 == 1 else "head-on", won])

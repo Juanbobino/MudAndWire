@@ -47,6 +47,7 @@ var prisoners := Prisoners.new()
 var sandbox := Sandbox.new()
 var campaign := Campaign.new()
 var billets := Billets.new()
+var postings := Postings.new()
 var life := TrenchLife.new()
 var mutiny := Mutiny.new()
 var landscape := Landscape.new()
@@ -150,16 +151,7 @@ func fresh_man(id: int, side: int, t: int, role: String, xp: int) -> Dictionary:
 	}
 
 
-## Ports init(): a fresh company, trenches and supplies.
-func new_game(mode := "classic", difficulty := "line", map := Config.FIRST_MAP) -> void:
-	if not Config.GAME_MODES.has(mode):
-		mode = "classic"
-	if not Config.DIFFICULTY_LEVELS.has(difficulty):
-		difficulty = "line"
-	use_map(map)
-	_sid = 0
-	_by_id.clear()
-	_name_pool = shuffled(Config.SURNAMES.split(","))
+func fresh_trenches() -> Array:
 	var trenches: Array = []
 	for i in Config.XS.size():
 		trenches.append({
@@ -171,6 +163,10 @@ func new_game(mode := "classic", difficulty := "line", map := Config.FIRST_MAP) 
 			"dugout": i in [0, 1, 4, 5], "op": false, "mgJam": 0.0,
 			"water": 0.0, "drain": false, "waterNote": 0.0,
 		})
+	return trenches
+
+
+func fresh_links() -> Array:
 	var links: Array = []
 	for i in 5:
 		var hp := 0.0 if i == 2 else 100.0
@@ -178,6 +174,39 @@ func new_game(mode := "classic", difficulty := "line", map := Config.FIRST_MAP) 
 			"hp": hp, "dug": i != 2,
 			"routes": {"top": {"hp": hp, "dug": i != 2}, "bottom": {"hp": hp, "dug": i != 2}},
 		})
+	return links
+
+
+func fresh_enemy_side() -> Dictionary:
+	return {"reserve": 18, "mgReserve": 120, "morale": 75.0, "gasMasks": 100.0, "equipment": 100.0}
+
+
+## The enemy company in its three trenches.
+func raise_enemy() -> void:
+	for pair in [[3, 3], [4, 6], [5, 6]]:
+		for i in pair[1]:
+			mk(1, pair[0])
+		mk(1, pair[0], "mg")
+
+
+## The difficulty in force: a posting of a run changes some of it (Postings).
+func level() -> Dictionary:
+	var run = G.get("run")
+	return run.level if run != null and run.has("level") else Config.DIFFICULTY_LEVELS[G.difficulty]
+
+
+## Ports init(): a fresh company, trenches and supplies.
+func new_game(mode := "classic", difficulty := "line", map := Config.FIRST_MAP) -> void:
+	if not Config.GAME_MODES.has(mode):
+		mode = "classic"
+	if not Config.DIFFICULTY_LEVELS.has(difficulty):
+		difficulty = "line"
+	use_map(map)
+	_sid = 0
+	_by_id.clear()
+	_name_pool = shuffled(Config.SURNAMES.split(","))
+	var trenches := fresh_trenches()
+	var links := fresh_links()
 	G = {
 		"mode": mode, "difficulty": difficulty, "map": Config.map.id,
 		"started": false, "running": false, "result": "", "won": false,
@@ -203,7 +232,7 @@ func new_game(mode := "classic", difficulty := "line", map := Config.FIRST_MAP) 
 				"ammo": 30, "shells": 6, "shellCapacity": 12, "gunReload": 0.0,
 				"mgReserve": 120, "morale": 75.0, "gasMasks": 100.0, "equipment": 100.0,
 			},
-			{"reserve": 18, "mgReserve": 120, "morale": 75.0, "gasMasks": 100.0, "equipment": 100.0},
+			fresh_enemy_side(),
 		],
 	}
 	for pair in [[2, 4], [1, 6], [0, 6]]:
@@ -218,10 +247,7 @@ func new_game(mode := "classic", difficulty := "line", map := Config.FIRST_MAP) 
 	for i in 4:
 		mine[i].xp = 1
 	mine[4].xp = 2
-	for pair in [[3, 3], [4, 6], [5, 6]]:
-		for i in pair[1]:
-			mk(1, pair[0])
-		mk(1, pair[0], "mg")
+	raise_enemy()
 	settle_friendly_billets()
 	combat.init_state()
 	artillery.init_state()
@@ -242,6 +268,7 @@ func new_game(mode := "classic", difficulty := "line", map := Config.FIRST_MAP) 
 	held = false
 	G.started = true
 	G.running = true
+	postings.init_state()
 	game_started.emit()
 
 
@@ -376,7 +403,7 @@ func _dispatch_pending(p: Dictionary) -> void:
 
 ## Ports finish(): the game ends.
 func finish(text: String, won: bool) -> void:
-	if G.result != "" or sandbox.blocks_finish(won):
+	if G.result != "" or sandbox.blocks_finish(won) or postings.breaks_through(text, won):
 		return
 	G.running = false
 	G.result = text
@@ -993,6 +1020,7 @@ func tick(dt: float) -> void:
 	buildup.step(dt)
 	standing.step(dt)
 	campaign.step(dt)
+	postings.step()
 	if G.simAcc >= 0.2:
 		var step: float = G.simAcc
 		G.simAcc = 0.0
