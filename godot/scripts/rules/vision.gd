@@ -83,6 +83,8 @@ func _geometry_key() -> String:
 		parts.append("%s:%s:%s:%d" % [t.dugout, t.op, t.captured, floori(t.consol / 25.0)])
 	for l in G.links:
 		parts.append("%d:%d" % [floori(l.routes.top.hp / 30.0), floori(l.routes.bottom.hp / 30.0)])
+	for h in Game.ruins.houses():
+		parts.append("h" if Ruins.standing(h) else "-")
 	return "/".join(parts)
 
 
@@ -191,6 +193,15 @@ func _build_cover() -> void:
 				var pts := Game.connection_travel_points(i, i + 1, kind)
 				var p: Vector2 = pts[pts.size() / 2]
 				_box(p.x, p.y, 9, 10, "Collapsed communication trench")
+	# The walls of a house: those inside look out through its windows.
+	var ruins := Game.ruins.houses()
+	for i in ruins.size():
+		if not Ruins.standing(ruins[i]):
+			continue
+		var c := Vector2(ruins[i].x, ruins[i].y)
+		var corners := [c - Ruins.HALF, c + Vector2(Ruins.HALF.x, -Ruins.HALF.y), c + Ruins.HALF, c + Vector2(-Ruins.HALF.x, Ruins.HALF.y)]
+		for k in 4:
+			walls.append({"a": corners[k], "b": corners[(k + 1) % 4], "t": -1, "house": i})
 	for id in walls.size():
 		var wall: Dictionary = walls[id]
 		for cx in range(floori(minf(wall.a.x, wall.b.x) / CELL), floori(maxf(wall.a.x, wall.b.x) / CELL) + 1):
@@ -305,6 +316,8 @@ func block(obs: Dictionary, pa: Dictionary, pb: Dictionary, target: Variant = nu
 			var u := _intersection(a, b, solid.poly[i], solid.poly[(i + 1) % solid.poly.size()])
 			if u >= 0.0 and (closest == null or u * distance < closest.distance):
 				closest = {"distance": u * distance, "reason": solid.kind}
+	var from_house := Game.ruins.inside(a)
+	var to_house := Game.ruins.inside(b)
 	var ids := {}
 	for cx in range(floori(minf(a.x, b.x) / CELL), floori(maxf(a.x, b.x) / CELL) + 1):
 		for cy in range(floori(minf(a.y, b.y) / CELL), floori(maxf(a.y, b.y) / CELL) + 1):
@@ -316,6 +329,13 @@ func block(obs: Dictionary, pa: Dictionary, pb: Dictionary, target: Variant = nu
 		if u < 0.0:
 			continue
 		var hit := a.lerp(b, u)
+		if wall.has("house"):
+			# Out of a window anyone sees; in at one, only the flash of a shot.
+			if wall.house == from_house or (wall.house == to_house and target != null and recent_shot(target)):
+				continue
+			if closest == null or u * distance < closest.distance:
+				closest = {"distance": u * distance, "reason": "Ruined house"}
+			continue
 		if _parapet_pass(obs, pa, wall, hit, true) or (target != null and _parapet_pass(target, pb, wall, hit, false)):
 			continue
 		if closest == null or u * distance < closest.distance:

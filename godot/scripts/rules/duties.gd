@@ -1720,19 +1720,22 @@ func rescue_step(dt: float) -> void:
 				continue
 			var d := Vector2(w.injury.x - r.x, w.injury.y - r.y)
 			var v := 22.0 * (0.7 if Game.is_rain() else 1.0) * dt
+			var on := Game.ruins.toward(Vector2(r.x, r.y), Vector2(w.injury.x, w.injury.y), v)
 			if d.length() <= v + 2:
 				r.phase = "back"
 				w.rescuedBy = b.id
 				w.injury = null
 				Game.msg("%s reaches %s and starts back with him." % [Game.combat.label(b), Game.combat.label(w)])
 			else:
-				r.x += d.normalized().x * v
-				r.y += d.normalized().y * v
+				r.x = on.x
+				r.y = on.y
 		else:
 			var carrying: bool = w != null and w.alive and w.get("rescuedBy") == b.id
 			# Home may lie either way: men are hit behind the front line too.
 			var home_x := Game.trench_x_at(r.home, r.y)
-			r.x = move_toward(r.x, home_x, (13.0 if carrying else 22.0) * dt)
+			var on := Game.ruins.toward(Vector2(r.x, r.y), Vector2(home_x, r.y), (13.0 if carrying else 22.0) * dt)
+			r.x = on.x
+			r.y = on.y
 			if absf(r.x - home_x) <= 2.0:
 				b.fat = clampf(b.fat + 12, 0, 100)
 				if carrying:

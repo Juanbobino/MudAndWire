@@ -11,6 +11,7 @@ picture carries the light of a slope: the ground's shape does that in the game.
 """
 import os
 import sys
+from multiprocessing import Pool
 import numpy as np
 from PIL import Image
 import pixel_models as models
@@ -40,6 +41,10 @@ PALETTE = {
     "brass": ["#3f321c", "#594626", "#735b32", "#8b7040", "#a08450", "#b39761"],
     "canvas": ["#3a3223", "#554b36", "#6d6148", "#857857", "#9a8c69", "#aea07b"],
     "shade": ["#14110c", "#1a1610", "#221d15", "#2a241a", "#322b1f", "#3a3224"],
+    "brick": ["#38251f", "#4c3229", "#604135", "#745142", "#876250", "#9a7661"],
+    "plaster": ["#474035", "#615848", "#7a705d", "#918670", "#a59a82", "#b8ae97"],
+    "stone": ["#3d3a33", "#535046", "#69655a", "#7f7b6e", "#949082", "#a8a496"],
+    "spoil": ["#352b23", "#443729", "#554535", "#675441", "#79644e", "#8a745b"],
     "rope": ["#3f3525", "#5a4c35", "#75654a", "#8e7c5c", "#a08d6b", "#b09d79"],
     "cloth": ["#7a705a", "#938870", "#aca085", "#c0b496", "#cec3a5", "#d8ceb2"],
     "red": ["#4a1c18", "#63251f", "#7c2f27", "#8f3a30", "#9c453a", "#a85146"],
@@ -731,6 +736,31 @@ def tent_inside():
     return out
 
 
+# ---------- ruined houses ----------
+
+HOUSE_KINDS, HOUSE_STATES = 3, 3
+
+
+def houses(front):
+    """The three houses side by side, each standing, broken down and as a heap."""
+    with Pool(4) as pool:
+        return sheet_of(pool.starmap(one_house, [(kind, state, front) for kind in range(HOUSE_KINDS) for state in range(HOUSE_STATES)]))
+
+
+def one_house(kind, state, front):
+    return model(models.house(kind, state, front), (256, 200), 52, np.radians(10))
+
+
+def house_back():
+    """The far wall, the two ends and the floor: behind the men inside."""
+    return houses(False)
+
+
+def house_front():
+    """The near wall, broken low: in front of them."""
+    return houses(True)
+
+
 # ---------- the flags ----------
 
 FLAG_FRAMES, FLAG_WINDS = 8, 3
@@ -794,7 +824,7 @@ def smoke_tones():
 
 ALL = [dirt, mud, bank, floor, spoil, wall, wall_side, boards, crater, crater_wet, shadow, wire, grass,
        yard, pad, scorch, pit, puddle, duckwalk, stairs, bags, litter, snag, stump, tree, bush, log,
-       howitzer, shells, tent, tent_hospital, tent_inside, flag, flag_pole, smoke_tones]
+       howitzer, shells, tent, tent_hospital, tent_inside, house_back, house_front, flag, flag_pole, smoke_tones]
 
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)

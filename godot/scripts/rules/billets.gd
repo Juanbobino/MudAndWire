@@ -261,6 +261,7 @@ func _finish_works() -> void:
 
 ## Nothing that was under way six days ago still is.
 func _clear_field() -> void:
+	Game.ruins.clear()
 	for key in ["moves", "retreats", "gas", "shells", "bullets", "blasts", "impacts", "smoke", "dead", "rescues", "hospitalRuns",
 			"supplyRuns", "restOrders", "gunReliefs", "enemyMarches", "grenadeShots", "grenadeBursts", "rumours", "selection"]:
 		G[key] = []

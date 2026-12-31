@@ -18,6 +18,7 @@ The field is pixel art, laid piece by piece. No texture is baked into another, s
 - **What the ground is made of** (dirt, mud, bank, floor, wall, broken earth) is chosen in `terrain.gd` by its shape, never by a painted map.
 - **Marks and objects** are laid by `ground_pieces.gd`, trees by `landscape_view.gd`. A new kind of thing gets its own picture, its own `_add` and its own `_lay_if` with only the state it depends on.
 - **The howitzers, their shells and the tents** are pictures like the rest, but drawn from simple solid models (`tools/pixel_models.py`). Where they stand is `GroundPieces.CAMP_PIECES`; its `below` must match the picture's. A tent's canvas and the dark inside it (`tent_inside`) are two pictures, and the men who go in pass between them. If their shape changes, move the crew's places, the door and the muzzle with it (`camp_crew.gd`): the shells leave from there, the way the barrel points.
+- **The ruined houses** (`house_back`, `house_front`) are three kinds by three states, drawn from solid models like the tents and split in two so that men stand between the walls. `HOUSE` in `tools/pixel_models.py` and `Ruins.HALF` are the same size and must stay so.
 - **The flags** are a cloth in greys (`flag`: eight frames by three winds), coloured in the game by `trench_flag.gd`, on a pole of its own (`flag_pole`).
 - **Smoke and gas** are not pictures but painted as they move, at the field's pixel size (`smoke_banks.gd`), in the tones of `smoke_tones`. Nothing about a bank may be worked out from its place on the map: it drifts, and would flicker.
 - **`assets/soldiers`** holds suggested soldiers of five armies (`tools/soldier_models.py`, and thin ones like the game's own, `tools/thin_soldiers.py`). The game does not use them (`.gdignore`); do not bring them in unless the user asks.
@@ -29,6 +30,7 @@ The field is pixel art, laid piece by piece. No texture is baked into another, s
 - Each battlefield is one file, `godot/maps/*.tres` (`FieldMap`), listed in `Config.MAPS`. Do not put a map's numbers in the code.
 - **Everything is dug and drawn as if in level ground.** The height of the land is added once, in `TrenchTerrain.world()` for whatever stands on the field and in the ground shader. Never add it a second time; `level()` is the place without it, `sighted(p)` where the camera looks to have p in the middle.
 - Trenches lie on level shelves, and no bank may hide the ground behind it: `_test_maps` checks both for every map.
+- Ruined houses are in the map file too (`houses`). Whoever crosses the open must go by `Ruins.way`, `around` or `toward`, or he walks through their walls.
 - What height does in the rules is in `high_ground.gd` alone, and is 1 on level ground.
 
 ## Checking a texture

@@ -2,7 +2,7 @@ class_name SectorSketch
 extends Control
 ## A sector as a trench map would show it, drawn from its map file: our lines
 ## in blue and the enemy's in red, as the British sheets had them, with the
-## wood, the shell holes, the lie of the land and any standing water.
+## wood, the houses, the shell holes, the lie of the land and any standing water.
 
 const OURS := Color("#3d5a78")
 const THEIRS := Color("#9a3b2a")
@@ -40,6 +40,10 @@ func _draw() -> void:
 		var p := _at(Vector2(random.randf_range(_map.lines[2] + 60, _map.lines[3] - 60), random.randf_range(20, 500)))
 		draw_line(p, p + Vector2(0, -6), Color("#5c5a32"), 1.2, true)
 		draw_line(p + Vector2(-2.5, -3.5), p + Vector2(2.5, -5), Color("#5c5a32"), 1.0, true)
+	for h in _map.houses:
+		if h.y > 0.0 and h.y < 520.0:
+			var at := _at(Vector2(h.x, h.y) - Ruins.HALF)
+			draw_rect(Rect2(at, _at(Vector2(h.x, h.y) + Ruins.HALF) - at), Color("#4a3a30"))
 	if _sector.get("wet", false):
 		for i in 11:
 			var p := _at(Vector2(random.randf_range(60, 420), random.randf_range(30, 490)))

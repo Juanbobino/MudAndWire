@@ -39,6 +39,7 @@ func init_state() -> void:
 	random.seed = Game.rng.randi()
 	G.trees = plant(random)
 	_old_holes(random)
+	Game.ruins.init_state()
 
 
 ## The shell holes of earlier fighting: thick in no man's land, a few between
@@ -56,7 +57,7 @@ func _old_holes(random: RandomNumberGenerator) -> void:
 		while placed < number[key] and tries < 400:
 			tries += 1
 			var p := Vector2(area.position.x + random.randf() * area.size.x, area.position.y + random.randf() * area.size.y)
-			if key != "field" and _near_works(p, 26.0):
+			if key != "field" and _near_works(p, 26.0) or Ruins.on_ground(p, Vector2(28, 26)):
 				continue
 			var big := random.randf()
 			var radius := (11.0 + big * 13.0) if key == "field" else (8.0 + big * 8.0)
@@ -89,6 +90,9 @@ static func plant(random: RandomNumberGenerator) -> Array:
 	var trees: Array = []
 	var XS := Config.XS
 	var add := func(p: Vector2, kind: String, height: float) -> void:
+		# None inside a house, against it or close behind it.
+		if Ruins.on_ground(p + Vector2(0, 14), Vector2(16, 26)):
+			return
 		trees.append({"x": p.x, "y": p.y, "kind": kind, "h": height,
 			"lean": random.randf_range(-0.25, 0.25), "seed": random.randi() & 0xffffff})
 	# No man's land: what is left of a wood that stood across it.
@@ -213,6 +217,18 @@ func plan_cover(from: Vector2, to: Vector2, id: int, most := STOPS, taken: Array
 		# Behind the trunk, from where the enemy is, and a shade beyond it, so
 		# that it stands in front of him.
 		candidates.append([p - Vector2(dir * (7.0 if t.kind == "log" else BEHIND_TRUNK), 2.0), along, off - TRUNK_DRAW, "prone" if t.kind == "log" else "kneel", false])
+	# Best of all a house: in by its door, and down at the wall facing the enemy.
+	var ruins := Game.ruins.houses()
+	for i in ruins.size():
+		if not Ruins.standing(ruins[i]):
+			continue
+		for p: Vector2 in Game.ruins.places(i, dir):
+			if p.x < lo + 30.0 or p.x > hi - 30.0:
+				continue
+			var along := (p.x - from.x) / span
+			var off := absf(p.y - lerpf(from.y, to.y, along))
+			if off <= REACH * FAR_REACH:
+				candidates.append([p, along, off - Ruins.DRAW, "kneel", false, i])
 	var stops: Array = []
 	for k in most:
 		var best = null
@@ -229,7 +245,7 @@ func plan_cover(from: Vector2, to: Vector2, id: int, most := STOPS, taken: Array
 				best_score = score
 				best = c
 		if best != null:
-			stops.append([best[0].x, best[0].y, random.randf_range(HOLD.x, HOLD.y) * (1.7 if creeping else 1.0), best[3], best[4]])
+			stops.append([best[0].x, best[0].y, random.randf_range(HOLD.x, HOLD.y) * (1.7 if creeping else 1.0), best[3], best[4]] + best.slice(5))
 		elif creeping:
 			# No hole on his way: flat on his belly in a fold of the ground.
 			var at := from.lerp(to, 0.08 + (k + random.randf_range(0.3, 0.8)) * 0.84 / most)

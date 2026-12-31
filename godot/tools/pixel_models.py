@@ -82,6 +82,72 @@ def bell(p,hosp=False):
         if abs((g-door+np.pi)%(2*np.pi)-np.pi)<.3: continue
         L.append(((28*np.cos(g),28*np.sin(g),W),(38*np.cos(g),38*np.sin(g),0)))
     return o+ropes(p,L)
+# ---------- ruined houses ----------
+# Half the ground a house stands on, along the map and down it (Ruins.HALF).
+HOUSE=(36.,22.)
+def near(p,lo,hi,part):
+    """A part worked out only close to the box it lies in; farther off, how far
+    that box is does as well and costs little."""
+    lo,hi=v(*lo),v(*hi); far=box(p,(lo+hi)/2,(hi-lo)/2); i=far<4.
+    d=np.maximum(far,3.); m=np.full(d.shape,"brick",object); add=np.zeros(d.shape)
+    if i.any(): d[i],m[i],add[i]=part(p[i])
+    return d,m,add
+def heap(p,x,y,rx,ry,h,seed=0):
+    return near(p,(x-rx*1.6,y-ry*1.6,0),(x+rx*1.6,y+ry*1.6,h*1.3+3),lambda q:mound(q,x,y,rx,ry,h,seed))
+def mound(p,x,y,rx,ry,h,seed=0,what=("brick","spoil")):
+    """Fallen masonry: a mound of lumps."""
+    q=v(1,1,.6)*p; r=((p[...,0]-x)/rx)**2+((p[...,1]-y)/ry)**2
+    lump=noise(q,2.6,seed); top=h*np.exp(-1.6*r)*(.75+.5*noise(q,6.,seed+2))+(lump-.45)*2.6*np.exp(-1.2*r)-.5
+    return (np.maximum((p[...,2]-top)*.55,(np.sqrt(r)-1.25)*min(rx,ry)*.5),np.where(noise(q,3.1,seed+5)>.5,what[0],what[1]),(lump-.5)*3.4)
+def masonry(p,a,b,tops,holes=(),plaster=0.,seed=0):
+    lo,hi=np.minimum(a,b),np.maximum(a,b)
+    return near(p,(lo[0]-2,lo[1]-2,0),(hi[0]+2,hi[1]+2,max(t[1] for t in tops)+4),lambda q:brickwork(q,a,b,tops,holes,plaster,seed))
+def brickwork(p,a,b,tops,holes=(),plaster=0.,seed=0,thick=1.6):
+    """A broken wall from a to b (x, y): `tops` its height along it as (share,
+    height), `holes` its openings as (middle, half width, sill, head), all in
+    map units, and how much of its plaster is left on it."""
+    a,b=v(*a),v(*b); L=np.linalg.norm(b-a); d=(b-a)/L; q=p[...,:2]-a
+    u=q@d; w=q@v(-d[1],d[0]); z=p[...,2]
+    course=np.floor(z/2.2); jag=noise(np.stack([np.floor(u/2.6),course*0,course*0+seed],-1),1.4,seed)
+    top=np.interp(u/L,[t[0] for t in tops],[t[1] for t in tops])+(jag-.5)*np.minimum(5.,1.+np.interp(u/L,[t[0] for t in tops],[t[1] for t in tops])*.16)
+    s=np.maximum(np.maximum(np.abs(u-L/2)-L/2,np.abs(w)-thick),np.maximum(-z,(z-top)*.5))
+    frame=np.zeros(z.shape,bool)
+    for m,h,lo,hi in holes:
+        o=np.maximum(np.abs(u-m)-h,np.abs(z-(lo+hi)/2)-(hi-lo)/2); s=np.maximum(s,-o); frame|=(o<1.3)&(lo>0)
+    joint=(np.mod(z,2.2)<.5)|(np.abs(np.mod(u+np.mod(course,2)*2.4,4.8)-.3)<.3)
+    kept=noise(np.stack([u,z,u*0],-1),7.,seed+4)<plaster
+    return (s,np.where(frame,"stone",np.where(kept&(z<top-2.),"plaster","brick")),np.where(frame,.4,np.where(kept,0.,np.where(joint,-1.2,.2)))+np.where(z>top-1.4,.8,0.))
+def house(kind,state,front):
+    """A ruined house: kind 0 a farm, 1 a cottage, 2 a chapel; state 0 its
+    walls standing, 1 broken down, 2 a heap. Its walls lie along the map and
+    down it, with a doorway in either end. `front` is the near wall alone, for
+    the men inside stand between it and the rest."""
+    X,Y=HOUSE; k=(1.6,.8,.0)[state]; up=lambda t:[(u,max(h*k,2.5+2.*((u*7)%1))) for u,h in t]
+    white=(.42,.66,.2)[kind]; sd=kind*7+state*3
+    def f(p):
+        o=[]
+        if front:
+            low={0:[(0,15),(.12,9),(.3,8),(.42,4),(.6,3),(.7,8),(.88,9),(1,17)],1:[(0,8),(.2,9),(.4,5),(.75,3),(.9,7),(1,6)],2:[(0,17),(.1,10),(.35,7),(.5,3),(.62,3),(.8,9),(1,8)]}[kind]
+            o.append(masonry(p,(-X,Y),(X,Y),[(u,h*(1.25,.9,0.)[state]+(0 if state<2 else 2.5+2.*((u*7)%1))) for u,h in low],(),white,sd+1))
+            o+=[heap(p,-8+kind*9,Y+1,12,5,5+state*1.5,sd),heap(p,X-6,Y+2,8,5,4.5,sd+1)]
+            return o
+        rear={0:[(0,30),(.2,28),(.34,31),(.5,24),(.62,27),(.74,17),(.88,24),(1,29)],1:[(0,22),(.25,25),(.42,24),(.55,12),(.68,10),(.8,20),(1,23)],2:[(0,46),(.24,45),(.27,31),(.45,33),(.62,28),(.74,16),(.9,19),(1,24)]}[kind]
+        hole={0:[(15,3.6,10,21),(45,3.6,10,21)],1:[(17,3.4,8,17)],2:[(28,3.2,8,24),(43,3.2,8,24)]}[kind] if state<2 else []
+        o.append(masonry(p,(-X,-Y),(X,-Y),up(rear),[(m*1.2,h*1.35,lo*1.3,min(hi*1.6,lo*1.3+10) if state else hi*1.6) for m,h,lo,hi in hole],white,sd+2))
+        door=[(Y,6.,-1,30 if state==0 else 90)]
+        west={0:[(0,30),(.22,38),(.5,49),(.68,40),(.86,26),(1,15)],1:[(0,22),(.3,24),(.5,27),(.7,17),(1,8)],2:[(0,46),(.38,44),(.44,30),(.7,22),(1,16)]}[kind]
+        east={0:[(0,29),(.2,31),(.4,22),(.62,20),(.8,22),(1,17)],1:[(0,23),(.25,31),(.5,38),(.66,27),(.85,14),(1,6)],2:[(0,24),(.3,20),(.6,22),(1,9)]}[kind]
+        o.append(masonry(p,(-X,-Y),(-X,Y),up(west),door,white,sd+3)); o.append(masonry(p,(X,-Y),(X,Y),up(east),door,white,sd+4))
+        o.append(heap(p,-15+kind*12,-Y+5,13,8,(4.5,9,11)[state],sd+5)); o.append(heap(p,X-9,-Y+7,10,7,(3.5,7,8.5)[state],sd+6))
+        if state==2: o.append(heap(p,-X+6,1,11,13,8,sd+7))
+        if state==1: o.append(heap(p,X+2,-6,8,9,6,sd+7))
+        # The floor, and what fell of the roof.
+        x,y,z=np.moveaxis(p,-1,0); o.append((np.maximum(np.maximum(np.abs(x)-X,np.abs(y)-Y),z-.5)*.8,np.where(noise(p,5.,sd)>.55,"spoil","brick"),(noise(p,1.8,sd)-.5)*3-2.2))
+        beams={0:[((-22,-10,27),(-4,8,1)),((8,-15,24),(20,6,1)),((-2,-14,1.6),(24,3,1.6))],1:[((-20,-14,20),(-6,5,1)),((4,-12,1.6),(22,-2,1.6))],2:[((2,-15,26),(12,7,1)),((-18,4,1.6),(4,10,1.6))]}[kind]
+        for a,b in beams: o.append((cyl(p,(a[0],a[1],max(1.4,a[2]*k)),b,1.25),"bark"))
+        if kind==0 and state==0: o.append((np.maximum(box(p,(X-7,-Y+1,38),(5,3.6,34)),(p[...,2]-66-(noise(p,2.4,4)-.5)*7)*.5),"brick",np.where(np.mod(p[...,2],2.2)<.5,-1.2,0.)))
+        return o
+    return f
 def scene(f,p):
     ds=f(p); D=np.stack([o[0] for o in ds]); k=D.argmin(0); d=np.take_along_axis(D,k[None],0)[0]; return ds,k,d
 def render(f, colours, size, below, yaw=0.0):

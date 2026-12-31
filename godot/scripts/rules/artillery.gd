@@ -293,7 +293,8 @@ func impact(sh: Dictionary) -> void:
 	sh.y = sh.get("ty", sh.y)
 	var payload := "smoke" if sh.get("smoke", false) else ("gas" if sh.get("gas", false) else "he")
 	G.blasts.append({"x": sh.tx, "y": sh.y, "age": 0.0, "payload": payload, "side": sh.side})
-	add_crater(sh.tx, sh.y, sh)
+	if payload != "he" or not Game.ruins.struck(sh.tx, sh.y, sh.side):
+		add_crater(sh.tx, sh.y, sh)
 	Game.sound_event.emit("impact", sh.tx, sh.side)
 	var big: bool = sh.side == 0
 	if sh.get("cannon", false):

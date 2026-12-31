@@ -150,8 +150,12 @@ static func route_hp(i: int, kind: String) -> float:
 
 ## The old shell holes of no man's land, [x, y, rx, ry], where they lie on
 ## the map (Landscape cover, TrenchTerrain dips): the original's, twice over in
-## a tile that repeats every 1040.
+## a tile that repeats every 1040. None lies under a house of the map in play.
 static func field_holes() -> Array:
+	return _painted_holes().filter(func(h): return not Ruins.on_ground(Vector2(h[0], h[1]), Vector2(h[2] + 5.0, h[3] + 5.0)))
+
+
+static func _painted_holes() -> Array:
 	if _cache.has("fieldHoles"):
 		return _cache.fieldHoles
 	var random := FieldRandom.new(191706)

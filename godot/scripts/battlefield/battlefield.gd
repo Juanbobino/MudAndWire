@@ -1369,6 +1369,13 @@ func _click(at: Vector2, additive: bool) -> void:
 			if at.distance_to(rig.camera.unproject_position(TrenchTerrain.world(gp.x, gp.y, _ground(gp) + 4.0 * S))) < 30.0 / rig.zoom:
 				command_clicked.emit("mg:%d:%d" % [t, gun.index])
 				return
+	# The ruined houses between the lines, while there is something to hold.
+	var houses := Game.ruins.houses()
+	for i in houses.size():
+		if Ruins.standing(houses[i]) and Game.ruins.between(i) \
+				and at.distance_to(rig.map_to_screen(Vector2(houses[i].x, houses[i].y), 0.4)) < 46.0 / rig.zoom:
+			command_clicked.emit("house:%d" % i)
+			return
 	var flag := _flag_at(at)
 	if flag and flag.own:
 		Game.select_trench(flag.trench)

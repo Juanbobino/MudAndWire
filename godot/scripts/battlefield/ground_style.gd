@@ -39,6 +39,8 @@ const NEARER_CAMP_DEPTH := 0.05
 ## The tents' canvas and the dark behind it: men pass between the two.
 const NEARER_DOOR := 0.06
 const NEARER_STANDING := 0.15
+## The ruined houses, wide enough for the ground to rise under them.
+const NEARER_HOUSE := 0.45
 
 static var _textures := {}
 

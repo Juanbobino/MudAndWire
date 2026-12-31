@@ -29,6 +29,12 @@ extends Resource
 @export var holes_theirs := 7
 ## Trees and stumps left of the wood in no man's land.
 @export var trees := 17
+## Ruined houses: x, y and kind (Ruins.NAMES). Those between the lines matter
+## in the fighting (Ruins): keep them clear of the wire and of the rows where
+## the ways to a captured line are dug and raids cross (Raids.LINK_ROWS, 156 to
+## 367), and 62 apart down the map. Those above and below the
+## sector are there to be looked at.
+@export var houses: Array[Vector3] = []
 
 @export_group("Heights")
 ## How high the land lies from our rear to theirs: points of (x, height), left

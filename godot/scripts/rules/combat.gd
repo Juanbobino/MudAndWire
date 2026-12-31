@@ -11,7 +11,7 @@ extends RefCounted
 ## Rules match the original; systems not yet ported (artillery, gas, raids,
 ## rescue parties, hospital runs) are noted where the original calls them.
 
-const OPEN_ROLES: Array[String] = ["assault", "raid", "rescue"]
+const OPEN_ROLES: Array[String] = ["assault", "raid", "rescue", "marksman"]
 
 ## MW_COMBAT from emplacements-and-wire.js.
 const WIRE_SECTIONS := 20
@@ -688,6 +688,7 @@ func start_back(s: Dictionary, to: int, from: Vector2) -> void:
 ## Sends a man along `pts` to a standing place in trench `to`.
 func walk_path(s: Dictionary, to: int, pts: Array, spot: Dictionary, speed := WALK_SPEED) -> void:
 	begin_retreat_walk(s, to, {"x": pts[0].x, "y": pts[0].y}, spot, false)
+	pts = Game.ruins.around(pts)
 	var r: Dictionary = G.retreats.back()
 	r.path = pts
 	r.duration = maxf(0.5, path_length_of(pts) / speed) * (1.3 if Game.is_rain() else 1.0)
@@ -1111,24 +1112,37 @@ func _covered(lane: Dictionary, id: int, from: Vector2, to: Vector2, q: float, s
 		for k in holds.size():
 			holds[k] *= most / held
 		held = most
+	# Each stretch of the way: straight, or round the houses and by their doors.
+	var ways: Array = _ways(lane, points)
 	var total := 0.0
-	for k in points.size() - 1:
-		total += (points[k] as Vector2).distance_to(points[k + 1])
+	for way in ways:
+		total += path_length_of(way)
 	var moving := 1.0 - held
 	var t := q
 	for k in points.size() - 1:
-		var a: Vector2 = points[k]
 		var b: Vector2 = points[k + 1]
-		var leg := moving * a.distance_to(b) / maxf(1.0, total)
+		var leg := moving * path_length_of(ways[k]) / maxf(1.0, total)
 		if t <= leg:
-			var p := a.lerp(b, t / maxf(1e-4, leg))
+			var p := route_point(ways[k], t / maxf(1e-4, leg))
 			return {"x": p.x, "y": p.y, "frame": gait}
 		t -= leg
 		if t <= holds[k]:
 			return {"x": b.x, "y": b.y, "walk": false, "cover": true, "frame": stops[k][3] if stops[k].size() > 3 else "prone",
-				"hole": stops[k].size() > 4 and stops[k][4]}
+				"hole": stops[k].size() > 4 and stops[k][4], "house": stops[k][5] if stops[k].size() > 5 else -1}
 		t -= holds[k]
 	return {"x": to.x, "y": to.y}
+
+
+## The stretches between these points, each from one to the next. They are
+## worked out once, and again when a house has come down.
+func _ways(lane: Dictionary, points: Array) -> Array:
+	if Game.ruins.houses().is_empty():
+		return range(points.size() - 1).map(func(k): return [points[k], points[k + 1]])
+	var key := hash([points, Game.ruins.houses().map(Ruins.standing)])
+	if lane.get("waysKey") != key:
+		lane.waysKey = key
+		lane.ways = range(points.size() - 1).map(func(k): return [points[k]] + Game.ruins.way(points[k], points[k + 1]))
+	return lane.ways
 
 
 ## Seconds a wounded man waits, being dressed where he fell, before he is
@@ -1158,6 +1172,11 @@ func cover_factor(s: Dictionary) -> float:
 		var p := assault_soldier_position(G.assault[s.side], s)
 		if p.get("sap", false):
 			return Raids.SAP_COVER
+		var house: int = p.get("house", -1)
+		if house >= 0:
+			var h: Dictionary = Game.ruins.houses()[house]
+			if Ruins.standing(h):
+				return Ruins.COVER[Ruins.state(h)] * pace_factor(G.assault[s.side])
 		return (Landscape.COVER_HIT if p.get("cover", false) else 1.0) * pace_factor(G.assault[s.side])
 	return Landscape.COVER_HIT if in_cover(s) else 1.0
 

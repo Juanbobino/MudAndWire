@@ -51,6 +51,7 @@ var postings := Postings.new()
 var life := TrenchLife.new()
 var mutiny := Mutiny.new()
 var landscape := Landscape.new()
+var ruins := Ruins.new()
 var fight := TrenchFight.new()
 ## While true (the journal is open) the battlefield clock is held, as in the original's dispatches.
 var held := false
@@ -861,6 +862,10 @@ func pos_of(s: Dictionary) -> Dictionary:
 		var escort: Dictionary = prisoners.escort_position(s)
 		if not escort.is_empty():
 			return escort
+	if s.role == "marksman":
+		var post: Dictionary = ruins.position(s)
+		if not post.is_empty():
+			return post
 	if s.role == "raid":
 		var raid: Dictionary = raids.raid_position(s)
 		if not raid.is_empty():
@@ -1017,6 +1022,7 @@ func tick(dt: float) -> void:
 	gun_crews.step(dt)
 	command.step(dt)
 	raids.step(dt)
+	ruins.step(dt)
 	buildup.step(dt)
 	standing.step(dt)
 	campaign.step(dt)

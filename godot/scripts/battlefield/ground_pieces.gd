@@ -45,6 +45,13 @@ const CAMP_PIECES := {
 	"tent_hospital": {"at": [RearArea.HOSPITAL], "below": 52, "round": Vector2(54, 34)},
 }
 
+## The houses' sheets: kinds by states, how many rows of a picture lie before
+## the middle of the house, and how many rows above that its far and near walls
+## stand (HOUSE in tools/pixel_models.py).
+const HOUSE_FRAMES := 9
+const HOUSE_BELOW := 52
+const HOUSE_WALLS := {"house_back": 27.0, "house_front": -27.0}
+
 const HEAD := "
 shader_type spatial;
 render_mode unshaded, cull_disabled, shadows_disabled%s;
@@ -160,22 +167,23 @@ func _ready() -> void:
 	_add("shadow", DRAPED, GroundStyle.LAYER_WAYS, GroundStyle.NEARER_MARKS)
 	for kind in ["duckwalk", "stairs", "boards"]:
 		_add(kind, RIBBON, GroundStyle.LAYER_BOARDS, 0.0)
-	for kind in CAMP_PIECES.keys() + ["wire", "grass", "bags", "litter"]:
-		_add(kind, STANDING, _camp_layer(kind) if kind in CAMP_PIECES else GroundStyle.LAYER_STANDING, 0.0)
+	for kind in CAMP_PIECES.keys() + HOUSE_WALLS.keys() + ["wire", "grass", "bags", "litter"]:
+		_add(kind, STANDING, _camp_layer(kind) if kind in CAMP_PIECES or kind in HOUSE_WALLS else GroundStyle.LAYER_STANDING, 0.0)
 		var depth := ShaderMaterial.new()
 		depth.shader = Shader.new()
 		depth.shader.code = HEAD % [", depth_draw_always", "filter_nearest_mipmap"] + GroundStyle.UPRIGHT + STANDING_DEPTH
-		depth.render_priority = GroundStyle.LAYER_STANDING_DEPTH
+		# A house hides the wire and grass behind it, so it is measured before them.
+		depth.render_priority = GroundStyle.LAYER_CAMP if kind in HOUSE_WALLS else GroundStyle.LAYER_STANDING_DEPTH
 		depth.set_shader_parameter("picture", GroundStyle.texture(kind))
-		if kind in CAMP_PIECES:
-			var nearer: float = GroundStyle.NEARER_DOOR if kind.begins_with("tent") else GroundStyle.NEARER_CAMP
+		if kind in CAMP_PIECES or kind in HOUSE_WALLS:
+			var nearer: float = GroundStyle.NEARER_DOOR if kind.begins_with("tent") else (GroundStyle.NEARER_HOUSE if kind in HOUSE_WALLS else GroundStyle.NEARER_CAMP)
 			depth.set_shader_parameter("back", GroundStyle.facing().z * maxf(0.0, nearer - GroundStyle.NEARER_CAMP_DEPTH))
 		_materials[kind].next_pass = depth
 
 
-## The dark of the tents is under their canvas.
+## The dark of the tents is under their canvas, a house under its near wall.
 static func _camp_layer(kind: String) -> int:
-	return GroundStyle.LAYER_CAMP - (1 if kind == "tent_inside" else 0)
+	return GroundStyle.LAYER_CAMP - (1 if kind in ["tent_inside", "house_back"] else 0)
 
 
 func _add(kind: String, body: String, layer: int, nearer: float) -> void:
@@ -236,6 +244,7 @@ func refresh() -> void:
 	var dug := [G.F, Game.raids.link_dug(), Game.raids.sap_drawn(), Game.central_sap_built()]
 	_lay_if("camp", ground, _camp)
 	_lay_if("holes", open, _craters)
+	_lay_if("houses", [ground, Game.ruins.houses().map(func(h): return [h.x, h.y, h.kind, Ruins.state(h)])], _houses)
 	_lay_if("trees", [ground, G.get("trees", []).size(), G.get("seed", 0)], _shadows)
 	_lay_if("ways", ground, _ways)
 	_lay_if("boards", [ground, TrenchTerrain.breach_version], _boards)
@@ -641,6 +650,34 @@ static func _frame(name: String, frames: int) -> Vector2:
 	return Vector2(sheet.x / frames, sheet.y)
 
 
+## The ruined houses, each in two: the near wall, and all the rest behind the
+## men inside. Both are pictures of the same size with the same middle. What
+## is below the foot of its wall lies forward along the ground, and the rest
+## stands on it, as with the tents (_camp_mesh).
+func _houses() -> void:
+	var view := GroundStyle.facing()
+	var cell := PIXEL * S
+	var all: Array = Game.ruins.houses().duplicate()
+	all.sort_custom(func(a, b): return a.y < b.y)
+	for kind in HOUSE_WALLS:
+		var tool := _tool()
+		var size := _frame(kind, HOUSE_FRAMES)
+		for h in all:
+			var p := Vector2(h.x, h.y)
+			var foot := TrenchTerrain.world(p.x, p.y, TrenchTerrain.height_at(p))
+			var middle := view.x * snappedf(foot.dot(view.x), cell) + view.y * snappedf(foot.dot(view.y), cell) \
+				+ view.z * (foot.dot(view.z) + GroundStyle.NEARER_HOUSE)
+			var frame: int = int(h.kind) * 3 + Ruins.state(h)
+			var foot_row: float = HOUSE_WALLS[kind]
+			for rows in [Vector2(-HOUSE_BELOW, foot_row), Vector2(foot_row, size.y - HOUSE_BELOW)]:
+				for c: Vector2 in [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 0), Vector2(1, 1), Vector2(0, 1)]:
+					var row := lerpf(rows.x, rows.y, c.y)
+					tool.set_uv(Vector2((frame + c.x) / HOUSE_FRAMES, 1.0 - (row + HOUSE_BELOW) / size.y))
+					tool.add_vertex(middle + view.x * (c.x - 0.5) * size.x * cell + view.y * row * cell \
+						- view.z * minf(row, foot_row) * cell / tan(CameraRig.ELEVATION))
+		_nodes[kind].mesh = tool.commit() if not all.is_empty() else null
+
+
 func _wire() -> void:
 	var tool := _tool()
 	var size := _frame("wire", WIRE_FRAMES)
@@ -667,7 +704,7 @@ func _grass() -> void:
 	var tool := _tool()
 	var size := _frame("grass", GRASS_FRAMES)
 	for g in grass_spots():
-		if absf(TrenchTerrain.hole_dip(g[0])) < 0.4:
+		if absf(TrenchTerrain.hole_dip(g[0])) < 0.4 and not Ruins.on_ground(g[0], Vector2(6, 6)):
 			_stand(tool, g[0], g[1], GRASS_FRAMES, size)
 	_nodes.grass.mesh = tool.commit()
 
@@ -725,6 +762,8 @@ func _litter() -> void:
 			if not TrenchTerrain.is_open(y, t) and not TrenchTerrain.in_breach(p, 1.0):
 				_stand(tool, p, what, LITTER_FRAMES, size, k == 1)
 	for w in [[537, 96], [613, 270], [450, 447], [392, 67], [574, 493]]:
+		if Ruins.on_ground(Vector2(w[0], w[1]), Vector2(14, 8)):
+			continue
 		_stand(tool, Vector2(w[0], w[1]), 3 if w[0] in [537, 613, 450] else 4, LITTER_FRAMES, size, w[1] > 200)
 	_nodes.litter.mesh = tool.commit()
 

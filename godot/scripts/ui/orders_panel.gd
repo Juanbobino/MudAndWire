@@ -551,6 +551,19 @@ func _refresh_object() -> void:
 				var relief = Game.gun_crews.relief_at(t, index)
 				key = str(["mg", t, index, gun.mgDestroyed, crew.map(func(s): return [s.id, roundi(s.fat), roundi(Game.soldier_morale(s))]),
 					G.running, G.selection, relief != null and relief.blocked, relief != null and relief.returning, relief != null])
+			if object.begins_with("house:"):
+				var i := int(object.get_slice(":", 1))
+				var U := Game.ruins
+				var house: Dictionary = U.houses()[i]
+				if not Ruins.standing(house) or not U.between(i):
+					close_panel()
+					return
+				var ours = U.ours()
+				var here: bool = ours != null and ours.house == i
+				_title.text = "Ruined " + String(Ruins.NAMES[house.kind])
+				_detail.text = "%s · %s" % ["Its walls stand" if Ruins.state(house) == 0 else "Half fallen in",
+					"an enemy marksman is in it" if U.known_enemy(i) != null else ({"in": "our man is in it", "out": "our men are on their way", "back": "our men are coming in"}[ours.phase] if here else "nobody seen in it")]
+				key = str(["house", i, Ruins.state(house), here and ours.phase, U.known_enemy(i) != null, U.blocker(i), U.blocker(i, 2), G.selection])
 			if object.begins_with("dugout:"):
 				var t := int(object.get_slice(":", 1))
 				_title.text = "Dugout · %s" % Game.tn(t).capitalize()
@@ -570,6 +583,8 @@ func _refresh_object() -> void:
 		_:
 			if object.begins_with("mg:"):
 				_gun_panel(int(object.get_slice(":", 1)), int(object.get_slice(":", 2)))
+			elif object.begins_with("house:"):
+				_house(int(object.get_slice(":", 1)))
 			elif object.begins_with("dugout:"):
 				_dugout(int(object.get_slice(":", 1)))
 			elif object.begins_with("stock:"):
@@ -634,6 +649,27 @@ func _gun_panel(t: int, index: int) -> void:
 
 func _dugout_sleepers(t: int) -> Array:
 	return Game.in_t(t, 0).filter(func(s): return s.get("rest") != null and s.rest.get("shelter", false))
+
+
+## A ruined house between the lines (Ruins).
+func _house(i: int) -> void:
+	var U := Game.ruins
+	var ours = U.ours()
+	var row := _row()
+	if ours != null and ours.house == i:
+		_button("Call him in", U.recall, ours.phase == "back", row)
+		if ours.phase == "in":
+			_para("%s fires on their front line by day, and on anyone who comes over. The more he fires, the likelier they are to find him and shell the house." % Game.combat.label(Game.by_id(ours.ids[0])))
+	else:
+		var why: String = U.blocker(i)
+		var one := _button("Send a marksman", func(): U.send(i), why != "", row)
+		one.tooltip_text = why if why != "" else "The best shot of the front line goes, and stays until tomorrow night."
+		var why_two: String = U.blocker(i, 2)
+		var two := _button("Clear the house · 2 men", func(): U.send(i, true), why_two != "", row)
+		two.tooltip_text = why_two if why_two != "" else "Two men go over with bombs, drive out whoever is in it and come back."
+		if why != "":
+			_para(why + ".")
+	_para("Its walls hide men, and it is the best cover on the way across. Two or three shells bring it down.", false, true)
 
 
 ## The resting roster of a trench's dugout (mwDugoutPanel).

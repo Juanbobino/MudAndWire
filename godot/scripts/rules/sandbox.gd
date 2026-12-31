@@ -82,6 +82,10 @@ const ACTIONS := {
 	"sap_none": ["Night work", "Fill in the sap"],
 	"lying_out": ["Night work", "Wounded and dead out in front"],
 	"wire_down": ["Night work", "Our wire cut down"],
+	"marksman_ours": ["Night work", "Our marksman in a house"],
+	"marksman_theirs": ["Night work", "Enemy marksman in a house"],
+	"marksman_fires": ["Night work", "Marksmen fire now"],
+	"house_hit": ["Night work", "Shell a house"],
 	"scouted": ["Night work", "Enemy rear scouted"],
 	"surrender": ["Prisoners", "Enemy men surrender"],
 	"taken": ["Prisoners", "Our men taken"],
@@ -316,6 +320,22 @@ func _run(id: String) -> String:
 				return "there is no enemy trench in front of us."
 			Game.raids.start_enemy_raid(pool.slice(0, mini(3, pool.size() - 1)), id.trim_prefix("eraid_"))
 			return "an enemy raid creeps out: %s." % {"eraid_wire": "for our wire", "eraid_bomb": "for a machine gun", "eraid_snatch": "for a prisoner"}[id]
+		"marksman_ours", "marksman_theirs":
+			var side := 0 if id == "marksman_ours" else 1
+			return Game.ruins.put_in(side)
+		"marksman_fires":
+			if not G.posts.any(func(p): return p.phase == "in"):
+				return "no marksman is in a house."
+			for p in G.posts:
+				p.clock = 0.0
+			return "they fire" + (" once it is light." if Game.is_night() else ".")
+		"house_hit":
+			for i in Game.ruins.houses().size():
+				var h: Dictionary = Game.ruins.houses()[i]
+				if Ruins.standing(h) and Game.ruins.between(i):
+					Game.artillery.impact({"x": h.x, "y": h.y, "tx": h.x, "ty": h.y, "side": 0, "kind": "ground", "idx": G.F})
+					return "a shell hits the ruined %s." % Ruins.NAMES[h.kind]
+			return "no house stands between the lines. Start a sandbox game on The village."
 		"shell":
 			Game.artillery.fire_at_trench(G.F)
 			return "a shell comes over onto our front line."

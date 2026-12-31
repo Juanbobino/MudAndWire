@@ -93,7 +93,7 @@ func _ready() -> void:
 		_test_sandbox, _test_sandbox_results,
 		_test_review_fixes,
 		_test_broken_works, _test_fill_holes, _test_attack_pace, _test_enemy_pace, _test_kept_in_sight, _test_fall_facing, _test_no_teleport,
-		_test_training, _test_field_tips, _test_maps, _test_high_ground, _test_turns, _test_rest_choices, _test_whole_tour, _test_whole_scripted_tour, _test_postings, _test_sectors, _test_whole_run,
+		_test_training, _test_field_tips, _test_maps, _test_high_ground, _test_turns, _test_rest_choices, _test_whole_tour, _test_whole_scripted_tour, _test_postings, _test_sectors, _test_whole_run, _test_ruins, _test_marksmen,
 		_test_soak,
 	]
 	# --only=NAME[,NAME] runs just those, in the suite's order.
@@ -3454,7 +3454,7 @@ func _test_sandbox() -> void:
 	var said := {}
 	var order := ["assault", "assault_rush", "assault_steady", "assault_cautious", "eraid_bomb", "eraid_snatch", "night", "rain", "storm", "fog", "clear", "wind", "flare", "enemy_flare", "buildup", "eraid_wire", "shell", "barrage", "gas",
 		"reinforce", "morale_up", "morale_down", "half", "rum", "full", "post", "supplies", "shells", "wound_front", "replacements",
-		"rats", "sap_more", "sap_full", "sap_none", "lying_out", "wire_down", "scouted", "surrender", "taken", "no_quarter",
+		"rats", "sap_more", "sap_full", "sap_none", "lying_out", "wire_down", "marksman_ours", "marksman_theirs", "marksman_fires", "house_hit", "scouted", "surrender", "taken", "no_quarter",
 		"standing_up", "standing_down", "order", "trust_up", "trust_down", "op_friendly", "op_enemy", "dispatch", "spotter", "dogfight", "rat_chase", "cards", "tired", "rested", "worn", "heal", "wagon", "works_now", "works_all", "mud", "flood", "dry", "break_trench", "cut_links", "mend_all", "their_wire", "gun_ours", "gun_theirs", "guns_mend", "desert", "walks_out", "mutiny", "our_assault", "fight_ours", "fight_theirs", "fight_won", "fight_lost", "dig_in", "warned", "dawn", "noon", "dusk", "meal", "next_day", "take_trench", "lose_trench",
 		"immortal", "frozen", "no_end", "week", "rest", "relief"]
 	for id in Sandbox.ACTIONS:
@@ -3793,7 +3793,8 @@ func _test_turns() -> void:
 	tired.fat = 80.0
 	var men: Array = G.men.filter(func(s): return s.alive and s.side == 0).map(func(s): return s.id)
 	var names: Array = men.map(func(id): return Game.by_id(id).name)
-	G.calendarEvents.append({"day": 6, "type": "ammunition", "rations": 5.0, "ammo": 4, "status": "expected", "inspected": true})
+	# Already held up once, so nothing on the road delays it again.
+	G.calendarEvents.append({"day": 6, "type": "ammunition", "rations": 5.0, "ammo": 4, "status": "expected", "inspected": true, "disrupted": true})
 	# The relief waits for the fighting to stop.
 	G.dayCount = 4
 	G.dayMinute = 1439.99
@@ -4097,6 +4098,10 @@ func _measure_sectors() -> void:
 		if arg.begins_with("--part="):
 			part = int(arg.trim_prefix("--part="))
 	var ids: Array = Postings.SECTORS.keys()
+	for arg in OS.get_cmdline_user_args():
+		if arg.begins_with("--sector="):
+			ids = [arg.trim_prefix("--sector=")]
+			part = 0
 	for k in ids.size():
 		if k % 5 != part:
 			continue
@@ -4112,13 +4117,13 @@ func _measure_sectors() -> void:
 
 ## Not a check: how often ten men take the enemy front line at midday in the
 ## sectors that ask for it, in odd parts with its machine guns out first
-## (--only=_measure_attacks --part=0..5).
+## (--only=_measure_attacks --part=0..7).
 func _measure_attacks() -> void:
 	var part := 0
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--part="):
 			part = int(arg.trim_prefix("--part="))
-	var id: String = ["ridge", "craters", "redoubt"][floori(part / 2.0)]
+	var id: String = ["ridge", "craters", "redoubt", "street"][floori(part / 2.0)]
 	var won := 0
 	for trial in 7:
 		Game.new_game("run", "line")
@@ -4140,3 +4145,198 @@ func _measure_attacks() -> void:
 		run_for(260.0, func(): return G.assault[0] == null)
 		won += int(G.F >= 3)
 	print("MEASURE %s, %s: %d of 7 won" % [id, "guns out" if part % 2 == 1 else "head-on", won])
+
+
+# ---------- the ruined houses ----------
+
+func _village() -> Dictionary:
+	Game.new_game("sandbox", "line", "village")
+	Game.vision.real_throttle = false
+	Game.G.sandbox.frozen = true
+	Game.G.nextShell = 1e6
+	return Game.G
+
+
+## The length of path `pts` that lies inside a standing house.
+func _through_walls(pts: Array) -> int:
+	var n := 0
+	for k in 201:
+		if Game.ruins.inside(Combat.route_point(pts, k / 200.0)) >= 0:
+			n += 1
+	return n
+
+
+func _test_ruins() -> void:
+	var G := _village()
+	var U := Game.ruins
+	check(G.houses.size() == Config.map.houses.size() and U.between(0) and not U.between(5), "the village has its houses, some between the lines")
+	for t in Game.landscape.trees():
+		if Ruins.on_ground(Vector2(t.x, t.y)):
+			check(false, "no tree grows in a house")
+			break
+	for h in G.houses:
+		if h.y > 0 and h.y < 520:
+			var clear := true
+			for row in Raids.LINK_ROWS.values():
+				clear = clear and absf(h.y - row) > 45.0
+			check(clear and h.x - Ruins.HALF.x > Game.combat.wire_x(2) + 20 and h.x + Ruins.HALF.x < Game.combat.wire_x(3) - 20, "the house at %d, %d stands clear of the wire and the ways to be dug" % [h.x, h.y])
+	# Round a house and never through it.
+	var bad := 0
+	for y in range(20, 500, 7):
+		for far in [y, 300, 60, 440]:
+			var a := Vector2(346, y)
+			if _through_walls([a] + U.way(a, Vector2(654, far))) > 0:
+				bad += 1
+	check(bad == 0, "no way over the open leads through a house (%d do)" % bad)
+	var h: Dictionary = G.houses[0]
+	var c := Vector2(h.x, h.y)
+	var spot: Vector2 = U.places(0, 1.0)[0]
+	var way := [Vector2(346, 100)] + U.way(Vector2(346, 100), spot)
+	var walls := 0
+	for k in 400:
+		var p := Combat.route_point(way, k / 400.0)
+		var q := Combat.route_point(way, (k + 1) / 400.0)
+		if (U.inside(p) >= 0) != (U.inside(q) >= 0) and absf(p.y - c.y) > 3.0:
+			walls += 1
+	check(way[-1] == spot and walls == 0, "a man goes in by the door")
+	var at := Vector2(346, 62)
+	for k in 200:
+		at = U.toward(at, Vector2(560, 62), 2.0)
+	check(at.distance_to(Vector2(560, 62)) < 0.1, "step by step he gets round it")
+	# It blocks sight, from either side, until it is down.
+	var mine: Dictionary = Game.in_t(2, 0)[0]
+	var a := {"x": c.x - 60, "y": c.y}
+	var b := {"x": c.x + 60, "y": c.y}
+	Game.vision.update(true)
+	var wall = Game.vision.block(mine, a, b)
+	check(wall != null and wall.reason == "Ruined house", "nobody sees through a house")
+	check(Game.vision.block(mine, {"x": c.x + 10, "y": c.y}, b) == null, "a man inside sees out")
+	var craters: int = G.craters.size()
+	var hit := {"x": c.x, "y": c.y, "tx": c.x, "ty": c.y, "side": 0, "kind": "ground", "idx": 2}
+	Game.artillery.impact(hit.duplicate())
+	check(Ruins.state(h) == 1 and G.craters.size() == craters, "one shell breaks a house and digs no hole")
+	Game.artillery.impact(hit.duplicate())
+	check(not Ruins.standing(h), "a second brings it down")
+	Game.artillery.impact(hit.duplicate())
+	check(G.craters.size() == craters + 1, "the next digs into the heap")
+	Game.vision.update(true)
+	check(Game.vision.block(mine, a, b) == null, "and there is nothing left to hide behind")
+	check(U.way(Vector2(346, 62), Vector2(560, 62)).size() == 1, "men go straight over the heap")
+	# An attack uses the houses, and nobody walks through a wall.
+	G = _village()
+	for g in Game.combat.guns(3):
+		g.mgDestroyed = true
+	var party: Array = Game.in_t(2, 0).filter(func(s): return s.role == "line")
+	for s in Game.in_t(1, 0):
+		if s.role == "line" and party.size() < 9:
+			s.t = 2
+			party.append(s)
+	Game.settle_friendly_billets()
+	var count := {"housed": 0, "jumped": 0, "pierced": 0}
+	var last := {}
+	Game.combat.launch(0, party.map(func(s): return s.id))
+	run_for(150.0, func():
+		if G.assault[0] == null or G.assault[0].engaged:
+			return G.assault[0] == null
+		for s in party:
+			if not s.alive or s.role != "assault":
+				last.erase(s.id)
+				continue
+			var p := Game.pos_of(s)
+			var now := Vector2(p.x, p.y)
+			if last.has(s.id):
+				count.jumped += int(now.distance_to(last[s.id]) > 14.0)
+				var was: int = U.inside(last[s.id])
+				var i: int = U.inside(now)
+				if i != was:
+					var box: Dictionary = G.houses[maxi(i, was)]
+					count.pierced += int(absf(now.y - box.y) > 12.0)
+			last[s.id] = now
+			if U.inside(now) >= 0 and p.get("cover", false):
+				count.housed += 1
+		return false)
+	check(count.housed > 0, "attackers take cover in the houses")
+	check(count.jumped == 0 and count.pierced == 0, "they get there on foot and by the doors (%d jumps, %d walls)" % [count.jumped, count.pierced])
+
+
+func _test_marksmen() -> void:
+	var G := _village()
+	var U := Game.ruins
+	G.dayMinute = 720.0
+	check(U.blocker(0) != "", "no marksman goes out by day")
+	G.dayMinute = 1320.0
+	for s in Game.in_t(1, 0).filter(func(x): return x.role == "line").slice(0, 4):
+		s.t = 2
+	Game.settle_friendly_billets()
+	check(U.blocker(0) == "", "at night one can (%s)" % U.blocker(0))
+	check(U.send(0), "he sets out")
+	var p: Dictionary = U.ours()
+	var man: Dictionary = Game.by_id(p.ids[0])
+	var strength: int = Game.in_t(2, 0).size()
+	check(man.role == "marksman" and not U.send(1), "one house at a time")
+	run_for(90.0, func(): return p.phase == "in")
+	check(p.phase == "in" and U.inside(p.at[man.id]) == 0, "he is in the house")
+	G.dayMinute = 600.0
+	G.dayCount += 1
+	var enemies: int = Game.in_t(3, 1).size()
+	var before: float = man.rounds
+	man.rounds = 60
+	for k in 40:
+		p.clock = 0.0
+		p.shots = 0
+		run_for(1.5)
+		if Game.in_t(3, 1).size() < enemies:
+			break
+	check(Game.in_t(3, 1).size() < enemies, "his fire tells on their front line")
+	check(man.rounds < 60 and before > 0, "and uses his rounds")
+	G.houses[0].hp = 100.0
+	G.dayMinute = 1330.0
+	p.since = Ruins.WATCH + 1.0
+	run_for(1.0)
+	check(p.phase == "back", "the next night he comes in")
+	run_for(120.0, func(): return man.role == "line")
+	check(man.role == "line" and man.t == 2 and U.ours() == null and Game.in_t(2, 0).size() == strength + 1, "and is back in his trench (%s, %d)" % [man.role, man.t])
+	# Theirs: found by his fire, and shelled out.
+	U.put_in(1)
+	var foe: Dictionary = G.posts.back()
+	var enemy: Dictionary = Game.by_id(foe.ids[0])
+	check(U.known_enemy(foe.house) != null and U.marks().size() == 1, "an enemy marksman we know of is marked")
+	var h: Dictionary = G.houses[foe.house]
+	for k in 2:
+		Game.artillery.impact({"x": h.x, "y": h.y, "tx": h.x, "ty": h.y, "side": 0, "kind": "ground", "idx": 2})
+	check(not Ruins.standing(h) and U.post_in(foe.house) == null, "two shells drive him out")
+	run_for(120.0, func(): return not enemy.alive or enemy.role == "line")
+	check(not enemy.alive or enemy.role == "line" and enemy.t == 3, "dead, or home in his trench")
+	# Two men clear a house.
+	G.dayMinute = 1330.0
+	var cleared := 0
+	for k in 12:
+		G.posts = []
+		for s in G.men:
+			if s.role == "marksman":
+				s.role = "line"
+		while Game.in_t(2, 0).filter(func(s): return s.role == "line" and not s.wounded).size() < 7:
+			Game.mk(0, 2)
+		while Game.in_t(3, 1).size() < 5:
+			Game.mk(1, 3)
+		U.put_in(1)
+		var held: Dictionary = G.posts.back()
+		if not U.send(held.house, true):
+			break
+		var two: Dictionary = U.ours()
+		for id in two.ids:
+			two.at[id] = two.goals[id]
+		run_for(0.3)
+		cleared += int(held.phase == "back" or held.ids.is_empty())
+	check(cleared >= 6, "two men mostly clear a house (%d of 12)" % cleared)
+	# Nobody is left out when the company leaves the line, nor when the front moves.
+	G = _village()
+	U.put_in(0)
+	U.put_in(1)
+	U.clear()
+	check(not G.men.any(func(s): return s.role == "marksman") and G.posts.is_empty(), "nobody is left behind at the relief")
+	U.put_in(0)
+	U.put_in(1)
+	G.F = 3
+	run_for(1.0)
+	check(G.posts.is_empty() and not G.men.any(func(s): return s.alive and s.role == "marksman"), "nor when the front moves")

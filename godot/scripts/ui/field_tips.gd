@@ -29,6 +29,7 @@ const TIPS := [
 	{"id": "rats", "title": "Rats in the stores", "text": "They eat a little every day. Click the officers’ tent, then Reports, to order a rat hunt."},
 	{"id": "night", "title": "Night", "text": "Two to four men from the front line can go out now. Select them, choose More, then Night raid or Night work. When a flare goes up, hold {raidGround}."},
 	{"id": "water", "title": "Water in the trench", "text": "Men move slowly in it and the walls slump. Drainage, under Trench works, carries it off."},
+	{"id": "marksman", "title": "An enemy marksman", "text": "He fires from a ruined house by day. Shell it until it falls, or click it after dark and send two men to clear it. You can put a man of your own in one too."},
 	{"id": "rain", "title": "Heavy rain", "text": "Men walk and recover more slowly, and shells fall wider of the mark."},
 	{"id": "fog", "title": "Fog", "text": "Nobody sees far, and the enemy likes to attack in it. Keep the front line manned."},
 	{"id": "surplus", "title": "More men than places", "text": "Every trench is full. Click the officers’ tent, then More and Troop deployment, to decide what the new men do."},
@@ -172,6 +173,8 @@ static func happens(id: String) -> bool:
 			return Game.is_night() and G.dayMinute > 720.0
 		"water":
 			return lines.any(func(t): return int(G.trenches[t].get("waterNote", 0)) >= 1)
+		"marksman":
+			return G.get("posts", []).any(func(p): return p.side == 1 and p.known)
 		"rain":
 			return Game.is_rain()
 		"fog":

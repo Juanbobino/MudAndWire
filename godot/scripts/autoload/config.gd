@@ -11,6 +11,7 @@ const MAPS := {
 	"spur": "res://maps/spur.tres",
 	"wood": "res://maps/wood.tres",
 	"craters": "res://maps/craters.tres",
+	"village": "res://maps/village.tres",
 }
 const FIRST_MAP := "somme"
 
@@ -37,7 +38,7 @@ const BILLET_ROWS: Array[float] = [118.0, 153.0, 188.0, 223.0, 258.0, 293.0, 328
 ## Roles that take a soldier out of his trench's garrison.
 const OFF_MAP: Array[String] = [
 	"move", "assault", "retreat", "recon", "down", "raid", "rescue", "medic",
-	"hospital", "supply", "reserve", "assaultAssembly", "rotation", "gunRelief",
+	"hospital", "supply", "reserve", "assaultAssembly", "rotation", "gunRelief", "marksman",
 ]
 
 const SURNAMES := "Ashworth,Baker,Barlow,Booth,Carter,Chadwick,Clegg,Cooper,Dawson,Dixon,Ellis,Fletcher,Foster,Gibbs,Greenwood,Hargreaves,Harper,Holt,Hughes,Jarvis,Kemp,Lawson,Marsden,Mills,Naylor,Ogden,Parkin,Pearce,Platt,Reed,Rigby,Shaw,Sutcliffe,Tate,Thorpe,Varley,Walsh,Webb,Whitaker,Yates,Bell,Croft,Dunn,Firth,Hale,Ingham,Lowe,Moss,Nash,Pike"

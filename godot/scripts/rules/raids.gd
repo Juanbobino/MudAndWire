@@ -1117,8 +1117,15 @@ func raid_position(s: Dictionary) -> Dictionary:
 		if goal != null and r.obj == "recover":
 			# He leaves the file for the man he is after, and rejoins it.
 			var aside := smoothstep(0.55, 1.0, r.pos / maxf(0.01, reach(r)))
-			x = lerpf(x, goal[0], aside)
-			y = lerpf(y, goal[1], aside)
+			var leaves := Vector2(lerpf(Config.XS[r.from], Config.XS[r.to], reach(r) * 0.55), y)
+			if aside > 0.0 and not Game.ruins.houses().is_empty():
+				var way := [leaves] + Game.ruins.way(leaves, Vector2(goal[0], goal[1]))
+				var q := Combat.route_point(way, aside)
+				x = q.x
+				y = q.y
+			else:
+				x = lerpf(x, goal[0], aside)
+				y = lerpf(y, goal[1], aside)
 		var work := {"wiring": "work/hammer", "sap": "work/dig"}
 		return {"x": x, "y": y, "walk": not r.frozen and r.phase != "work",
 			"flip": r.phase == "back", "frame": "prone" if r.frozen or lying_still(r) \
