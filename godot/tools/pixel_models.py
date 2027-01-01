@@ -117,6 +117,16 @@ def brickwork(p,a,b,tops,holes=(),plaster=0.,seed=0,thick=1.6):
     joint=(np.mod(z,2.2)<.5)|(np.abs(np.mod(u+np.mod(course,2)*2.4,4.8)-.3)<.3)
     kept=noise(np.stack([u,z,u*0],-1),7.,seed+4)<plaster
     return (s,np.where(frame,"stone",np.where(kept&(z<top-2.),"plaster","brick")),np.where(frame,.4,np.where(kept,0.,np.where(joint,-1.2,.2)))+np.where(z>top-1.4,.8,0.))
+def remains(kind):
+    """What is left of a small house (see wall_ruin): low, and no more than 36 wide."""
+    def f(p):
+        W=lambda a,b,tops,holes=(),pl=.3: masonry(p,a,b,tops,holes,pl,kind*9+3)
+        if kind==0: return [W((-15,-6),(13,-6),[(0,22),(.3,17),(.55,9),(1,3)]),W((-15,-6),(-15,7),[(0,22),(.5,13),(1,4)]),heap(p,2,0,10,6,4,1)]
+        if kind==1: return [W((-16,0),(16,0),[(0,5),(.2,15),(.45,18),(.6,7),(.8,11),(1,4)],[(13,3.2,6,15)],.5),heap(p,9,3,8,4,3.5,2)]
+        if kind==2: return [(np.maximum(box(p,(0,-2,15),(4.6,3.6,15)),(p[...,2]-27-(noise(p,2.4,4)-.5)*7)*.5),"brick",np.where(np.mod(p[...,2],2.2)<.5,-1.2,0.)),W((4,-2),(16,-2),[(0,11),(.5,6),(1,3)]),heap(p,-6,3,9,5,4.5,3)]
+        if kind==3: return [W((15,-6),(15,6),[(0,13),(.5,10),(1,4)]),W((-10,-6),(15,-6),[(0,3),(.3,7),(.7,5),(1,13)],(),.55),heap(p,-3,2,8,4,3,4)]
+        return [heap(p,-4,0,12,7,8,5),heap(p,9,2,8,5,5,6),(cyl(p,(-14,4,1.4),(6,-2,8),1.2),"bark")]
+    return f
 def house(kind,state,front):
     """A ruined house: kind 0 a farm, 1 a cottage, 2 a chapel; state 0 its
     walls standing, 1 broken down, 2 a heap. Its walls lie along the map and

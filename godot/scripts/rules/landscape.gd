@@ -19,8 +19,6 @@ const FAR_REACH := 1.6
 ## How much a trunk is worth over a hole (map units nearer his line): there
 ## are few of them, and a man behind one is plainly behind something.
 const TRUNK_DRAW := 22.0
-## How steep a scarp is (rise by way).
-const SCARP := 0.45
 ## How much harder a man in cover is to hit.
 const COVER_HIT := 0.3
 ## How far back from a trunk a man kneels, so that it stands before him.
@@ -36,7 +34,9 @@ const WHEAT_SIGHT := 0.6
 const WOOD_SIGHT := 0.75
 const WHEAT_HIT := 0.75
 ## How far apart the trees of a wood stand, across and down the map.
-const WOOD_STEP := Vector2(21.0, 19.0)
+const WOOD_STEP := Vector2(29.0, 25.0)
+## How clear of the works a whole tree's crown stays, so that it hides no trench.
+const CROWN := 40.0
 
 var G: Dictionary:
 	get:
@@ -66,7 +66,7 @@ func _old_holes(random: RandomNumberGenerator) -> void:
 		while placed < number[key] and tries < 400:
 			tries += 1
 			var p := Vector2(area.position.x + random.randf() * area.size.x, area.position.y + random.randf() * area.size.y)
-			if key != "field" and _near_works(p, 26.0) or Ruins.on_ground(p, Vector2(28, 26)) or on_scarp(p, 20.0):
+			if key != "field" and _near_works(p, 26.0) or Ruins.on_ground(p, Vector2(28, 26)) or on_street(p, 20.0):
 				continue
 			var big := random.randf()
 			var radius := (11.0 + big * 13.0) if key == "field" else (8.0 + big * 8.0)
@@ -79,17 +79,11 @@ func _old_holes(random: RandomNumberGenerator) -> void:
 			placed += 1
 
 
-## Whether p lies on the face of a scarp: rock, where no tree grows and no shell
-## digs a hole.
-static func on_scarp(p: Vector2, margin := 0.0) -> bool:
-	if not Config.map.hilly():
-		return false
-	if margin > 0.0 and [Vector2(margin, 0), Vector2(-margin, 0), Vector2(0, margin), Vector2(0, -margin)].any(func(d): return on_scarp(p + d)):
-		return true
-	for reach: float in [7.0, 20.0]:
-		if absf(Config.map.height_at(p + Vector2(reach, 0)) - Config.map.height_at(p - Vector2(reach, 0))) > SCARP * reach * 2.0:
-			return true
-	return absf(Config.map.height_at(p + Vector2(0, 14)) - Config.map.height_at(p - Vector2(0, 14))) > SCARP * 28.0
+## Whether p lies within `r` of the middle of a patch of cobbles: the old holes
+## in the streets were filled in, so that the guns could pass. Or near a small ruin.
+static func on_street(p: Vector2, r: float) -> bool:
+	return Config.map.cobbles.any(func(c): return c.distance_squared_to(p) < r * r) \
+		or Config.map.remains.any(func(c): return c.distance_squared_to(p) < r * r * 1.6)
 
 
 ## Whether wheat still stands at p: not where a shell has fallen.
@@ -129,13 +123,14 @@ static func _near_works(p: Vector2, r: float) -> bool:
 
 ## The trees: [x, y, kind, height, lean, seed]. Kinds: "stump" (a shattered
 ## stump), "snag" (a trunk blown off high, a few stubs of branch), "log"
-## (a fallen trunk), "tree" (whole, in leaf), "bush".
+## (a fallen trunk), "tree" (whole, in leaf), "bush", "rock", and "wall_ruin" (what is
+## left of a small house).
 static func plant(random: RandomNumberGenerator) -> Array:
 	var trees: Array = []
 	var XS := Config.XS
 	var add := func(p: Vector2, kind: String, height: float) -> void:
 		# None inside a house, against it or close behind it.
-		if Ruins.on_ground(p + Vector2(0, 14), Vector2(16, 26)) or Config.map.caves.any(func(c): return absf(p.x - c.x) < 34.0 and p.y > c.y - 20.0 and p.y < c.y + 62.0):
+		if Ruins.on_ground(p + Vector2(0, 14), Vector2(16, 26)):
 			return
 		trees.append({"x": p.x, "y": p.y, "kind": kind, "h": height,
 			"lean": random.randf_range(-0.25, 0.25), "seed": random.randi() & 0xffffff})
@@ -143,10 +138,14 @@ static func plant(random: RandomNumberGenerator) -> Array:
 	for i in Config.map.trees:
 		var p := Vector2(random.randf_range(XS[2] + 75, XS[3] - 75), random.randf_range(25, 495))
 		var r := random.randf()
-		if _on_link(p) or on_scarp(p):
+		if _on_link(p):
 			continue
 		add.call(p, "snag" if r < 0.45 else ("stump" if r < 0.8 else "log"), random.randf_range(26, 46) if r < 0.45 else random.randf_range(6, 12))
 	_plant_woods(random, add)
+	# Each of the small ruins by turns, and turned round.
+	for i in Config.map.remains.size():
+		add.call(Config.map.remains[i], "wall_ruin", 15.0)
+		trees[-1].seed = i
 	# Between the lines on either side: a few broken trees.
 	for side in [[XS[0] + 30, XS[2] - 30], [XS[3] + 30, XS[5] - 30]]:
 		var n := 0
@@ -182,17 +181,17 @@ static func plant(random: RandomNumberGenerator) -> Array:
 		rear += 1
 	# Above and below the sector, and the enemy rear: more broken wood.
 	for i in 26:
-		var x := random.randf_range(-200, 1150)
+		var x := random.randf_range(-200, XS[5] + 215)
 		var y := random.randf_range(-230, -30) if i % 2 == 0 else random.randf_range(550, 760)
 		var p := Vector2(x, y)
 		if _near_works(p, 26.0):
 			continue
 		var r := random.randf()
-		var torn := x > -40 and x < 1000
+		var torn := x > -40 and x < XS[5] + 65
 		add.call(p, "snag" if torn and r < 0.6 else ("stump" if torn else ("tree" if r < 0.6 else "bush")),
 			random.randf_range(30, 55) if torn and r < 0.6 else (random.randf_range(6, 12) if torn else random.randf_range(55, 90)))
 	for i in 14:
-		var p := Vector2(random.randf_range(XS[5] + 60, 1260), random.randf_range(-120, 640))
+		var p := Vector2(random.randf_range(XS[5] + 60, XS[5] + 325), random.randf_range(-120, 640))
 		var r := random.randf()
 		add.call(p, "snag" if r < 0.55 else ("stump" if r < 0.8 else "tree"), random.randf_range(30, 60) if r < 0.55 else (random.randf_range(6, 12) if r < 0.8 else random.randf_range(55, 85)))
 	return trees
@@ -215,7 +214,9 @@ static func _plant_woods(random: RandomNumberGenerator, add: Callable) -> void:
 				elif r < 0.34:
 					add.call(p, "snag", random.randf_range(28, 58))
 				elif r < 0.52:
-					add.call(p, "tree", random.randf_range(52, 84))
+					var high := random.randf_range(52, 84)
+					if not _near_works(p - Vector2(0, high * 0.75), CROWN) and not _near_works(p, CROWN):
+						add.call(p, "tree", high)
 				elif r < 0.66:
 					add.call(p, "stump", random.randf_range(6, 13))
 				elif r < 0.74:
@@ -274,7 +275,7 @@ func plan_cover(from: Vector2, to: Vector2, id: int, most := STOPS, taken: Array
 		# Crouched down in it, helmet and rifle over the side facing the enemy.
 		candidates.append([p + Vector2(dir * float(h[2]) * 0.2, float(h[3]) * NEAR_LIP), along, off, "kneel", true])
 	for t in trees():
-		if t.kind not in ["snag", "stump", "log", "rock", "tree"]:
+		if t.kind not in ["snag", "stump", "log", "rock", "tree", "wall_ruin"]:
 			continue
 		var p := Vector2(t.x, t.y)
 		if p.x < lo + 30.0 or p.x > hi - 30.0:
@@ -285,7 +286,7 @@ func plan_cover(from: Vector2, to: Vector2, id: int, most := STOPS, taken: Array
 			continue
 		# Behind the trunk, from where the enemy is, and a shade beyond it, so
 		# that it stands in front of him.
-		candidates.append([p - Vector2(dir * (7.0 if t.kind == "log" else BEHIND_TRUNK), 2.0), along, off - TRUNK_DRAW, "prone" if t.kind == "log" else "kneel", false])
+		candidates.append([p - Vector2(dir * ({"log": 7.0, "wall_ruin": 16.0}.get(t.kind, BEHIND_TRUNK)), 2.0), along, off - TRUNK_DRAW, "prone" if t.kind == "log" else "kneel", false])
 	# Best of all a house: in by its door, and down at the wall facing the enemy.
 	var ruins := Game.ruins.houses()
 	for i in ruins.size():

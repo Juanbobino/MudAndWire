@@ -8,12 +8,14 @@ extends Node3D
 ## crowns of the trees.
 
 ## The pictures on each kind's sheet, side by side, lowest first.
-const FRAMES := {"snag": 6, "stump": 4, "tree": 5, "bush": 4, "log": 4, "rock": 4}
+const FRAMES := {"snag": 6, "stump": 4, "tree": 5, "bush": 4, "log": 4, "rock": 4, "wall_ruin": 5}
 ## How far the trees are brought toward the camera (world units), so no bank
 ## below them cuts into the trunk. The view is orthographic: it does not move
 ## them on screen.
 const NEARER := 0.5
 const SHEET_WIDTH := 1024
+## How many rows of a ruined wall's picture lie before its middle (`below`).
+const WALL_BELOW := 16
 
 var ground: Callable
 ## Each perch as a world point and the map point of its tree (FieldLife).
@@ -73,7 +75,7 @@ static func frames(kind: String) -> Array:
 					cell.flip_x()
 				var used := cell.get_used_rect()
 				# A trunk on the ground lies about its middle; the rest stand on their feet.
-				var foot := Vector2(wide / 2.0, roundf(tall * 0.62) if kind == "log" else tall - 2.0)
+				var foot := Vector2(wide / 2.0, roundf(tall * 0.62) if kind == "log" else tall - (WALL_BELOW if kind == "wall_ruin" else 2.0))
 				pair.append({"image": cell.get_region(used), "corner": Vector2(used.position) - foot, "top": foot.y - used.position.y})
 			out.append(pair)
 		_frames[kind] = out
@@ -88,7 +90,7 @@ static func _picture(t: Dictionary) -> Dictionary:
 	var order: Array = range(all.size())
 	var tall: float = float(t.h) / GroundStyle.PIXEL
 	order.sort_custom(func(a, b): return absf(all[a][0].top - tall) < absf(all[b][0].top - tall))
-	var pick: int = seed % all.size() if t.kind == "log" else order[seed % 2]
+	var pick: int = seed % all.size() if t.kind in ["log", "wall_ruin"] else order[seed % 2]
 	return (all[pick][seed / 2 % 2] as Dictionary).duplicate()
 
 

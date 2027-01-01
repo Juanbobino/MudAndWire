@@ -226,24 +226,9 @@ vec3 pixel_ground(vec2 m, float h, float o, vec2 g, float l, float torn, float b
 		if (bare + rag * 0.3 > 0.56) {
 			c = abs(set.y) > abs(set.z) * 1.2 ? lay(tex_wall_side, vec2(m.y, -set.x), lod) : lay(tex_wall, vec2(m.x, -set.x), lod);
 			c = mix(c, lay(tex_spoil, m, lod), 0.45);
-			if (chalk > 0.0) {
-				// Limestone: its beds lie level, so they run along the scarp.
-				// Each stands out as a ledge, its top in the light, its foot dark.
-				float along = (abs(set.y) > abs(set.z) ? m.y : m.x);
-				float up = set.x / 17.0 + (soft(vec2(along / 23.0, floor(set.x / 17.0) * 3.7)) - 0.5) * 0.9 + rag * 0.12;
-				float bed = fract(up);
-				vec3 beds = lay(tex_chalk, vec2(along * 0.8, floor(up) * 11.0 - bed * 7.0), lod);
-				float lit = step(0.0, set.y);
-				beds *= bed > 0.8 ? 1.16 : (bed < 0.2 ? 0.52 : (bed < 0.36 ? 0.76 : 0.96));
-				// Cracks down through a bed.
-				beds *= abs(fract(along / 19.0 + hash(vec2(floor(up), 3.0)) + rag * 0.05) - 0.5) < 0.025 ? 0.62 : 1.0;
-				c = mix(c, beds * mix(1.02, 1.06, lit), chalk * 0.94);
-			}
 		} else {
 			c = lay(tex_bank, m, lod);
 			c = mix(c, lay(tex_chalk, m, lod), chalk * step(0.35, soft(m / 9.0) + rag * 0.3) * 0.6);
-			// The lip of a scarp, where the rock breaks out of the turf.
-			c = mix(c, lay(tex_chalk, m, lod) * 1.2, chalk * step(0.42, bare + rag * 0.15) * 0.8 * smoothstep(0.55, 0.75, (set.x - land_span.x) / (land_span.y - land_span.x)));
 		}
 	} else if (o + rag * 0.4 > 0.8) {
 		// Open ground: two lays of the same dirt, neither in step with the
@@ -265,12 +250,10 @@ vec3 pixel_ground(vec2 m, float h, float o, vec2 g, float l, float torn, float b
 	if (hilly) {
 		// The valley damp and dark, the heights dry and pale; and what lies in
 		// the shadow of a bank.
-		c *= mix(0.78, 1.07, smoothstep(land_span.x, land_span.y, set.x));
-		// Rock throws back the light: the face itself stays pale.
-		c *= 1.0 - 0.5 * (1.0 - 0.95 * chalk * smoothstep(0.3, 0.6, bare)) * floor(clamp(set.w + rag * 0.25, 0.0, 1.0) * 4.0 + 0.5) / 4.0;
+		c *= mix(0.7, 1.14, smoothstep(land_span.x, land_span.y, set.x));
+		c *= 1.0 - 0.5 * floor(clamp(set.w + rag * 0.25, 0.0, 1.0) * 4.0 + 0.5) / 4.0;
 	}
 	// The light on slopes in few tones, their edges broken up pixel by pixel.
-	l = mix(l, max(l, 0.9), chalk * smoothstep(0.4, 0.7, bare) * 0.9);
 	float tone = floor(l * 9.0 + 0.5 + (hash(spot) - 0.5) * 0.35) / 9.0;
 	return c * tone;
 }

@@ -153,7 +153,7 @@ static func route_hp(i: int, kind: String) -> float:
 ## a tile that repeats every 1040. None lies under a
 ## house of the map in play, nor on the face of a scarp.
 static func field_holes() -> Array:
-	return _painted_holes().filter(func(h): return not Ruins.on_ground(Vector2(h[0], h[1]), Vector2(h[2] + 5.0, h[3] + 5.0)) and not Landscape.on_scarp(Vector2(h[0], h[1]), h[2] + 4.0))
+	return _painted_holes().filter(func(h): return not Ruins.on_ground(Vector2(h[0], h[1]), Vector2(h[2] + 5.0, h[3] + 5.0)) and not Landscape.on_street(Vector2(h[0], h[1]), h[2] + 10.0))
 
 
 static func _painted_holes() -> Array:
@@ -237,8 +237,9 @@ static func wire_off(t: int) -> float:
 
 
 ## The rows at which a belt of wire at x is taken up, because a trench, a sap or
-## its digging runs through there: none hangs over the hole. Each [from, to].
-static func wire_gaps(x: float) -> Array:
+## its digging runs through there: none hangs over the hole. Each [from, to]. The wire of line t
+## bends with it.
+static func wire_gaps(x: float, t := -1) -> Array:
 	var courses: Array = Game.raids.link_diggings()
 	var dig := Game.raids.sap_drawn()
 	if dig > 0.0:
@@ -254,7 +255,7 @@ static func wire_gaps(x: float) -> Array:
 		var high := -INF
 		for p in sample(course, 5, 0, length(course)) + [{"x": course[-1].x, "y": course[-1].y}]:
 			# As wide as the belt strays, and room for the face to be dug on.
-			if absf(p.x - x) < WIRE_REACH:
+			if absf(p.x - x - Config.map.bent(t, p.y)) < WIRE_REACH:
 				low = minf(low, p.y)
 				high = maxf(high, p.y)
 		if high >= low:

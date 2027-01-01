@@ -3718,9 +3718,19 @@ func _test_maps() -> void:
 		for x in range(-400, 1300, 10):
 			for y in range(-300, 900, 10):
 				hides = maxf(hides, (map.height_at(Vector2(x, y + 5)) - map.height_at(Vector2(x, y - 5))) / 10.0)
-		for h in MapArt.field_holes() + Game.G.craters.map(func(c): return [c.x, c.y]):
-			if Landscape.on_scarp(Vector2(h[0], h[1])):
-				check(false, "%s: no hole lies on a rock face (%d, %d)" % [id, h[0], h[1]])
+		# The land rises steadily: men walk up it.
+		var steep := 0.0
+		for x in range(-400, 1300, 5):
+			steep = maxf(steep, absf(map.height_at(Vector2(x + 5, 260)) - map.height_at(Vector2(x, 260))) / 5.0)
+		check(steep < 0.3, "%s: nowhere is the land too steep to walk up (%.2f)" % [id, steep])
+		# The wire keeps its distance from a line that bends, and every line meets its connections.
+		for t in [2, 3]:
+			for y in [80.0, 177.0, 372.0, 470.0]:
+				check(absf(absf(Game.combat.wire_x(t, y) - Game.trench_x_at(t, y)) - 75.0) < 14.0, "%s: the wire follows line %d at row %d" % [id, t, y])
+		for i in 4:
+			var end: Vector2 = MapArt.pts(MapArt.connection_paths()[i])[-1]
+			var line := 2 if i % 2 == 0 else 3
+			check(absf(end.x - Game.trench_x_at(line, end.y)) < 14.0, "%s: connection %d ends in the front line" % [id, i])
 		check(hides < 0.79, "%s: no bank hides the ground behind it (%.2f)" % [id, hides])
 	Game.new_game("sandbox", "line", "nowhere")
 	check(Config.map.id == Config.FIRST_MAP, "a map it does not know is the first")
@@ -3738,7 +3748,7 @@ func _test_maps() -> void:
 
 func _test_high_ground() -> void:
 	var low := Vector2(325, 258)
-	var high := Vector2(675, 258)
+	var high := Vector2(755, 258)
 	Game.new_game("classic", "line")
 	check(HighGround.sight(low, high) == 1.0 and HighGround.aim(high, low) == 1.0 and HighGround.crossing(2, 3) == 1.0
 		and HighGround.wet(0) == 1.0 and HighGround.dry(3) == 1.0 and HighGround.drift(low, 1.0) == 1.0 and HighGround.word(2, 3) == "",
@@ -3769,25 +3779,40 @@ func _test_high_ground() -> void:
 func _test_own_ground() -> void:
 	# The heights: ours, and plainly so.
 	Game.new_game("sandbox", "line", "spur")
-	check(HighGround.of_line(2) - HighGround.of_line(3) > 100.0, "on the heights our front line stands far above theirs")
+	check(HighGround.of_line(2) - HighGround.of_line(3) > 45.0, "on the heights our front line stands well above theirs")
 	check(HighGround.word(2, 3).begins_with("Downhill") and HighGround.wet(2) < HighGround.wet(3) and HighGround.dry(2) > HighGround.dry(3), "and stays drier than the valley")
 	Game.new_game("sandbox", "line", "ridge")
-	check(HighGround.of_line(3) - HighGround.of_line(2) > 100.0 and Game.G.trenches[3].dugout, "the plateau is his, with caves behind his front line")
-	var n: int = Game.G.craters.size()
-	Game.artillery.add_crater(530.0, 180.0)
-	check(Game.G.craters.size() == n, "a shell digs no hole in rock")
-	# The wood: wheat hides a man, until a shell clears it.
+	check(HighGround.of_line(3) - HighGround.of_line(2) > 45.0, "the plateau is his")
+	# The wood: trees over the whole field, and everybody is harder to see.
 	Game.new_game("sandbox", "line", "wood")
 	var G := Game.G
-	G.craters = []
 	var p := Vector2(465, 262)
-	check(Landscape.in_wheat(p) and Landscape.veil(p) < Landscape.veil(Vector2(560, 262)) and Landscape.veil(Vector2(560, 262)) < 1.0, "wheat hides a man better than a wood")
-	check(Landscape.veil(Vector2(400, 262)) == 1.0, "and bare ground not at all")
+	for band in [[100, 300], [350, 680], [750, 960]]:
+		var n: int = G.trees.filter(func(t): return t.x > band[0] and t.x < band[1] and t.y > 0 and t.y < 520).size()
+		check(n > 30, "the wood stands from x %d to %d (%d)" % [band[0], band[1], n])
+	check(Landscape.veil(p) < 1.0 and Config.map.wheat.is_empty(), "it hides men, and there is no wheat in it")
+	check(not G.trees.any(func(t): return Landscape._near_works(Vector2(t.x, t.y), 20.0) and t.x > 92 and t.kind == "tree"), "no whole tree grows at a trench")
+	# Wheat hides a man better still, until a shell clears it.
+	var field: Array[Rect2] = [Rect2(424, 0, 88, 520)]
+	Config.map.wheat = field
+	G.craters = []
+	check(Landscape.in_wheat(p) and Landscape.veil(p) < Landscape.veil(Vector2(560, 262)), "wheat hides a man better than a wood")
 	Game.artillery.add_crater(p.x, p.y)
 	check(not Landscape.in_wheat(p), "a shell leaves no wheat standing")
-	var wood: Array = G.trees.filter(func(t): return t.x > 515 and t.x < 615 and t.y > 0 and t.y < 520)
-	check(wood.size() > 45 and wood.any(func(t): return t.kind == "rock") and not G.trees.any(func(t): return t.x > 424 and t.x < 512 and t.y > 0 and t.y < 520), "the wood stands on his side of the field (%d)" % wood.size())
-	check(Config.map.cellars == false and (load(Config.MAPS.village) as FieldMap).cellars, "only the town has cellars")
+	field = []
+	Config.map.wheat = field
+	# The town: streets wider than a trench, and no man's land wide here and narrow there.
+	Game.new_game("sandbox", "line", "village")
+	check(Config.map.cellars and not (load(Config.MAPS.wood) as FieldMap).cellars, "only the town has cellars")
+	var tight := 0
+	for a in Config.map.houses:
+		for b in Config.map.houses:
+			if a != b and absf(a.x - b.x) < Ruins.HALF.x * 2 + 60 and absf(a.y - b.y) < Ruins.HALF.y * 2 + 60:
+				tight += 1
+	check(tight == 0, "the streets are wider than a trench (%d houses too close)" % tight)
+	var gap := func(y: float) -> float: return Game.trench_x_at(3, y) - Game.trench_x_at(2, y)
+	check(gap.call(177.0) - gap.call(372.0) > 50.0, "no man's land is wider above than below")
+	check(Game.landscape.trees().filter(func(t): return t.kind == "wall_ruin").size() == Config.map.remains.size(), "small ruins stand about the field")
 	Game.new_game()
 	check(Landscape.veil(p) == 1.0, "elsewhere nothing hides a man in the open")
 
@@ -4221,7 +4246,7 @@ func _through_walls(pts: Array) -> int:
 func _test_ruins() -> void:
 	var G := _village()
 	var U := Game.ruins
-	check(G.houses.size() == Config.map.houses.size() and U.between(0) and not U.between(9), "the village has its houses, some between the lines")
+	check(G.houses.size() == Config.map.houses.size() and U.between(0) and not U.between(5), "the village has its houses, some between the lines")
 	for t in Game.landscape.trees():
 		if Ruins.on_ground(Vector2(t.x, t.y)):
 			check(false, "no tree grows in a house")
@@ -4237,7 +4262,7 @@ func _test_ruins() -> void:
 	for y in range(20, 500, 7):
 		for far in [y, 300, 60, 440]:
 			var a := Vector2(346, y)
-			if _through_walls([a] + U.way(a, Vector2(654, far))) > 0:
+			if _through_walls([a] + U.way(a, Vector2(690, far))) > 0:
 				bad += 1
 	check(bad == 0, "no way over the open leads through a house (%d do)" % bad)
 	var h: Dictionary = G.houses[0]

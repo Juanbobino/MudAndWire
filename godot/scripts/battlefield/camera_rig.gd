@@ -12,7 +12,8 @@ const ELEVATION := deg_to_rad(52.0)
 const DISTANCE := 80.0
 ## Map area that should fill the screen, in map units.
 const FIELD := Rect2(-150, 0, 1150, 520)
-## Where the middle of the view may go: from the camp to the enemy's last line.
+## Where the middle of the view may go: from the camp to the enemy's last line,
+## where that is at 935.
 const ROAM := Rect2(-130, 10, 1070, 500)
 const ZOOM_MIN := 0.35
 const ZOOM_MAX := 1.0
@@ -178,7 +179,7 @@ func limits() -> Rect2:
 	var reach := Vector2(half.x * cos(turn) + half.y * sin(turn), half.x * sin(turn) + half.y * cos(turn))
 	var room := TrenchTerrain.REGION.grow(-TrenchTerrain.STEP)
 	# High ground stands higher on the screen than its place on the plane.
-	var roam := ROAM.grow_side(SIDE_TOP, Config.map.top() / sin(ELEVATION)).grow_side(SIDE_BOTTOM, -Config.map.bottom() / sin(ELEVATION))
+	var roam := ROAM.grow_side(SIDE_RIGHT, Config.XS[5] - 935.0).grow_side(SIDE_TOP, Config.map.top() / sin(ELEVATION)).grow_side(SIDE_BOTTOM, -Config.map.bottom() / sin(ELEVATION))
 	var from := roam.position.max(room.position + reach)
 	var to := roam.end.min(room.end - reach)
 	# A window too wide or tall for that: the middle of what there is.

@@ -166,9 +166,9 @@ func label(s: Dictionary) -> String:
 	return "%s %s" % [Config.RANK[s.xp], s.get("name", "enemy soldier")]
 
 
-func wire_x(t: int) -> float:
+func wire_x(t: int, y := 80.0) -> float:
 	var off := 75.0 if (Game.owner(t) == 0 and t == 2) or (Game.owner(t) == 1 and t == 3) else 50.0
-	return Config.XS[t] + (1.0 if Game.owner(t) == 0 else -1.0) * off
+	return Config.XS[t] + Config.map.bent(t, y) + (1.0 if Game.owner(t) == 0 else -1.0) * off
 
 
 func assault_in_trench(s: Variant) -> bool:
@@ -1844,7 +1844,7 @@ func grenade_blast(shot: Dictionary) -> void:
 		T.cond = maxf(0.0, T.cond - 2.5 * (1.0 - 0.12 * T.upgrade))
 		T.supp = maxf(T.supp, 1.5)
 	for t in 6:
-		if absf(x - wire_x(t)) < 17 and G.trenches[t].wire > 0:
+		if absf(x - wire_x(t, y)) < 17 and G.trenches[t].wire > 0:
 			var cut := cut_wire(t, y, 22)
 			if cut > 0 and Game.owner(t) == 0:
 				Game.msg("Grenade fragments tear the %s wire near the burst." % Game.tn(t))

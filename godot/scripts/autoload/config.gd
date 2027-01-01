@@ -168,12 +168,7 @@ const ENEMY_CLOTH := Color("#b47762")
 
 ## Parses the "M x y L x y x y ..." polylines used by the original game.
 static func parse_path(d: String) -> PackedVector2Array:
-	var points := PackedVector2Array()
-	var regex := RegEx.new()
-	regex.compile("(-?[\\d.]+) (-?[\\d.]+)")
-	for m in regex.search_all(d):
-		points.append(Vector2(float(m.get_string(1)), float(m.get_string(2))))
-	return points
+	return FieldMap.points(d)
 
 
 func _init() -> void:
@@ -184,5 +179,5 @@ func _init() -> void:
 func use_map(id: String) -> void:
 	map = load(MAPS.get(id, MAPS[FIRST_MAP]))
 	XS = map.lines
-	TRENCH_PATHS = map.trench_paths
-	CONNECTION_PATHS = map.connection_paths
+	TRENCH_PATHS = map.trenches()
+	CONNECTION_PATHS = map.connections()

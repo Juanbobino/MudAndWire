@@ -237,12 +237,12 @@ func refresh() -> void:
 	if G.is_empty() or TrenchTerrain.heights.is_empty():
 		return
 	_rod_material().set_shader_parameter("tint", NightDim.tint)
-	# Each trench is rebuilt only when it has changed itself: a barrage would
-	# otherwise rebuild them all at every hit.
+	# Each trench is rebuilt only when it has changed itself (or lies on another
+	# map, at another height): a barrage would otherwise rebuild them all at every hit.
 	for t in Config.XS.size():
 		var guns: Array = Game.combat.guns(t).map(func(gun): return gun.index)
 		var hits: Array = TrenchTerrain.breaches.filter(func(b): return absf(b.x - Config.XS[t]) < 75.0).map(func(b): return [b.x, b.y, b.radius, b.fill])
-		var key := str([G.trenches[t].upgrade, G.trenches[t].dugout, TrenchTerrain.with_sap, TrenchTerrain.built_link > 0.0, TrenchTerrain.built_front, guns, Game.owner(t), G.F, hits])
+		var key := str([TrenchTerrain.built_map, G.trenches[t].upgrade, G.trenches[t].dugout, TrenchTerrain.with_sap, TrenchTerrain.built_link > 0.0, TrenchTerrain.built_front, guns, Game.owner(t), G.F, hits])
 		if key == _keys.get(t, ""):
 			continue
 		_keys[t] = key

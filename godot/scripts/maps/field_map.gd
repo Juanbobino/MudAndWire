@@ -22,6 +22,12 @@ extends Resource
 ## The communication trenches joining the lines: ours and theirs by turns.
 @export var connection_paths: Array[String] = []
 
+## How far our front line (x) and theirs (y) bend, one way in the upper half of
+## the sector and the other way in the lower, so that no man's land is wide in
+## one place and narrow in another. The wire bends with them. On a map with
+## hills each line must still lie on its level shelf.
+@export var bend := Vector2.ZERO
+
 @export_group("Ground")
 ## Old shell holes: in no man's land, between our lines, between theirs.
 @export var holes_field := 34
@@ -43,32 +49,62 @@ extends Resource
 @export var wheat: Array[Rect2] = []
 ## Woods, thick with broken and whole trees and with boulders.
 @export var woods: Array[Rect2] = []
-## Mouths of the enemy's caves. Where there are any, his front line has a dugout too.
-@export var caves: Array[Vector2] = []
+## What is left of smaller houses: a corner, a length of wall, a chimney. Low,
+## and cover like a boulder (Landscape). Keep them off trenches and ways.
+@export var remains: Array[Vector2] = []
 ## How white the earth is where it is dug or lies bare, 0 to 1.
 @export var chalk := 0.0
 
 @export_group("Heights")
 ## How high the land lies from our rear to theirs: points of (x, height), left
-## to right, the land rising or falling evenly from one to the next and level at
+## to right, the land rising or falling steadily from one to the next and level at
 ## each. A trench needs a level shelf about 70 wide, so two points of the same
 ## height round it. None at all: level ground. The camp must lie at 0;
 ## the land beyond may fall below it.
 @export var heights: Array[Vector2] = []
-## How far the banks in no man's land wind to left and right, down the map. A
-## bank that winds shows its face, and is seen to be one; an even slope looks
-## like level ground. It dies away toward the trenches, which stay on their
-## shelves. No bank may rise faster than 0.79 down the map, or it hides what is behind it.
-@export var wander := 0.0
-## How far a scarp between the front lines juts out in capes, down the map. Each
-## ends in a wall that faces the camera, for there its whole height is seen;
-## behind it the edge draws back slowly, so that no wall turns away and hides
-## the ground. The walls stand clear of the rows where ways are dug (186, 305).
-@export var capes := 0.0
-## The rows where the walls begin, and how deep each is. Capes close together
-## jut out less.
-const CAPE_ROWS: Array[float] = [-420.0, -300.0, -172.0, -72.0, 92.0, 238.0, 372.0, 464.0, 596.0, 690.0, 830.0, 960.0]
-const CAPE_WALL := 22.0
+
+
+## How far trench t has bent from its straight course at row y. Nothing where
+## the connections meet it.
+func bent(t: int, y: float) -> float:
+	var far := bend.x if t == 2 else (bend.y if t == 3 else 0.0)
+	return far * sin(TAU * (clampf(y, 80.0, 470.0) - 80.0) / 390.0)
+
+
+## The trenches as they run, bent; and the connections, each of which ends in
+## the front line.
+func trenches() -> Array[String]:
+	var out: Array[String] = []
+	for t in trench_paths.size():
+		out.append(_bent_path(trench_paths[t], t, 0))
+	return out
+
+
+func connections() -> Array[String]:
+	var out: Array[String] = []
+	for i in connection_paths.size():
+		out.append(_bent_path(connection_paths[i], 2 if i % 2 == 0 else 3, points(connection_paths[i]).size() - 2))
+	return out
+
+
+## The points of an SVG path of straight lines, "M x y L x y x y ...".
+static func points(d: String) -> PackedVector2Array:
+	var out := PackedVector2Array()
+	var regex := RegEx.new()
+	regex.compile("(-?[\\d.]+) (-?[\\d.]+)")
+	for m in regex.search_all(d):
+		out.append(Vector2(float(m.get_string(1)), float(m.get_string(2))))
+	return out
+
+
+func _bent_path(path: String, t: int, from: int) -> String:
+	if bend == Vector2.ZERO:
+		return path
+	var out := PackedStringArray()
+	var pts := points(path)
+	for i in pts.size():
+		out.append("%.2f %.2f" % [pts[i].x + (bent(t, pts[i].y) if i >= from else 0.0), pts[i].y])
+	return "M" + out[0] + "L" + " ".join(out.slice(1))
 
 
 func hilly() -> bool:
@@ -81,38 +117,20 @@ func height_at(p: Vector2) -> float:
 	if heights.is_empty():
 		return 0.0
 	var x := p.x
-	if wander > 0.0:
-		var room := smoothstep(lines[2] + 35.0, lines[2] + 120.0, x) * (1.0 - smoothstep(lines[3] - 120.0, lines[3] - 35.0, x))
-		x += wander * room * (0.6 * sin(p.y * 0.021 + 1.1) + 0.4 * sin(p.y * 0.047 + 4.0 + x * 0.012))
-	if capes > 0.0:
-		var out := smoothstep(lines[2] + 20.0, lines[2] + 65.0, x) * (1.0 - smoothstep(lines[3] - 80.0, lines[3] - 32.0, x))
-		x -= capes * out * _cape(p.y + 9.0 * sin(p.x * 0.045 + p.y * 0.006))
 	if x <= heights[0].x:
 		return heights[0].y
 	for i in range(1, heights.size()):
 		if x < heights[i].x:
-			return lerpf(heights[i - 1].y, heights[i].y, smoothstep(heights[i - 1].x, heights[i].x, x))
+			return lerpf(heights[i - 1].y, heights[i].y, _steady(inverse_lerp(heights[i - 1].x, heights[i].x, x)))
 	return heights[-1].y
 
 
-## How far the edge of the scarp stands to the right at row y, 0 to 1.
-func _cape(y: float) -> float:
-	# High ground to the left juts right, and high ground to the right left.
-	var ours := heights[0].y > heights[-1].y
-	for i in range(1, CAPE_ROWS.size()):
-		if y < CAPE_ROWS[i]:
-			var from := CAPE_ROWS[i - 1]
-			var wall := smoothstep(from, from + CAPE_WALL, y)
-			var back := clampf((y - from - CAPE_WALL) / (CAPE_ROWS[i] - from - CAPE_WALL), 0.0, 1.0)
-			if ours:
-				return lerpf(_jut(i - 1), 0.0, wall) if wall < 1.0 else _jut(i) * back
-			return _jut(i) * (wall - back)
-	return 0.0
-
-
-## How far the cape before wall i juts out.
-static func _jut(i: int) -> float:
-	return minf(1.0, (CAPE_ROWS[i] - CAPE_ROWS[i - 1] - CAPE_WALL) / 108.0) * (0.82 + 0.18 * sin(i * 2.3)) if i > 0 else 0.0
+## A steady slope from 0 to 1, rounded off at its foot and its top.
+static func _steady(t: float) -> float:
+	const ROUND := 0.15
+	var u := minf(t, 1.0 - t)
+	var v := (u * u / (2.0 * ROUND) if u < ROUND else u - ROUND / 2.0) / (1.0 - ROUND)
+	return v if t < 0.5 else 1.0 - v
 
 
 ## The highest it lies anywhere, and the lowest.

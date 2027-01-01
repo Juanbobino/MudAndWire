@@ -41,8 +41,6 @@ const NEARER_DOOR := 0.06
 const NEARER_STANDING := 0.15
 ## The ruined houses, wide enough for the ground to rise under them.
 const NEARER_HOUSE := 0.45
-## A cave's mouth, clear of the scarp that rises beside it.
-const NEARER_CAVE := 2.5
 
 static var _textures := {}
 

@@ -231,8 +231,7 @@ func bombard_at(x: float, y: float) -> bool:
 
 ## Ports addCrater(): a lasting shell hole; neighbours merge past the retained limit.
 func add_crater(x: float, y: float, shell := {}) -> void:
-	# A shell on a rock face only chips it.
-	if not is_finite(x) or not is_finite(y) or Landscape.on_scarp(Vector2(x, y), 8.0):
+	if not is_finite(x) or not is_finite(y):
 		return
 	var size := Game.rng.randf()
 	var shape := Game.rng.randf()
@@ -413,8 +412,8 @@ func _wire_and_gun_damage(sh: Dictionary) -> void:
 	for t in 6:
 		var i: int = Game.combat.wire_section(y)
 		var yy := (i + 0.5) * 520.0 / Combat.WIRE_SECTIONS
-		var cx: float = Game.combat.wire_x(t)
-		var xs := [cx - 20, cx + 20] if absf(cx - Config.XS[t]) == 75 else [cx]
+		var cx: float = Game.combat.wire_x(t, yy)
+		var xs := [cx - 20, cx + 20] if MapArt.wire_off(t) > 60.0 else [cx]
 		for x in xs:
 			var d := Vector2(x - sh.tx, maxf(0.0, absf(y - yy) - 13)).length()
 			if d <= WIRE_RADIUS and (nearest.is_empty() or d < nearest.d):

@@ -35,7 +35,6 @@ const LITTER_FRAMES := 5
 ## Standing wheat (FieldMap.wheat): its clumps, and how far apart they stand.
 const WHEAT_FRAMES := 6
 const WHEAT_STEP := Vector2(7.5, 6.0)
-const CAVE_FRAMES := 2
 ## What stands in the camp: where, and how many of its picture's rows lie on
 ## the ground before that point (`below` in make_ground_textures.py). A tent's
 ## foot is `round`, so many pixels to its side and to its front: the canvas
@@ -172,7 +171,7 @@ func _ready() -> void:
 	_add("shadow", DRAPED, GroundStyle.LAYER_WAYS, GroundStyle.NEARER_MARKS)
 	for kind in ["duckwalk", "stairs", "boards"]:
 		_add(kind, RIBBON, GroundStyle.LAYER_BOARDS, 0.0)
-	for kind in CAMP_PIECES.keys() + HOUSE_WALLS.keys() + ["wire", "grass", "bags", "litter", "wheat", "cave"]:
+	for kind in CAMP_PIECES.keys() + HOUSE_WALLS.keys() + ["wire", "grass", "bags", "litter", "wheat"]:
 		_add(kind, STANDING, _camp_layer(kind) if kind in CAMP_PIECES or kind in HOUSE_WALLS else GroundStyle.LAYER_STANDING, 0.0)
 		var depth := ShaderMaterial.new()
 		depth.shader = Shader.new()
@@ -183,8 +182,6 @@ func _ready() -> void:
 		if kind in CAMP_PIECES or kind in HOUSE_WALLS:
 			var nearer: float = GroundStyle.NEARER_DOOR if kind.begins_with("tent") else (GroundStyle.NEARER_HOUSE if kind in HOUSE_WALLS else GroundStyle.NEARER_CAMP)
 			depth.set_shader_parameter("back", GroundStyle.facing().z * maxf(0.0, nearer - GroundStyle.NEARER_CAMP_DEPTH))
-		if kind == "cave":
-			depth.set_shader_parameter("back", GroundStyle.facing().z * (GroundStyle.NEARER_CAVE - GroundStyle.NEARER_CAMP_DEPTH))
 		_materials[kind].next_pass = depth
 
 
@@ -258,7 +255,7 @@ func refresh() -> void:
 	_lay_if("guns", [ground, guns], _pads)
 	_lay_if("pits", [ground, TrenchTerrain.breach_version, G.craters.size()], _pits)
 	_lay_if("wire", [open, dug, G.trenches.map(func(T): return T.wireSections.map(func(v): return roundi(v / 10.0)))], _wire)
-	_lay_if("grass", open, _grass)
+	_lay_if("grass", open + [Config.map.id], _grass)
 	_lay_if("own", ground + [Config.map.id], _own)
 	_lay_if("wheat", open + [Config.map.id], _wheat.bind(ground + [Config.map.id]))
 	_lay_if("litter", [ground, TrenchTerrain.breach_version], _litter)
@@ -488,7 +485,7 @@ func _shadows() -> void:
 			continue
 		var h: float = t.h
 		var reach: Vector2 = {"tree": Vector2(h * 0.42, h * 0.17), "bush": Vector2(h * 1.15, h * 0.45),
-			"snag": Vector2(14, 6), "stump": Vector2(13, 5.5), "log": Vector2(20, 7), "rock": Vector2(8.0 + h * 0.7, 4.0 + h * 0.25)}[t.kind]
+			"snag": Vector2(14, 6), "stump": Vector2(13, 5.5), "log": Vector2(20, 7), "rock": Vector2(8.0 + h * 0.7, 4.0 + h * 0.25), "wall_ruin": Vector2(19, 8)}[t.kind]
 		list.append(_drape(Vector2(t.x + 2.0, t.y + 0.8), reach))
 	_nodes.shadow.mesh = _join(list)
 
@@ -638,7 +635,7 @@ static func _ribbon(tool: SurfaceTool, line: Array, width: float, repeat: float,
 
 ## One frame of a sheet standing at p, `size` texels large, its foot in the
 ## middle of the bottom edge and its pixels in line with the ground's.
-static func _stand(tool: SurfaceTool, p: Vector2, frame: int, frames: int, size: Vector2, flip := false, nearer := GroundStyle.NEARER_STANDING) -> void:
+static func _stand(tool: SurfaceTool, p: Vector2, frame: int, frames: int, size: Vector2, flip := false) -> void:
 	var view := GroundStyle.facing()
 	var cell := PIXEL * S
 	# On the highest ground under it, so that no lip of a hole cuts it off.
@@ -648,7 +645,7 @@ static func _stand(tool: SurfaceTool, p: Vector2, frame: int, frames: int, size:
 	var foot := TrenchTerrain.world(p.x, p.y, high)
 	var u := snappedf(foot.dot(view.x) - size.x * cell / 2.0, cell)
 	var v := snappedf(foot.dot(view.y), cell)
-	var corner := view.x * u + view.y * v + view.z * (foot.dot(view.z) + nearer)
+	var corner := view.x * u + view.y * v + view.z * (foot.dot(view.z) + GroundStyle.NEARER_STANDING)
 	for c: Vector2 in [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 0), Vector2(1, 1), Vector2(0, 1)]:
 		tool.set_uv(Vector2((frame + (1.0 - c.x if flip else c.x)) / frames, 1.0 - c.y))
 		tool.add_vertex(corner + view.x * c.x * size.x * cell + view.y * c.y * size.y * cell)
@@ -694,11 +691,11 @@ func _wire() -> void:
 		var sections: Array = Game.G.trenches[t].wireSections
 		var x := Game.combat.wire_x(t)
 		var aside := WIRE_ASIDE if MapArt.wire_off(t) > 60.0 else 0.0
-		var gaps := MapArt.wire_gaps(x)
+		var gaps := MapArt.wire_gaps(x, t)
 		for row in ceili((WIRE_SPAN.y - WIRE_SPAN.x) / WIRE_ROW):
 			var y := WIRE_SPAN.x + row * WIRE_ROW
 			var n := absi(hash([t, row]))
-			var p := Vector2(x + (aside if row % 2 else -aside) + float(n % 9) - 4.0, y)
+			var p := Vector2(x + Config.map.bent(t, y) + (aside if row % 2 else -aside) + float(n % 9) - 4.0, y)
 			var strength: float = sections[clampi(int(y / 520.0 * sections.size()), 0, sections.size() - 1)]
 			if strength < 6.0 or gaps.any(func(g): return y > g.x and y < g.y):
 				continue
@@ -718,15 +715,10 @@ func _grass() -> void:
 	_nodes.grass.mesh = tool.commit()
 
 
-## What only some battlefields have: paved streets and caves.
+## What only some battlefields have: paved streets.
 func _own() -> void:
 	var map := Config.map
 	_nodes.cobbles.mesh = _join(map.cobbles.map(func(at): return _drape(at, _reach("cobbles"), fposmod(at.x + at.y, 3.0) * 0.04 - 0.04)))
-	var tool := _tool()
-	var size := _frame("cave", CAVE_FRAMES)
-	for i in map.caves.size():
-		_stand(tool, map.caves[i], i % CAVE_FRAMES, CAVE_FRAMES, size, false, GroundStyle.NEARER_CAVE)
-	_nodes.cave.mesh = tool.commit()
 
 
 var _stalks := []
@@ -794,12 +786,15 @@ static func wheat_spots() -> Array:
 
 
 static var _grass_spots: Array = []
+static var _grass_of := ""
 
 
-## Where the grass grows, [point, frame]: always the same.
+## Where the grass grows, [point, frame]: always the same on one map.
 static func grass_spots() -> Array:
-	if not _grass_spots.is_empty():
+	if _grass_of == Config.map.id:
 		return _grass_spots
+	_grass_of = Config.map.id
+	_grass_spots = []
 	var random := RandomNumberGenerator.new()
 	random.seed = 1916
 	for rear in [true, false]:
@@ -808,7 +803,7 @@ static func grass_spots() -> Array:
 			if left == 0:
 				break
 			var p := Vector2(random.randf_range(-480, 40), random.randf_range(-300, 820)) if rear \
-				else Vector2(random.randf_range(40, 960), random.randf_range(-220, 740))
+				else Vector2(random.randf_range(40, Config.XS[5] + 25), random.randf_range(-220, 740))
 			if MapArt.CAMP.any(func(c): return p.distance_to(c) < 54.0) or _on_walk(p):
 				continue
 			if not rear and p.x > Config.XS[2] + 30 and p.x < Config.XS[3] - 30 and random.randf() < 0.75:

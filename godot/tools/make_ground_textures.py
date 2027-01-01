@@ -470,40 +470,6 @@ def rock():
     return sheet_of(out)
 
 
-def cave():
-    """Two mouths of a cave in the limestone, 76 x 58 each, shored with timber."""
-    out = []
-    for f in range(2):
-        rng = np.random.default_rng(680 + f)
-        w, h = 76, 58
-        a = np.zeros((h, w, 4), np.uint8)
-        y, x = np.mgrid[0:h, 0:w]
-        n = noise(w, h, 8, rng)
-        u = (x - 38) / 36.0
-        rise = 54 * np.sqrt(np.clip(1 - np.abs(u) ** 2.6, 0, 1)) + (n - 0.5) * 9
-        rockface = (57 - y < rise)
-        bed = ((y + (n * 5).astype(int)) % 9)
-        lv = np.where(bed == 0, 1, np.where(bed == 1, 4, 3)) + np.where(n > 0.64, 1, 0) - np.where(u > 0.35, 1, 0) - 1
-        ramp = np.array([rgb("chalk", k) for k in range(6)], np.uint8)
-        a[rockface, :3] = ramp[np.clip(lv, 0, 5)][rockface]
-        a[rockface, 3] = 255
-        wide, tall = (17, 31) if f == 0 else (22, 27)
-        mouth = (np.abs(x - 38) < wide) & (57 - y < tall * np.sqrt(np.clip(1 - ((x - 38) / (wide + 4.0)) ** 2, 0, 1)) + 2) & (y < 57)
-        deep = np.clip(((57 - y) / tall * 1.2 + np.abs(x - 38) / wide * 0.6), 0, 2)
-        dark = np.array([rgb("shade", k) for k in range(6)], np.uint8)
-        a[mouth, :3] = dark[np.clip(3 - (deep * 2.2).astype(int), 0, 5)][mouth]
-        # Two props and a lintel.
-        for px in (38 - wide, 38 + wide - 3):
-            for py in range(57 - tall + 7, 57):
-                for i in range(3):
-                    put(a, px + i, py, rgb("wood", (4, 3, 1)[i]), False)
-        for px in range(38 - wide - 3, 38 + wide + 3):
-            for i in range(4):
-                put(a, px, 57 - tall + 4 + i, rgb("wood", (5, 4, 3, 1)[i]), False)
-        out.append(edge(a, "shade"))
-    return sheet_of(out)
-
-
 # ---------- the camp and the works ----------
 
 def ragged(w, h, seed, fill=0.86, rough=0.16, square=2.6):
@@ -901,6 +867,12 @@ def house_front():
     return houses(True)
 
 
+def wall_ruin():
+    """What is left of five smaller houses: a corner, a length of wall with half
+    a window, a chimney, a low corner and a heap. 84 x 64 each."""
+    return sheet_of([model(models.remains(k), (84, 64), 16, np.radians(10)) for k in range(5)])
+
+
 # ---------- the flags ----------
 
 FLAG_FRAMES, FLAG_WINDS = 8, 3
@@ -964,7 +936,7 @@ def smoke_tones():
 
 ALL = [dirt, mud, bank, floor, spoil, wall, wall_side, boards, crater, crater_wet, shadow, wire, grass,
        yard, pad, scorch, pit, puddle, duckwalk, stairs, bags, litter, snag, stump, tree, bush, log,
-       chalk, cobbles, wheat, rock, cave, howitzer, shells, tent, tent_hospital, tent_inside, house_back, house_front, flag, flag_pole, smoke_tones]
+       chalk, cobbles, wheat, rock, wall_ruin, howitzer, shells, tent, tent_hospital, tent_inside, house_back, house_front, flag, flag_pole, smoke_tones]
 
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)

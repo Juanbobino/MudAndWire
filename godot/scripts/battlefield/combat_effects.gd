@@ -368,7 +368,7 @@ func _struck(p: Dictionary) -> void:
 	var wired := false
 	var bagged := false
 	for t in Config.XS.size():
-		if absf(at.x - Game.combat.wire_x(t)) < 7.0:
+		if absf(at.x - Game.combat.wire_x(t, at.y)) < 7.0:
 			wired = true
 		if absf(at.x - Game.trench_x_at(t, at.y)) < 12.0:
 			bagged = true

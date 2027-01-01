@@ -3,7 +3,7 @@ class_name HighGround
 ## Everything here is 1 on level ground: nothing changes there.
 
 ## The rise that has its full effect, in map units.
-const FULL := 64.0
+const FULL := 52.0
 ## Sight and aim, looking down and looking up a full rise.
 const SIGHT_DOWN := 1.25
 const SIGHT_UP := 0.88
