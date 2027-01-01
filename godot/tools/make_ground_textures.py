@@ -44,6 +44,9 @@ PALETTE = {
     "brick": ["#38251f", "#4c3229", "#604135", "#745142", "#876250", "#9a7661"],
     "plaster": ["#474035", "#615848", "#7a705d", "#918670", "#a59a82", "#b8ae97"],
     "stone": ["#3d3a33", "#535046", "#69655a", "#7f7b6e", "#949082", "#a8a496"],
+    "chalk": ["#3f3a30", "#575144", "#6e6756", "#857d69", "#9a917b", "#aea58d"],
+    "wheat": ["#372f20", "#52482f", "#695d3e", "#7e714c", "#92855e"],
+    "cobble": ["#2b2722", "#3f3a33", "#524c43", "#645d52", "#787063"],
     "spoil": ["#352b23", "#443729", "#554535", "#675441", "#79644e", "#8a745b"],
     "rope": ["#3f3525", "#5a4c35", "#75654a", "#8e7c5c", "#a08d6b", "#b09d79"],
     "cloth": ["#7a705a", "#938870", "#aca085", "#c0b496", "#cec3a5", "#d8ceb2"],
@@ -361,6 +364,143 @@ def grass():
             if a[10, x, 3] or rng.random() < 0.4:
                 put(a, x, 11, rgb("dirt", 0), False)
         out.append(a)
+    return sheet_of(out)
+
+
+# ---------- the battlefields' own ----------
+
+def chalk():
+    """The bare face of a limestone scarp: beds of rock lying level, cracked
+    across. Across the picture runs along the scarp, down it runs down."""
+    w, h = 160, 96
+    rng = np.random.default_rng(61)
+    n, f = noise(w, h, 15, rng), noise(w, h, 5, rng)
+    lv = np.zeros((h, w), int)
+    y = 0
+    beds = []
+    while y < h:
+        thick = int(rng.integers(5, 14))
+        beds.append((y, min(h, y + thick), int(rng.integers(2, 5))))
+        y += thick
+    for top, foot, k in beds:
+        for x in range(w):
+            sag = int(round(n[top, x] * 5)) - 2
+            for row in range(top, foot):
+                d = row - top
+                v = k + (1 if d == 0 else 0) - (1 if row > foot - 3 else 0) - (3 if row == foot - 1 and f[row, x] > 0.3 else 0)
+                v += (1 if f[row, x] > 0.68 else 0) - (1 if f[row, x] < 0.3 else 0)
+                lv[(row + sag) % h, x] = v
+    for _ in range(46):
+        x, y = int(rng.integers(w)), int(rng.integers(h))
+        for i in range(int(rng.integers(3, 11))):
+            lv[(y + i) % h, (x + (i // 3)) % w] = 1
+    return paint(np.clip(lv, 0, 5), "chalk")
+
+
+def cobbles():
+    """A patch of street paving, its edge broken up, stones missing."""
+    w, h = 78, 78
+    rng = np.random.default_rng(62)
+    a = np.zeros((h, w, 4), np.uint8)
+    r = ragged(w, h, 63, 0.9, 0.3)
+    gone = noise(w, h, 9, rng)
+    for row, y in enumerate(range(0, h, 4)):
+        for x in range(-(row % 2) * 3, w, 6):
+            cx, cy = min(w - 1, max(0, x + 2)), min(h - 1, y + 1)
+            if r[cy, cx] > 1 or gone[cy, cx] > 0.7:
+                continue
+            k = int(rng.choice([1, 2, 2, 2, 3]))
+            for dy in range(4):
+                for dx in range(6):
+                    px, py = x + dx, y + dy
+                    if 0 <= px < w and 0 <= py < h:
+                        joint = dy == 3 or dx == 5
+                        put(a, px, py, rgb("cobble", 0 if joint else min(4, k + (1 if dy == 0 and dx < 4 else 0))), False)
+    return a
+
+
+def wheat():
+    """Six clumps of ripe wheat, 22 x 24 each, some beaten down."""
+    out = []
+    for f in range(6):
+        rng = np.random.default_rng(640 + f)
+        a = np.zeros((24, 22, 4), np.uint8)
+        blown = 0.1 if f < 4 else 0.42
+        for b in range(15):
+            x0 = int(rng.integers(3, 18))
+            tall = int(rng.integers(13, 20)) - (5 if f > 3 else 0)
+            lean = blown + rng.uniform(-0.1, 0.12)
+            k = int(rng.integers(1, 3))
+            for y in range(tall):
+                x = x0 + round(lean * y * y / 16)
+                put(a, x, 23 - y, rgb("wheat", 0 if y < 4 else k), False)
+            # The ear, and the light on it.
+            for y in range(tall, tall + 4):
+                x = x0 + round(lean * y * y / 16)
+                put(a, x, 23 - y, rgb("wheat", min(4, k + 2)), False)
+                if y > tall:
+                    put(a, x + 1, 23 - y, rgb("wheat", k + 1), False)
+        out.append(a)
+    return sheet_of(out)
+
+
+def rock():
+    """Four boulders, lowest first, 56 x 40 each."""
+    out = []
+    for f, high in enumerate((12, 17, 23, 29)):
+        rng = np.random.default_rng(660 + f)
+        a = np.zeros((40, 56, 4), np.uint8)
+        y, x = np.mgrid[0:40, 0:56]
+        n = noise(56, 40, 7, rng)
+        wide = high * 0.72 + 6
+        cy = 38 - high * 0.45
+        u, v = (x - 28) / wide, (y - cy) / (high * 0.55)
+        inside = (np.abs(u) ** 2.6 + np.abs(v) ** 2.4 + (n - 0.5) * 0.35 < 1) & (y < 38)
+        # Flat faces: one to the sky, one to the light, one away from it.
+        cut = 0.22 + 0.25 * np.sin(x * 0.35 + f)
+        lv = np.where(v < -0.25 + 0.3 * u, 4, np.where(u < cut, 3, 1)) + np.where(n > 0.66, 1, 0) - np.where(n < 0.3, 1, 0) - np.where(v > 0.62, 1, 0)
+        ramp = np.array([rgb("stone", k) for k in range(6)], np.uint8)
+        a[inside, :3] = ramp[np.clip(lv - 1, 0, 5)][inside]
+        a[inside, 3] = 255
+        # Moss at its foot.
+        for px, py in zip(rng.integers(8, 48, 40), rng.integers(38 - high // 3, 38, 40)):
+            if inside[py, px]:
+                put(a, int(px), int(py), rgb("leaf", 1 if py > 35 else 2), False)
+        out.append(edge(a, "shade"))
+    return sheet_of(out)
+
+
+def cave():
+    """Two mouths of a cave in the limestone, 76 x 58 each, shored with timber."""
+    out = []
+    for f in range(2):
+        rng = np.random.default_rng(680 + f)
+        w, h = 76, 58
+        a = np.zeros((h, w, 4), np.uint8)
+        y, x = np.mgrid[0:h, 0:w]
+        n = noise(w, h, 8, rng)
+        u = (x - 38) / 36.0
+        rise = 54 * np.sqrt(np.clip(1 - np.abs(u) ** 2.6, 0, 1)) + (n - 0.5) * 9
+        rockface = (57 - y < rise)
+        bed = ((y + (n * 5).astype(int)) % 9)
+        lv = np.where(bed == 0, 1, np.where(bed == 1, 4, 3)) + np.where(n > 0.64, 1, 0) - np.where(u > 0.35, 1, 0) - 1
+        ramp = np.array([rgb("chalk", k) for k in range(6)], np.uint8)
+        a[rockface, :3] = ramp[np.clip(lv, 0, 5)][rockface]
+        a[rockface, 3] = 255
+        wide, tall = (17, 31) if f == 0 else (22, 27)
+        mouth = (np.abs(x - 38) < wide) & (57 - y < tall * np.sqrt(np.clip(1 - ((x - 38) / (wide + 4.0)) ** 2, 0, 1)) + 2) & (y < 57)
+        deep = np.clip(((57 - y) / tall * 1.2 + np.abs(x - 38) / wide * 0.6), 0, 2)
+        dark = np.array([rgb("shade", k) for k in range(6)], np.uint8)
+        a[mouth, :3] = dark[np.clip(3 - (deep * 2.2).astype(int), 0, 5)][mouth]
+        # Two props and a lintel.
+        for px in (38 - wide, 38 + wide - 3):
+            for py in range(57 - tall + 7, 57):
+                for i in range(3):
+                    put(a, px + i, py, rgb("wood", (4, 3, 1)[i]), False)
+        for px in range(38 - wide - 3, 38 + wide + 3):
+            for i in range(4):
+                put(a, px, 57 - tall + 4 + i, rgb("wood", (5, 4, 3, 1)[i]), False)
+        out.append(edge(a, "shade"))
     return sheet_of(out)
 
 
@@ -824,7 +964,7 @@ def smoke_tones():
 
 ALL = [dirt, mud, bank, floor, spoil, wall, wall_side, boards, crater, crater_wet, shadow, wire, grass,
        yard, pad, scorch, pit, puddle, duckwalk, stairs, bags, litter, snag, stump, tree, bush, log,
-       howitzer, shells, tent, tent_hospital, tent_inside, house_back, house_front, flag, flag_pole, smoke_tones]
+       chalk, cobbles, wheat, rock, cave, howitzer, shells, tent, tent_hospital, tent_inside, house_back, house_front, flag, flag_pole, smoke_tones]
 
 if __name__ == "__main__":
     os.makedirs(OUT, exist_ok=True)

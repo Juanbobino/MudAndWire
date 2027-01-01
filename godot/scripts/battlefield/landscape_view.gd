@@ -8,7 +8,7 @@ extends Node3D
 ## crowns of the trees.
 
 ## The pictures on each kind's sheet, side by side, lowest first.
-const FRAMES := {"snag": 6, "stump": 4, "tree": 5, "bush": 4, "log": 4}
+const FRAMES := {"snag": 6, "stump": 4, "tree": 5, "bush": 4, "log": 4, "rock": 4}
 ## How far the trees are brought toward the camera (world units), so no bank
 ## below them cuts into the trunk. The view is orthographic: it does not move
 ## them on screen.

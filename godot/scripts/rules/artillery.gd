@@ -231,7 +231,8 @@ func bombard_at(x: float, y: float) -> bool:
 
 ## Ports addCrater(): a lasting shell hole; neighbours merge past the retained limit.
 func add_crater(x: float, y: float, shell := {}) -> void:
-	if not is_finite(x) or not is_finite(y):
+	# A shell on a rock face only chips it.
+	if not is_finite(x) or not is_finite(y) or Landscape.on_scarp(Vector2(x, y), 8.0):
 		return
 	var size := Game.rng.randf()
 	var shape := Game.rng.randf()

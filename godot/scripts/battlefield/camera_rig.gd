@@ -178,7 +178,7 @@ func limits() -> Rect2:
 	var reach := Vector2(half.x * cos(turn) + half.y * sin(turn), half.x * sin(turn) + half.y * cos(turn))
 	var room := TrenchTerrain.REGION.grow(-TrenchTerrain.STEP)
 	# High ground stands higher on the screen than its place on the plane.
-	var roam := ROAM.grow_side(SIDE_TOP, Config.map.top() / sin(ELEVATION))
+	var roam := ROAM.grow_side(SIDE_TOP, Config.map.top() / sin(ELEVATION)).grow_side(SIDE_BOTTOM, -Config.map.bottom() / sin(ELEVATION))
 	var from := roam.position.max(room.position + reach)
 	var to := roam.end.min(room.end - reach)
 	# A window too wide or tall for that: the middle of what there is.

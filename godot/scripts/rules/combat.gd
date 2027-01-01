@@ -1177,7 +1177,7 @@ func cover_factor(s: Dictionary) -> float:
 			var h: Dictionary = Game.ruins.houses()[house]
 			if Ruins.standing(h):
 				return Ruins.COVER[Ruins.state(h)] * pace_factor(G.assault[s.side])
-		return (Landscape.COVER_HIT if p.get("cover", false) else 1.0) * pace_factor(G.assault[s.side])
+		return (Landscape.COVER_HIT if p.get("cover", false) else (Landscape.WHEAT_HIT if Landscape.in_wheat(Vector2(p.x, p.y)) else 1.0)) * pace_factor(G.assault[s.side])
 	return Landscape.COVER_HIT if in_cover(s) else 1.0
 
 

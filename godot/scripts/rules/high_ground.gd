@@ -52,16 +52,22 @@ static func crossing(a: int, b: int) -> float:
 	return _by(rise(Vector2(Config.XS[a], 258.0), Vector2(Config.XS[b], 258.0)), CLIMB, DESCENT)
 
 
+## Where trench t lies between the foot of the land (0) and its top (1).
+static func _share(t: int) -> float:
+	var low := Config.map.bottom()
+	return (of_line(t) - low) / maxf(1.0, Config.map.top() - low)
+
+
 ## How fast rain fills trench t.
 static func wet(t: int) -> float:
 	if not Config.map.hilly():
 		return 1.0
-	return lerpf(WET_FOOT, WET_TOP, of_line(t) / Config.map.top())
+	return lerpf(WET_FOOT, WET_TOP, _share(t))
 
 
 ## How fast it dries.
 static func dry(t: int) -> float:
-	return 1.0 if not Config.map.hilly() else lerpf(1.0, DRY_TOP, of_line(t) / Config.map.top())
+	return 1.0 if not Config.map.hilly() else lerpf(1.0, DRY_TOP, _share(t))
 
 
 ## How fast gas drifts at p before a wind blowing to `wind` (-1 or 1): slowly up

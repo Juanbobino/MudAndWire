@@ -223,6 +223,8 @@ func _build_relief() -> void:
 	terrain.mesh = TrenchTerrain.build()
 	_tell_ground("hilly", not TrenchTerrain.hills.is_empty())
 	_tell_ground("hill_map", TrenchTerrain.hill_picture)
+	_ground_material.set_shader_parameter("chalk", Config.map.chalk)
+	_ground_material.set_shader_parameter("land_span", Vector2(Config.map.bottom(), maxf(Config.map.top(), Config.map.bottom() + 1.0)))
 	_tell_ground("hill_from", TrenchTerrain.REGION.position)
 	_tell_ground("hill_step", TrenchTerrain.STEP)
 	_sink_holes()

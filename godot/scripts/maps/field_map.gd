@@ -35,18 +35,40 @@ extends Resource
 ## 367), and 62 apart down the map. Those above and below the
 ## sector are there to be looked at.
 @export var houses: Array[Vector3] = []
+## The houses have cellars: a man shelled in one is half as likely to be hit.
+@export var cellars := false
+## Where streets and squares are paved: the middle of each patch of cobbles.
+@export var cobbles: Array[Vector2] = []
+## Standing wheat: it hides men a little, and stops no bullet (Landscape).
+@export var wheat: Array[Rect2] = []
+## Woods, thick with broken and whole trees and with boulders.
+@export var woods: Array[Rect2] = []
+## Mouths of the enemy's caves. Where there are any, his front line has a dugout too.
+@export var caves: Array[Vector2] = []
+## How white the earth is where it is dug or lies bare, 0 to 1.
+@export var chalk := 0.0
 
 @export_group("Heights")
 ## How high the land lies from our rear to theirs: points of (x, height), left
 ## to right, the land rising or falling evenly from one to the next and level at
 ## each. A trench needs a level shelf about 70 wide, so two points of the same
-## height round it. None at all: level ground. The camp must lie at 0.
+## height round it. None at all: level ground. The camp must lie at 0;
+## the land beyond may fall below it.
 @export var heights: Array[Vector2] = []
 ## How far the banks in no man's land wind to left and right, down the map. A
 ## bank that winds shows its face, and is seen to be one; an even slope looks
 ## like level ground. It dies away toward the trenches, which stay on their
 ## shelves. No bank may rise faster than 0.79 down the map, or it hides what is behind it.
 @export var wander := 0.0
+## How far a scarp between the front lines juts out in capes, down the map. Each
+## ends in a wall that faces the camera, for there its whole height is seen;
+## behind it the edge draws back slowly, so that no wall turns away and hides
+## the ground. The walls stand clear of the rows where ways are dug (186, 305).
+@export var capes := 0.0
+## The rows where the walls begin, and how deep each is. Capes close together
+## jut out less.
+const CAPE_ROWS: Array[float] = [-420.0, -300.0, -172.0, -72.0, 92.0, 238.0, 372.0, 464.0, 596.0, 690.0, 830.0, 960.0]
+const CAPE_WALL := 22.0
 
 
 func hilly() -> bool:
@@ -62,6 +84,9 @@ func height_at(p: Vector2) -> float:
 	if wander > 0.0:
 		var room := smoothstep(lines[2] + 35.0, lines[2] + 120.0, x) * (1.0 - smoothstep(lines[3] - 120.0, lines[3] - 35.0, x))
 		x += wander * room * (0.6 * sin(p.y * 0.021 + 1.1) + 0.4 * sin(p.y * 0.047 + 4.0 + x * 0.012))
+	if capes > 0.0:
+		var out := smoothstep(lines[2] + 20.0, lines[2] + 65.0, x) * (1.0 - smoothstep(lines[3] - 80.0, lines[3] - 32.0, x))
+		x -= capes * out * _cape(p.y + 9.0 * sin(p.x * 0.045 + p.y * 0.006))
 	if x <= heights[0].x:
 		return heights[0].y
 	for i in range(1, heights.size()):
@@ -70,6 +95,30 @@ func height_at(p: Vector2) -> float:
 	return heights[-1].y
 
 
-## The highest it lies anywhere.
+## How far the edge of the scarp stands to the right at row y, 0 to 1.
+func _cape(y: float) -> float:
+	# High ground to the left juts right, and high ground to the right left.
+	var ours := heights[0].y > heights[-1].y
+	for i in range(1, CAPE_ROWS.size()):
+		if y < CAPE_ROWS[i]:
+			var from := CAPE_ROWS[i - 1]
+			var wall := smoothstep(from, from + CAPE_WALL, y)
+			var back := clampf((y - from - CAPE_WALL) / (CAPE_ROWS[i] - from - CAPE_WALL), 0.0, 1.0)
+			if ours:
+				return lerpf(_jut(i - 1), 0.0, wall) if wall < 1.0 else _jut(i) * back
+			return _jut(i) * (wall - back)
+	return 0.0
+
+
+## How far the cape before wall i juts out.
+static func _jut(i: int) -> float:
+	return minf(1.0, (CAPE_ROWS[i] - CAPE_ROWS[i - 1] - CAPE_WALL) / 108.0) * (0.82 + 0.18 * sin(i * 2.3)) if i > 0 else 0.0
+
+
+## The highest it lies anywhere, and the lowest.
 func top() -> float:
 	return heights.reduce(func(most, p): return maxf(most, p.y), 0.0)
+
+
+func bottom() -> float:
+	return heights.reduce(func(least, p): return minf(least, p.y), 0.0)

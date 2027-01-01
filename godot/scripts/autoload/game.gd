@@ -161,7 +161,7 @@ func fresh_trenches() -> Array:
 			"mgAmmo": 120, "mgCapacity": 120, "consol": 100.0, "supp": 0.0,
 			"mgClock": 0.0, "cover": 0.0, "stranded": false,
 			"wire": 100.0 if i == 2 or i == 3 else 0.0,
-			"dugout": i in [0, 1, 4, 5], "op": false, "mgJam": 0.0,
+			"dugout": i in [0, 1, 4, 5] or (i == 3 and not Config.map.caves.is_empty()), "op": false, "mgJam": 0.0,
 			"water": 0.0, "drain": false, "waterNote": 0.0,
 		})
 	return trenches

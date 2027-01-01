@@ -12,7 +12,7 @@ const PIXEL := 0.55
 const FOLDER := "res://assets/ground/"
 
 ## The materials the ground is laid with, by its shape (TrenchTerrain).
-const MATERIALS := ["dirt", "mud", "bank", "floor", "wall", "wall_side", "spoil"]
+const MATERIALS := ["dirt", "mud", "bank", "floor", "wall", "wall_side", "spoil", "chalk"]
 
 ## What lies on what, lowest first. All of it is under the men.
 const LAYER_YARD := -9
@@ -41,6 +41,8 @@ const NEARER_DOOR := 0.06
 const NEARER_STANDING := 0.15
 ## The ruined houses, wide enough for the ground to rise under them.
 const NEARER_HOUSE := 0.45
+## A cave's mouth, clear of the scarp that rises beside it.
+const NEARER_CAVE := 2.5
 
 static var _textures := {}
 

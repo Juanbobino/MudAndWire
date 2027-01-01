@@ -36,6 +36,15 @@ func _draw() -> void:
 	for i in _map.holes_field / 2:
 		var p := _at(Vector2(random.randf_range(_map.lines[2] + 40, _map.lines[3] - 40), random.randf_range(20, 500)))
 		draw_arc(p, random.randf_range(1.5, 3.0), 0, TAU, 9, Color(LINE, 0.75), 1.0, true)
+	for field in _map.wheat:
+		for i in int(field.size.x * 520.0 / 900.0):
+			var p := _at(Vector2(random.randf_range(field.position.x, field.end.x), random.randf_range(10, 510)))
+			draw_line(p, p + Vector2(1, -4), Color("#b08d3e"), 1.0, true)
+	for wood in _map.woods:
+		for i in int(minf(wood.size.x, 100.0) * 520.0 / 1500.0):
+			var p := _at(Vector2(random.randf_range(wood.position.x, minf(wood.end.x, 960.0)), random.randf_range(20, 510)))
+			draw_circle(p, 2.6, Color("#6d7548", 0.85))
+			draw_line(p, p + Vector2(0, 5), Color("#5c5a32"), 1.0, true)
 	for i in _map.trees / 2:
 		var p := _at(Vector2(random.randf_range(_map.lines[2] + 60, _map.lines[3] - 60), random.randf_range(20, 500)))
 		draw_line(p, p + Vector2(0, -6), Color("#5c5a32"), 1.2, true)
@@ -44,6 +53,9 @@ func _draw() -> void:
 		if h.y > 0.0 and h.y < 520.0:
 			var at := _at(Vector2(h.x, h.y) - Ruins.HALF)
 			draw_rect(Rect2(at, _at(Vector2(h.x, h.y) + Ruins.HALF) - at), Color("#4a3a30"))
+	for c in _map.caves:
+		if c.y > 0.0 and c.y < 520.0:
+			draw_circle(_at(c), 2.4, Color("#2f2720"))
 	if _sector.get("wet", false):
 		for i in 11:
 			var p := _at(Vector2(random.randf_range(60, 420), random.randf_range(30, 490)))

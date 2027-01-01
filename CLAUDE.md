@@ -30,6 +30,8 @@ The field is pixel art, laid piece by piece. No texture is baked into another, s
 - Each battlefield is one file, `godot/maps/*.tres` (`FieldMap`), listed in `Config.MAPS`. Do not put a map's numbers in the code.
 - **Everything is dug and drawn as if in level ground.** The height of the land is added once, in `TrenchTerrain.world()` for whatever stands on the field and in the ground shader. Never add it a second time; `level()` is the place without it, `sighted(p)` where the camera looks to have p in the middle.
 - Trenches lie on level shelves, and no bank may hide the ground behind it: `_test_maps` checks both for every map.
+- What a map has of its own (wheat, woods, caves, cobbles, chalk, cellars, capes) is set in its file (`FieldMap`) and laid by `GroundPieces._own`, `Landscape._plant_woods` and the ground shader. The town is after Arras, the wood after Belleau Wood, the plateau and the heights after the Chemin des Dames.
+- A scarp seen edge-on looks flat. Its height shows only where a wall faces the camera: that is what `capes` are for. Nothing grows or is dug on its face (`Landscape.on_scarp`).
 - Ruined houses are in the map file too (`houses`). Whoever crosses the open must go by `Ruins.way`, `around` or `toward`, or he walks through their walls.
 - What height does in the rules is in `high_ground.gd` alone, and is 1 on level ground.
 

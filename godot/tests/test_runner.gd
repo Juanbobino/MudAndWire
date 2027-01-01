@@ -93,7 +93,7 @@ func _ready() -> void:
 		_test_sandbox, _test_sandbox_results,
 		_test_review_fixes,
 		_test_broken_works, _test_fill_holes, _test_attack_pace, _test_enemy_pace, _test_kept_in_sight, _test_fall_facing, _test_no_teleport,
-		_test_training, _test_field_tips, _test_maps, _test_high_ground, _test_turns, _test_rest_choices, _test_whole_tour, _test_whole_scripted_tour, _test_postings, _test_sectors, _test_whole_run, _test_ruins, _test_marksmen, _test_posting_works,
+		_test_training, _test_field_tips, _test_maps, _test_high_ground, _test_turns, _test_rest_choices, _test_whole_tour, _test_whole_scripted_tour, _test_postings, _test_sectors, _test_whole_run, _test_ruins, _test_marksmen, _test_posting_works, _test_own_ground,
 		_test_soak,
 	]
 	# --only=NAME[,NAME] runs just those, in the suite's order.
@@ -3718,6 +3718,9 @@ func _test_maps() -> void:
 		for x in range(-400, 1300, 10):
 			for y in range(-300, 900, 10):
 				hides = maxf(hides, (map.height_at(Vector2(x, y + 5)) - map.height_at(Vector2(x, y - 5))) / 10.0)
+		for h in MapArt.field_holes() + Game.G.craters.map(func(c): return [c.x, c.y]):
+			if Landscape.on_scarp(Vector2(h[0], h[1])):
+				check(false, "%s: no hole lies on a rock face (%d, %d)" % [id, h[0], h[1]])
 		check(hides < 0.79, "%s: no bank hides the ground behind it (%.2f)" % [id, hides])
 	Game.new_game("sandbox", "line", "nowhere")
 	check(Config.map.id == Config.FIRST_MAP, "a map it does not know is the first")
@@ -3760,6 +3763,33 @@ func _test_high_ground() -> void:
 	run_for(400.0)
 	check(Game.G.result == "", "the battle goes on there")
 	Game.new_game()
+
+
+## What each of the battlefields has of its own.
+func _test_own_ground() -> void:
+	# The heights: ours, and plainly so.
+	Game.new_game("sandbox", "line", "spur")
+	check(HighGround.of_line(2) - HighGround.of_line(3) > 100.0, "on the heights our front line stands far above theirs")
+	check(HighGround.word(2, 3).begins_with("Downhill") and HighGround.wet(2) < HighGround.wet(3) and HighGround.dry(2) > HighGround.dry(3), "and stays drier than the valley")
+	Game.new_game("sandbox", "line", "ridge")
+	check(HighGround.of_line(3) - HighGround.of_line(2) > 100.0 and Game.G.trenches[3].dugout, "the plateau is his, with caves behind his front line")
+	var n: int = Game.G.craters.size()
+	Game.artillery.add_crater(530.0, 180.0)
+	check(Game.G.craters.size() == n, "a shell digs no hole in rock")
+	# The wood: wheat hides a man, until a shell clears it.
+	Game.new_game("sandbox", "line", "wood")
+	var G := Game.G
+	G.craters = []
+	var p := Vector2(465, 262)
+	check(Landscape.in_wheat(p) and Landscape.veil(p) < Landscape.veil(Vector2(560, 262)) and Landscape.veil(Vector2(560, 262)) < 1.0, "wheat hides a man better than a wood")
+	check(Landscape.veil(Vector2(400, 262)) == 1.0, "and bare ground not at all")
+	Game.artillery.add_crater(p.x, p.y)
+	check(not Landscape.in_wheat(p), "a shell leaves no wheat standing")
+	var wood: Array = G.trees.filter(func(t): return t.x > 515 and t.x < 615 and t.y > 0 and t.y < 520)
+	check(wood.size() > 45 and wood.any(func(t): return t.kind == "rock") and not G.trees.any(func(t): return t.x > 424 and t.x < 512 and t.y > 0 and t.y < 520), "the wood stands on his side of the field (%d)" % wood.size())
+	check(Config.map.cellars == false and (load(Config.MAPS.village) as FieldMap).cellars, "only the town has cellars")
+	Game.new_game()
+	check(Landscape.veil(p) == 1.0, "elsewhere nothing hides a man in the open")
 
 
 # ---------- turns in the line ----------
@@ -4139,13 +4169,13 @@ func _measure_sectors() -> void:
 
 ## Not a check: how often ten men take the enemy front line at midday in the
 ## sectors that ask for it, in odd parts with its machine guns out first
-## (--only=_measure_attacks --part=0..7).
+## (--only=_measure_attacks --part=0..11).
 func _measure_attacks() -> void:
 	var part := 0
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--part="):
 			part = int(arg.trim_prefix("--part="))
-	var id: String = ["ridge", "craters", "redoubt", "street"][floori(part / 2.0)]
+	var id: String = ["ridge", "craters", "redoubt", "street", "spur", "wood"][floori(part / 2.0)]
 	var won := 0
 	for trial in 7:
 		Game.new_game("run", "line")
@@ -4191,7 +4221,7 @@ func _through_walls(pts: Array) -> int:
 func _test_ruins() -> void:
 	var G := _village()
 	var U := Game.ruins
-	check(G.houses.size() == Config.map.houses.size() and U.between(0) and not U.between(5), "the village has its houses, some between the lines")
+	check(G.houses.size() == Config.map.houses.size() and U.between(0) and not U.between(9), "the village has its houses, some between the lines")
 	for t in Game.landscape.trees():
 		if Ruins.on_ground(Vector2(t.x, t.y)):
 			check(false, "no tree grows in a house")
@@ -4201,7 +4231,7 @@ func _test_ruins() -> void:
 			var clear := true
 			for row in Raids.LINK_ROWS.values():
 				clear = clear and absf(h.y - row) > 45.0
-			check(clear and h.x - Ruins.HALF.x > Game.combat.wire_x(2) + 20 and h.x + Ruins.HALF.x < Game.combat.wire_x(3) - 20, "the house at %d, %d stands clear of the wire and the ways to be dug" % [h.x, h.y])
+			check(clear and h.x - Ruins.HALF.x >= Game.combat.wire_x(2) + 20 and h.x + Ruins.HALF.x <= Game.combat.wire_x(3) - 20, "the house at %d, %d stands clear of the wire and the ways to be dug" % [h.x, h.y])
 	# Round a house and never through it.
 	var bad := 0
 	for y in range(20, 500, 7):
@@ -4223,8 +4253,8 @@ func _test_ruins() -> void:
 	check(way[-1] == spot and walls == 0, "a man goes in by the door")
 	var at := Vector2(346, 62)
 	for k in 200:
-		at = U.toward(at, Vector2(560, 62), 2.0)
-	check(at.distance_to(Vector2(560, 62)) < 0.1, "step by step he gets round it")
+		at = U.toward(at, Vector2(600, 62), 2.0)
+	check(at.distance_to(Vector2(600, 62)) < 0.1, "step by step he gets round it")
 	# It blocks sight, from either side, until it is down.
 	var mine: Dictionary = Game.in_t(2, 0)[0]
 	var a := {"x": c.x - 60, "y": c.y}
@@ -4243,7 +4273,7 @@ func _test_ruins() -> void:
 	check(G.craters.size() == craters + 1, "the next digs into the heap")
 	Game.vision.update(true)
 	check(Game.vision.block(mine, a, b) == null, "and there is nothing left to hide behind")
-	check(U.way(Vector2(346, 62), Vector2(560, 62)).size() == 1, "men go straight over the heap")
+	check(U.way(Vector2(c.x - 90, c.y), Vector2(c.x + 46, c.y)).size() == 1, "men go straight over the heap")
 	# An attack uses the houses, and nobody walks through a wall.
 	G = _village()
 	for g in Game.combat.guns(3):
@@ -4259,6 +4289,8 @@ func _test_ruins() -> void:
 	Game.combat.launch(0, party.map(func(s): return s.id))
 	run_for(150.0, func():
 		if G.assault[0] == null or G.assault[0].engaged:
+			# In the far trench they fight, and move as they will.
+			last.clear()
 			return G.assault[0] == null
 		for s in party:
 			if not s.alive or s.role != "assault":

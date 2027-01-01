@@ -32,6 +32,10 @@ const WIRE_SPAN := Vector2(-364.0, 873.0)
 const GRASS_FRAMES := 8
 const BAG_FRAMES := 3
 const LITTER_FRAMES := 5
+## Standing wheat (FieldMap.wheat): its clumps, and how far apart they stand.
+const WHEAT_FRAMES := 6
+const WHEAT_STEP := Vector2(7.5, 6.0)
+const CAVE_FRAMES := 2
 ## What stands in the camp: where, and how many of its picture's rows lie on
 ## the ground before that point (`below` in make_ground_textures.py). A tent's
 ## foot is `round`, so many pixels to its side and to its front: the canvas
@@ -160,6 +164,7 @@ var _draped_on := -1
 
 func _ready() -> void:
 	_add("yard", DRAPED, GroundStyle.LAYER_YARD, GroundStyle.NEARER_MARKS * 0.6)
+	_add("cobbles", DRAPED, GroundStyle.LAYER_YARD, GroundStyle.NEARER_MARKS * 0.6)
 	for kind in ["crater", "crater_wet", "pad", "scorch", "pit", "puddle"]:
 		_add(kind, DRAPED, GroundStyle.LAYER_MARKS, GroundStyle.NEARER_MARKS)
 	for kind in ["pad", "scorch", "pit", "puddle"]:
@@ -167,7 +172,7 @@ func _ready() -> void:
 	_add("shadow", DRAPED, GroundStyle.LAYER_WAYS, GroundStyle.NEARER_MARKS)
 	for kind in ["duckwalk", "stairs", "boards"]:
 		_add(kind, RIBBON, GroundStyle.LAYER_BOARDS, 0.0)
-	for kind in CAMP_PIECES.keys() + HOUSE_WALLS.keys() + ["wire", "grass", "bags", "litter"]:
+	for kind in CAMP_PIECES.keys() + HOUSE_WALLS.keys() + ["wire", "grass", "bags", "litter", "wheat", "cave"]:
 		_add(kind, STANDING, _camp_layer(kind) if kind in CAMP_PIECES or kind in HOUSE_WALLS else GroundStyle.LAYER_STANDING, 0.0)
 		var depth := ShaderMaterial.new()
 		depth.shader = Shader.new()
@@ -178,6 +183,8 @@ func _ready() -> void:
 		if kind in CAMP_PIECES or kind in HOUSE_WALLS:
 			var nearer: float = GroundStyle.NEARER_DOOR if kind.begins_with("tent") else (GroundStyle.NEARER_HOUSE if kind in HOUSE_WALLS else GroundStyle.NEARER_CAMP)
 			depth.set_shader_parameter("back", GroundStyle.facing().z * maxf(0.0, nearer - GroundStyle.NEARER_CAMP_DEPTH))
+		if kind == "cave":
+			depth.set_shader_parameter("back", GroundStyle.facing().z * (GroundStyle.NEARER_CAVE - GroundStyle.NEARER_CAMP_DEPTH))
 		_materials[kind].next_pass = depth
 
 
@@ -252,6 +259,8 @@ func refresh() -> void:
 	_lay_if("pits", [ground, TrenchTerrain.breach_version, G.craters.size()], _pits)
 	_lay_if("wire", [open, dug, G.trenches.map(func(T): return T.wireSections.map(func(v): return roundi(v / 10.0)))], _wire)
 	_lay_if("grass", open, _grass)
+	_lay_if("own", ground + [Config.map.id], _own)
+	_lay_if("wheat", open + [Config.map.id], _wheat.bind(ground + [Config.map.id]))
 	_lay_if("litter", [ground, TrenchTerrain.breach_version], _litter)
 	_lay_if("bags", [ground, G.F, G.trenches.map(func(T): return [T.get("captured", false), floorf(T.consol / 10.0)])], _bags)
 
@@ -479,7 +488,7 @@ func _shadows() -> void:
 			continue
 		var h: float = t.h
 		var reach: Vector2 = {"tree": Vector2(h * 0.42, h * 0.17), "bush": Vector2(h * 1.15, h * 0.45),
-			"snag": Vector2(14, 6), "stump": Vector2(13, 5.5), "log": Vector2(20, 7)}[t.kind]
+			"snag": Vector2(14, 6), "stump": Vector2(13, 5.5), "log": Vector2(20, 7), "rock": Vector2(8.0 + h * 0.7, 4.0 + h * 0.25)}[t.kind]
 		list.append(_drape(Vector2(t.x + 2.0, t.y + 0.8), reach))
 	_nodes.shadow.mesh = _join(list)
 
@@ -629,7 +638,7 @@ static func _ribbon(tool: SurfaceTool, line: Array, width: float, repeat: float,
 
 ## One frame of a sheet standing at p, `size` texels large, its foot in the
 ## middle of the bottom edge and its pixels in line with the ground's.
-static func _stand(tool: SurfaceTool, p: Vector2, frame: int, frames: int, size: Vector2, flip := false) -> void:
+static func _stand(tool: SurfaceTool, p: Vector2, frame: int, frames: int, size: Vector2, flip := false, nearer := GroundStyle.NEARER_STANDING) -> void:
 	var view := GroundStyle.facing()
 	var cell := PIXEL * S
 	# On the highest ground under it, so that no lip of a hole cuts it off.
@@ -639,7 +648,7 @@ static func _stand(tool: SurfaceTool, p: Vector2, frame: int, frames: int, size:
 	var foot := TrenchTerrain.world(p.x, p.y, high)
 	var u := snappedf(foot.dot(view.x) - size.x * cell / 2.0, cell)
 	var v := snappedf(foot.dot(view.y), cell)
-	var corner := view.x * u + view.y * v + view.z * (foot.dot(view.z) + GroundStyle.NEARER_STANDING)
+	var corner := view.x * u + view.y * v + view.z * (foot.dot(view.z) + nearer)
 	for c: Vector2 in [Vector2(0, 0), Vector2(1, 0), Vector2(1, 1), Vector2(0, 0), Vector2(1, 1), Vector2(0, 1)]:
 		tool.set_uv(Vector2((frame + (1.0 - c.x if flip else c.x)) / frames, 1.0 - c.y))
 		tool.add_vertex(corner + view.x * c.x * size.x * cell + view.y * c.y * size.y * cell)
@@ -707,6 +716,81 @@ func _grass() -> void:
 		if absf(TrenchTerrain.hole_dip(g[0])) < 0.4 and not Ruins.on_ground(g[0], Vector2(6, 6)):
 			_stand(tool, g[0], g[1], GRASS_FRAMES, size)
 	_nodes.grass.mesh = tool.commit()
+
+
+## What only some battlefields have: paved streets and caves.
+func _own() -> void:
+	var map := Config.map
+	_nodes.cobbles.mesh = _join(map.cobbles.map(func(at): return _drape(at, _reach("cobbles"), fposmod(at.x + at.y, 3.0) * 0.04 - 0.04)))
+	var tool := _tool()
+	var size := _frame("cave", CAVE_FRAMES)
+	for i in map.caves.size():
+		_stand(tool, map.caves[i], i % CAVE_FRAMES, CAVE_FRAMES, size, false, GroundStyle.NEARER_CAVE)
+	_nodes.cave.mesh = tool.commit()
+
+
+var _stalks := []
+
+
+## The wheat. A shell hole and its lip stand bare; nothing else moves when a
+## shell falls, so each clump is worked out once and the rest only picked.
+func _wheat(ground: Array) -> void:
+	var spots := wheat_spots()
+	if spots.is_empty():
+		_nodes.wheat.mesh = null
+		return
+	if _keys.get("stalks") != hash(ground):
+		_keys.stalks = hash(ground)
+		var tool := _tool()
+		var size := _frame("wheat", WHEAT_FRAMES)
+		for w in spots:
+			_stand(tool, w[0], w[1], WHEAT_FRAMES, size)
+		_stalks = tool.commit_to_arrays()
+	var all: PackedVector3Array = _stalks[Mesh.ARRAY_VERTEX]
+	var uvs: PackedVector2Array = _stalks[Mesh.ARRAY_TEX_UV]
+	var v := PackedVector3Array()
+	var uv := PackedVector2Array()
+	for i in spots.size():
+		if absf(TrenchTerrain.hole_dip(spots[i][0])) < 0.25:
+			v.append_array(all.slice(i * 6, i * 6 + 6))
+			uv.append_array(uvs.slice(i * 6, i * 6 + 6))
+	var mesh := ArrayMesh.new()
+	if not v.is_empty():
+		var arrays := []
+		arrays.resize(Mesh.ARRAY_MAX)
+		arrays[Mesh.ARRAY_VERTEX] = v
+		arrays[Mesh.ARRAY_TEX_UV] = uv
+		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	_nodes.wheat.mesh = mesh
+
+
+static var _wheat_spots: Array = []
+static var _wheat_of := ""
+
+
+## Where the wheat of the map in play grows, [point, frame], back to front.
+static func wheat_spots() -> Array:
+	if _wheat_of == Config.map.id:
+		return _wheat_spots
+	_wheat_of = Config.map.id
+	_wheat_spots = []
+	var random := RandomNumberGenerator.new()
+	random.seed = 1918
+	var thin := FastNoiseLite.new()
+	thin.seed = 6
+	thin.frequency = 0.017
+	for field: Rect2 in Config.map.wheat:
+		for j in int(field.size.y / WHEAT_STEP.y):
+			for i in int(field.size.x / WHEAT_STEP.x):
+				var p := field.position + (Vector2(i, j) + Vector2(random.randf_range(0.1, 0.9), random.randf_range(0.2, 0.8))) * WHEAT_STEP
+				var thick := thin.get_noise_2dv(p)
+				# Trodden down in places, and thinning out toward the edges.
+				var edge := minf(p.x - field.position.x, field.end.x - p.x)
+				if thick < -0.3 or random.randf() > 0.5 + edge / 14.0 or Landscape._near_works(p, 24.0):
+					continue
+				_wheat_spots.append([p, random.randi() % 4 if thick > -0.17 else 4 + random.randi() % 2])
+	_wheat_spots.sort_custom(func(a, b): return a[0].y < b[0].y)
+	return _wheat_spots
 
 
 static var _grass_spots: Array = []

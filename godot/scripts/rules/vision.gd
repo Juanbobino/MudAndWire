@@ -383,7 +383,8 @@ func sight_range(s: Dictionary, target_point: Variant = null) -> float:
 	var night := NIGHT if Game.is_night() and not lit else 1.0
 	var post := POST if main >= 0 and G.trenches[main].op else 1.0
 	var height := 1.0 if target_point == null else HighGround.sight(Vector2(p.x, p.y), Vector2(target_point.x, target_point.y))
-	return float(s.get("visionRange", SIGHT)) * night * (RAIN if Game.is_rain() else 1.0) * (1.0 - FOG * G.fog) * post * height
+	return float(s.get("visionRange", SIGHT)) * night * (RAIN if Game.is_rain() else 1.0) * (1.0 - FOG * G.fog) * post * height \
+		* (1.0 if target_point == null else Landscape.veil(Vector2(target_point.x, target_point.y)))
 
 
 func _engaged(a: Dictionary, b: Dictionary, pa: Dictionary, pb: Dictionary) -> bool:

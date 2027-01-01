@@ -18,6 +18,8 @@ const BROKEN := 60.0
 ## What a shell of ours and of theirs does to it, and how near one must fall.
 const SHELL := [50.0, 35.0]
 const SHELL_REACH := 10.0
+## What a cellar leaves of the chance that a shell on the house hits a man in it.
+const CELLAR := 0.5
 ## How much of the usual chance a shot has at a man inside: walls standing,
 ## broken down.
 const COVER := [0.12, 0.2]
@@ -125,7 +127,7 @@ func struck(x: float, y: float, side: int) -> bool:
 		if post != null:
 			for id in post.ids.duplicate():
 				var s = Game.by_id(id)
-				if s != null and Game.rng.randf() < (0.65 if fallen else 0.4):
+				if s != null and Game.rng.randf() < (0.65 if fallen else 0.4) * (CELLAR if Config.map.cellars else 1.0):
 					var p := Game.pos_of(s)
 					Game.combat.casualty(s, p.x, p.y, "in a shelled house")
 			post.ids = post.ids.filter(func(id): return Game.by_id(id).alive and Game.by_id(id).role == "marksman")

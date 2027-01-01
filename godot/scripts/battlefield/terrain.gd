@@ -26,6 +26,11 @@ const RELIEF_PIXELS := 4
 const LIFT := S / 0.6156615
 const RAMPS: Array[String] = ["M65 470L22 470 0 480 -36 480", "M65 80L22 80 0 90 -36 90"]
 
+## How far the sun's shadow of a bank reaches (map units), and how steeply the
+## light falls: a scarp of 100 lays a shadow some 115 long at its foot.
+const SHADOW_REACH := 150.0
+const SHADOW_FALL := 0.85
+
 ## The ground's shape and light, for the ground itself and for everything that
 ## lies on it (GroundPieces): both put the same grid points (grid_vertices,
 ## grid_colours) through the same sums, so what lies on the ground follows it
@@ -72,6 +77,8 @@ varying vec2 slope_v;
 varying float steep;
 // How high it lies, and which way it rises.
 varying vec3 lies;
+// How deep it lies in the shadow of a bank.
+varying float dusk;
 varying float loose;
 void vertex() {
 	map = VERTEX.xz / map_scale;
@@ -161,15 +168,16 @@ void vertex() {
 	}
 	// Everything above was worked out as on level ground: what the earth is made
 	// of goes by the works. Now all of it is set on the land.
-	vec3 land = vec3(0.0);
+	vec4 land = vec4(0.0);
 	if (hilly) {
 		ivec2 at = clamp(ivec2(round((map - hill_from) / hill_step)), ivec2(0), textureSize(hill_map, 0) - 1);
-		land = texelFetch(hill_map, at, 0).rgb;
+		land = texelFetch(hill_map, at, 0);
 	}
 	VERTEX.y = (h + land.r) * lift;
 	slope_v = slope;
 	steep = length(land.gb);
-	lies = land;
+	lies = land.rgb;
+	dusk = land.a;
 	cam = vec2(dot(VERTEX, cam_right), dot(VERTEX, cam_up));
 	VERTEX += cam_out * nearer;
 	// Light from the upper left of the field, as the original's relief.
@@ -192,28 +200,50 @@ uniform sampler2D tex_floor : filter_nearest_mipmap, repeat_enable;
 uniform sampler2D tex_wall : filter_nearest_mipmap, repeat_enable;
 uniform sampler2D tex_wall_side : filter_nearest_mipmap, repeat_enable;
 uniform sampler2D tex_spoil : filter_nearest_mipmap, repeat_enable;
+uniform sampler2D tex_chalk : filter_nearest_mipmap, repeat_enable;
+// How white the earth is under the turf (FieldMap.chalk), and how high the land
+// lies from its foot to its top.
+uniform float chalk = 0.0;
+uniform vec2 land_span = vec2(0.0, 1.0);
 uniform float pixel = 0.55;
 vec3 lay(sampler2D tex, vec2 at, float lod) {
 	return textureLod(tex, at / pixel / vec2(textureSize(tex, 0)), lod).rgb;
 }
 // The earth at a spot on the map: its height, how open, slope, light and how
-// broken it is there; `lie` is where the broad patches fall, `wet_k` the mud.
-vec3 pixel_ground(vec2 m, float h, float o, vec2 g, float l, float torn, float bare, float lie, float wet_k, float lod) {
+// broken it is there; `set` how high the land lies, which way it rises and how
+// deep in shadow; `lie` is where the broad patches fall, `wet_k` the mud.
+vec3 pixel_ground(vec2 m, float h, float o, vec2 g, float l, float torn, float bare, float lie, float wet_k, vec4 set, float lod) {
 	vec2 spot = floor(m / pixel);
 	// Edges between one earth and another are ragged, in clods.
 	float rag = soft(m / 3.1) - 0.5;
 	vec3 c;
 	if (torn + rag * 0.16 > 0.2) {
-		// Works blown in: loose earth, darker the deeper it lies.
+		// Works blown in: loose earth, darker the deeper it set.
 		c = lay(tex_spoil, m, lod) * (h < -9.0 + rag * 5.0 ? 0.72 : (h < -4.0 + rag * 5.0 ? 0.86 : 1.0));
 	} else if (o + rag * 0.4 > 0.8 && bare + rag * 0.2 > 0.34) {
 		// A bank in the land: its face stands bare and dark as a trench's wall
 		// does, with loose earth along its crest and its foot.
 		if (bare + rag * 0.3 > 0.56) {
-			c = abs(lies.y) > abs(lies.z) * 1.2 ? lay(tex_wall_side, vec2(m.y, -lies.x), lod) : lay(tex_wall, vec2(m.x, -lies.x), lod);
+			c = abs(set.y) > abs(set.z) * 1.2 ? lay(tex_wall_side, vec2(m.y, -set.x), lod) : lay(tex_wall, vec2(m.x, -set.x), lod);
 			c = mix(c, lay(tex_spoil, m, lod), 0.45);
+			if (chalk > 0.0) {
+				// Limestone: its beds lie level, so they run along the scarp.
+				// Each stands out as a ledge, its top in the light, its foot dark.
+				float along = (abs(set.y) > abs(set.z) ? m.y : m.x);
+				float up = set.x / 17.0 + (soft(vec2(along / 23.0, floor(set.x / 17.0) * 3.7)) - 0.5) * 0.9 + rag * 0.12;
+				float bed = fract(up);
+				vec3 beds = lay(tex_chalk, vec2(along * 0.8, floor(up) * 11.0 - bed * 7.0), lod);
+				float lit = step(0.0, set.y);
+				beds *= bed > 0.8 ? 1.16 : (bed < 0.2 ? 0.52 : (bed < 0.36 ? 0.76 : 0.96));
+				// Cracks down through a bed.
+				beds *= abs(fract(along / 19.0 + hash(vec2(floor(up), 3.0)) + rag * 0.05) - 0.5) < 0.025 ? 0.62 : 1.0;
+				c = mix(c, beds * mix(1.02, 1.06, lit), chalk * 0.94);
+			}
 		} else {
 			c = lay(tex_bank, m, lod);
+			c = mix(c, lay(tex_chalk, m, lod), chalk * step(0.35, soft(m / 9.0) + rag * 0.3) * 0.6);
+			// The lip of a scarp, where the rock breaks out of the turf.
+			c = mix(c, lay(tex_chalk, m, lod) * 1.2, chalk * step(0.42, bare + rag * 0.15) * 0.8 * smoothstep(0.55, 0.75, (set.x - land_span.x) / (land_span.y - land_span.x)));
 		}
 	} else if (o + rag * 0.4 > 0.8) {
 		// Open ground: two lays of the same dirt, neither in step with the
@@ -225,12 +255,22 @@ vec3 pixel_ground(vec2 m, float h, float o, vec2 g, float l, float torn, float b
 		}
 	} else if (h > -0.8 + rag * 1.6) {
 		c = lay(tex_bank, m, lod);
+		// Chalk thrown up with the earth when the trench was dug.
+		c = mix(c, lay(tex_chalk, m, lod), chalk * step(0.52, soft(m / 7.0) + rag * 0.4) * 0.6);
 	} else if (h < -13.2) {
 		c = lay(tex_floor, m, lod);
 	} else {
 		c = abs(g.x) > abs(g.y) * 1.2 ? lay(tex_wall_side, vec2(m.y, -h), lod) : lay(tex_wall, vec2(m.x, -h), lod);
 	}
+	if (hilly) {
+		// The valley damp and dark, the heights dry and pale; and what lies in
+		// the shadow of a bank.
+		c *= mix(0.78, 1.07, smoothstep(land_span.x, land_span.y, set.x));
+		// Rock throws back the light: the face itself stays pale.
+		c *= 1.0 - 0.5 * (1.0 - 0.95 * chalk * smoothstep(0.3, 0.6, bare)) * floor(clamp(set.w + rag * 0.25, 0.0, 1.0) * 4.0 + 0.5) / 4.0;
+	}
 	// The light on slopes in few tones, their edges broken up pixel by pixel.
+	l = mix(l, max(l, 0.9), chalk * smoothstep(0.4, 0.7, bare) * 0.9);
 	float tone = floor(l * 9.0 + 0.5 + (hash(spot) - 0.5) * 0.35) / 9.0;
 	return c * tone;
 }
@@ -246,6 +286,10 @@ void fragment() {
 	vec2 my = dFdy(map);
 	vec4 kx = dFdx(vec4(works_h, open_k, shade, loose));
 	vec4 ky = dFdy(vec4(works_h, open_k, shade, loose));
+	vec4 set = vec4(lies, dusk);
+	vec4 sx = dFdx(set);
+	vec4 sy = dFdy(set);
+	vec2 sb = vec2(dFdx(steep), dFdy(steep));
 	vec2 gx = dFdx(slope_v);
 	vec2 gy = dFdy(slope_v);
 	float lie = soft(map / 47.0);
@@ -258,7 +302,7 @@ void fragment() {
 	for (int i = 0; i < 4; i++) {
 		if (share[i] > 0.02) {
 			vec4 k = vec4(works_h, open_k, shade, loose) + kx * off[i].x + ky * off[i].y;
-			c += share[i] * pixel_ground(map + mx * off[i].x + my * off[i].y, k.x, k.y, slope_v + gx * off[i].x + gy * off[i].y, k.z, k.w, steep, lie, wet_k, lod);
+			c += share[i] * pixel_ground(map + mx * off[i].x + my * off[i].y, k.x, k.y, slope_v + gx * off[i].x + gy * off[i].y, k.z, k.w, steep + dot(sb, off[i]), lie, wet_k, set + sx * off[i].x + sy * off[i].y, lod);
 			whole += share[i];
 		}
 	}
@@ -451,6 +495,11 @@ static func _build_hills() -> void:
 			data[k * 4] = hills[k]
 			data[k * 4 + 1] = (hills[j * nx + mini(nx - 1, i + 1)] - hills[j * nx + maxi(0, i - 1)]) / (STEP * 2)
 			data[k * 4 + 2] = (hills[mini(ny - 1, j + 1) * nx + i] - hills[maxi(0, j - 1) * nx + i]) / (STEP * 2)
+			# Whether the land to the left, where the light comes from, stands in it.
+			var over := 0.0
+			for d in range(2, int(SHADOW_REACH / STEP), 2):
+				over = maxf(over, hills[maxi(0, j - d / 3) * nx + maxi(0, i - d)] - hills[k] - d * STEP * SHADOW_FALL)
+			data[k * 4 + 3] = clampf(over / 14.0, 0.0, 1.0)
 	hill_picture = ImageTexture.create_from_image(Image.create_from_data(nx, ny, false, Image.FORMAT_RGBAF, data.to_byte_array()))
 
 
