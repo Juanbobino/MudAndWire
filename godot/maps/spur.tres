@@ -15,4 +15,5 @@ holes_ours = 6
 holes_theirs = 8
 trees = 14
 chalk = 1.0
-heights = Array[Vector2]([Vector2(100, 0), Vector2(168, 7), Vector2(242, 7), Vector2(288, 13), Vector2(367, 13), Vector2(712, -42), Vector2(800, -42), Vector2(840, -48), Vector2(912, -48), Vector2(980, -53), Vector2(1500, -55)])
+heights = Array[Vector2]([Vector2(100, 0), Vector2(168, 10), Vector2(242, 10), Vector2(288, 20), Vector2(367, 20), Vector2(712, -64), Vector2(800, -64), Vector2(840, -72), Vector2(912, -72), Vector2(980, -79), Vector2(1500, -82)])
+folds = 8.0

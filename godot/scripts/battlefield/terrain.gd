@@ -66,6 +66,8 @@ varying float stand;
 varying float wet_sheet;
 // How strongly slopes catch the light or fall into shadow.
 uniform float shade_gain = 1.9;
+// The same for the land itself, whose slopes are long and gentle.
+uniform float land_gain = 4.2;
 varying vec2 map;
 varying float shade;
 // How high the works stand here before shell holes, how open the ground is,
@@ -181,7 +183,7 @@ void vertex() {
 	cam = vec2(dot(VERTEX, cam_right), dot(VERTEX, cam_up));
 	VERTEX += cam_out * nearer;
 	// Light from the upper left of the field, as the original's relief.
-	vec2 g = (slope + land.gb) * shade_gain;
+	vec2 g = slope * shade_gain + land.gb * land_gain;
 	shade = clamp(0.45 + 0.55 * (0.45 * g.x + 0.55 * g.y + 0.7) / (0.7 * length(vec3(g, 1.0))), 0.66, 1.12);
 }
 "
@@ -220,10 +222,10 @@ vec3 pixel_ground(vec2 m, float h, float o, vec2 g, float l, float torn, float b
 	if (torn + rag * 0.16 > 0.2) {
 		// Works blown in: loose earth, darker the deeper it set.
 		c = lay(tex_spoil, m, lod) * (h < -9.0 + rag * 5.0 ? 0.72 : (h < -4.0 + rag * 5.0 ? 0.86 : 1.0));
-	} else if (o + rag * 0.4 > 0.8 && bare + rag * 0.2 > 0.34) {
+	} else if (o + rag * 0.4 > 0.8 && bare + rag * 0.2 > 0.72) {
 		// A bank in the land: its face stands bare and dark as a trench's wall
 		// does, with loose earth along its crest and its foot.
-		if (bare + rag * 0.3 > 0.56) {
+		if (bare + rag * 0.3 > 0.9) {
 			c = abs(set.y) > abs(set.z) * 1.2 ? lay(tex_wall_side, vec2(m.y, -set.x), lod) : lay(tex_wall, vec2(m.x, -set.x), lod);
 			c = mix(c, lay(tex_spoil, m, lod), 0.45);
 		} else {
@@ -237,6 +239,15 @@ vec3 pixel_ground(vec2 m, float h, float o, vec2 g, float l, float torn, float b
 		c = patch_k > 0.5 ? lay(tex_dirt, m, lod) : lay(tex_dirt, m.yx + vec2(37.3, 71.9), lod);
 		if (wet_k + rag * 0.4 > 0.72) {
 			c = lay(tex_mud, m, lod);
+		}
+		// Low steps where the earth has crept down a hillside, as on chalk
+		// downs: each follows one height, so together they show how it lies.
+		if (hilly && bare + rag * 0.05 > 0.2) {
+			float up = set.x / 9.0 + (soft(m / 19.0) - 0.5) * 0.5 + rag * 0.16;
+			float bed = fract(up);
+			if (soft(vec2(floor(up) * 7.3, 0.0) + m / 41.0) > 0.36) {
+				c = bed < 0.13 ? c * 0.66 : (bed < 0.3 ? mix(lay(tex_bank, m, lod), c, 0.35) * 1.08 : c);
+			}
 		}
 	} else if (h > -0.8 + rag * 1.6) {
 		c = lay(tex_bank, m, lod);

@@ -3721,8 +3721,9 @@ func _test_maps() -> void:
 		# The land rises steadily: men walk up it.
 		var steep := 0.0
 		for x in range(-400, 1300, 5):
-			steep = maxf(steep, absf(map.height_at(Vector2(x + 5, 260)) - map.height_at(Vector2(x, 260))) / 5.0)
-		check(steep < 0.3, "%s: nowhere is the land too steep to walk up (%.2f)" % [id, steep])
+			for y in range(0, 520, 20):
+				steep = maxf(steep, absf(map.height_at(Vector2(x + 5, y)) - map.height_at(Vector2(x, y))) / 5.0)
+		check(steep < 0.4, "%s: nowhere is the land too steep to walk up (%.2f)" % [id, steep])
 		# The wire keeps its distance from a line that bends, and every line meets its connections.
 		for t in [2, 3]:
 			for y in [80.0, 177.0, 372.0, 470.0]:
@@ -3779,10 +3780,10 @@ func _test_high_ground() -> void:
 func _test_own_ground() -> void:
 	# The heights: ours, and plainly so.
 	Game.new_game("sandbox", "line", "spur")
-	check(HighGround.of_line(2) - HighGround.of_line(3) > 45.0, "on the heights our front line stands well above theirs")
+	check(HighGround.of_line(2) - HighGround.of_line(3) > 75.0, "on the heights our front line stands well above theirs")
 	check(HighGround.word(2, 3).begins_with("Downhill") and HighGround.wet(2) < HighGround.wet(3) and HighGround.dry(2) > HighGround.dry(3), "and stays drier than the valley")
 	Game.new_game("sandbox", "line", "ridge")
-	check(HighGround.of_line(3) - HighGround.of_line(2) > 45.0, "the plateau is his")
+	check(HighGround.of_line(3) - HighGround.of_line(2) > 75.0, "the plateau is his")
 	# The wood: trees over the whole field, and everybody is harder to see.
 	Game.new_game("sandbox", "line", "wood")
 	var G := Game.G

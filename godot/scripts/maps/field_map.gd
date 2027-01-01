@@ -62,6 +62,10 @@ extends Resource
 ## height round it. None at all: level ground. The camp must lie at 0;
 ## the land beyond may fall below it.
 @export var heights: Array[Vector2] = []
+## How deep the folds are that run down the slope between the front lines, up and
+## down from its steady rise. Seen from the side an even slope looks flat; its
+## folds turn to the light and away from it, and show it. Trenches stay level.
+@export var folds := 0.0
 
 
 ## How far trench t has bent from its straight course at row y. Nothing where
@@ -116,7 +120,18 @@ func hilly() -> bool:
 func height_at(p: Vector2) -> float:
 	if heights.is_empty():
 		return 0.0
-	var x := p.x
+	return _rise(p.x) + _fold(p)
+
+
+func _fold(p: Vector2) -> float:
+	if folds == 0.0:
+		return 0.0
+	var open := smoothstep(lines[2] + 42.0, lines[2] + 170.0, p.x) * (1.0 - smoothstep(lines[3] - 170.0, lines[3] - 42.0, p.x))
+	var y := p.y + 0.22 * p.x
+	return folds * open * (0.62 * sin(y * 0.037 + 0.6) + 0.38 * sin(y * 0.0613 + 2.4 + p.x * 0.006))
+
+
+func _rise(x: float) -> float:
 	if x <= heights[0].x:
 		return heights[0].y
 	for i in range(1, heights.size()):
