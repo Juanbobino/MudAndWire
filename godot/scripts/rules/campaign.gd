@@ -253,9 +253,10 @@ func start_week() -> void:
 	}
 	var idx := clampi(G.F, 0, 2)
 	if G.trenches[idx].upgrade < 3 and Game.rng.randf() < 0.35:
+		var W: Dictionary = Game.duties.work("upgrade")
 		G.week.objectives.append({"type": "upgrade", "target": idx, "level": G.trenches[idx].upgrade + 1,
 			"title": "Reinforce the " + Config.TN[idx],
-			"detail": "Complete one trench upgrade on the %s before the relief. Work takes 120 seconds and costs 8 munitions plus 5 rations." % Config.TN[idx],
+			"detail": "Complete one trench upgrade on the %s before the relief. Work takes %d seconds and costs %d munitions plus %d rations." % [Config.TN[idx], W.dur, W.ammo, W.rations],
 			"reward": {"ammo": 5, "morale": 2}, "rewardText": "+5 munitions · +2 morale", "status": "active"})
 	if Game.postings.on() and not Game.postings.sector().is_empty():
 		# The sector's task comes first, in place of the order it repeats.

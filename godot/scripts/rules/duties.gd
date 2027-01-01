@@ -492,11 +492,15 @@ func gun_count(t: int) -> int:
 	return Game.combat.guns(t).size()
 
 
-## A trench work as this company does it: pioneers are quicker and sparing (Postings).
+## A trench work as this company does it: quicker in a run, and quicker and
+## more sparing still with pioneers (Postings).
 func work(type: String) -> Dictionary:
-	if not Game.postings.has("pioneers"):
+	if not Game.postings.on():
 		return WORKS[type]
 	var W: Dictionary = WORKS[type].duplicate()
+	Game.postings.quick_work(type, W)
+	if not Game.postings.has("pioneers"):
+		return W
 	W.dur = roundi(W.dur * 2.0 / 3.0)
 	W.ammo = ceili(W.ammo * 2.0 / 3.0)
 	return W
@@ -578,7 +582,7 @@ func start_trench_work(type: String, idx: int) -> bool:
 		G.selection.erase(x.id)
 	T.project = {
 		"type": type, "arrivesAt": arrives, "endsAt": arrives + W.dur,
-		"workerIds": crew.map(func(x): return x.id), "level": T.upgrade + 1,
+		"workerIds": crew.map(func(x): return x.id), "level": mini(3, T.upgrade + Game.postings.upgrade_levels()),
 	}
 	Game.msg("A working party of %d walks to the work site in the %s. %s takes %d seconds after arrival. The party will walk back when finished." % [
 		W.men, Game.tn(idx), W.name, W.dur])

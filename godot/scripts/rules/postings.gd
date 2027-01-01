@@ -88,6 +88,11 @@ const TASKS := {
 ## Works that count toward the next front line, and how many make a level.
 const LASTING_WORKS := ["upgrade", "dugout", "op", "drain", "mgBuild"]
 const WORKS_A_LEVEL := 2
+## A posting is four days, and its trenches are left behind: works take half the
+## time there (all but the repairs, whose time goes into filling shell holes),
+## and an upgrade raises a trench by two levels at once.
+const WORK_TIME := 0.5
+const UPGRADE_LEVELS := 2
 const MOST_LEVELS := 2
 ## What each posting after the first adds to the enemy.
 const LATER_MEN := 2
@@ -464,6 +469,19 @@ func step() -> void:
 
 
 # ---------- what the battle reports ----------
+
+## A trench work as it is done in a run.
+func quick_work(type: String, W: Dictionary) -> void:
+	if type != "repair":
+		W.dur = roundi(W.dur * WORK_TIME)
+	if type == "upgrade":
+		W.note = "Raises the trench two levels at once, up to level 3. Each level cuts shell damage by 12%."
+
+
+## Levels one upgrade gives a trench.
+func upgrade_levels() -> int:
+	return UPGRADE_LEVELS if on() else 1
+
 
 ## A work finished in one of our trenches (Duties.complete_work).
 func on_work(type: String) -> void:

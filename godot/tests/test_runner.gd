@@ -93,7 +93,7 @@ func _ready() -> void:
 		_test_sandbox, _test_sandbox_results,
 		_test_review_fixes,
 		_test_broken_works, _test_fill_holes, _test_attack_pace, _test_enemy_pace, _test_kept_in_sight, _test_fall_facing, _test_no_teleport,
-		_test_training, _test_field_tips, _test_maps, _test_high_ground, _test_turns, _test_rest_choices, _test_whole_tour, _test_whole_scripted_tour, _test_postings, _test_sectors, _test_whole_run, _test_ruins, _test_marksmen,
+		_test_training, _test_field_tips, _test_maps, _test_high_ground, _test_turns, _test_rest_choices, _test_whole_tour, _test_whole_scripted_tour, _test_postings, _test_sectors, _test_whole_run, _test_ruins, _test_marksmen, _test_posting_works,
 		_test_soak,
 	]
 	# --only=NAME[,NAME] runs just those, in the suite's order.
@@ -4009,7 +4009,7 @@ func _test_postings() -> void:
 	check(Game.by_id(ids[0]).xp == 2 and G.standing > 60.0, "with what they learned, and the captain's standing")
 	check(not G.trenches[2].drain and G.trenches[2].upgrade == 1 and G.trenches[2].water == 0.0, "the works stay behind, but two of them raise the next front line")
 	check(Game.combat.guns(2).size() == 2 and G.sides[0].shellCapacity == 18 and G.sides[0].shells == 18, "what lasts is there again")
-	check(Game.duties.work("upgrade").dur == 80 and Duties.WORKS.upgrade.dur == 120, "pioneers work faster")
+	check(Game.duties.work("upgrade").dur == 40 and Duties.WORKS.upgrade.dur == 120, "pioneers work faster")
 	check(G.trenches[3].upgrade == 1 and G.men.all(func(s): return s.side == 1 or (s.t >= 0 and s.t <= 2)), "a later enemy is stronger, and every man has a place")
 	run_for(30.0)
 	# The enemy breaks: the posting is over, not the run.
@@ -4041,6 +4041,28 @@ func _test_postings() -> void:
 func _posted_anew(sector: String, kit: Array = []) -> Dictionary:
 	Game.new_game("run", "line")
 	return _posted(sector, kit)
+
+
+## A posting is short: an upgrade there is done in a minute, and is worth two levels.
+func _test_posting_works() -> void:
+	Game.new_game("campaign", "line")
+	check(Game.duties.work("upgrade").dur == 120.0 and Game.postings.upgrade_levels() == 1, "in the tour an upgrade is what it was")
+	var G := _posted_anew("wood", ["stores"])
+	G.ai.timer = 1e6
+	G.nextHQOrder = 1e6
+	G.nextShell = 1e6
+	var D := Game.duties
+	check(D.work("upgrade").dur == 60 and D.work("dugout").dur == 75, "in a run works take half the time")
+	check(D.work("repair").dur == 60.0, "but for the repairs, which fill shell holes meanwhile")
+	for goal in [2, 3]:
+		# The last party walks back first.
+		run_for(60.0, func(): return D.work_block("upgrade", 1) == "")
+		check(D.start_trench_work("upgrade", 1), "an upgrade is begun (%s)" % D.work_block("upgrade", 1))
+		check(G.trenches[1].project.level == goal, "toward level %d" % goal)
+		run_for(120.0, func(): return G.trenches[1].project == null)
+		check(G.trenches[1].upgrade == goal, "the trench stands at level %d" % goal)
+	check(D.work_block("upgrade", 1) == "Maximum level reached", "and that is as strong as it gets")
+	check(G.run.works == 2 and Game.postings.levels_earned() == 1, "the two count for the next front line")
 
 
 ## Every sector is laid as described, and runs.
@@ -4278,16 +4300,21 @@ func _test_marksmen() -> void:
 	check(p.phase == "in" and U.inside(p.at[man.id]) == 0, "he is in the house")
 	G.dayMinute = 600.0
 	G.dayCount += 1
-	var enemies: int = Game.in_t(3, 1).size()
+	# Counted by man: another may step into a place at once.
+	var enemies: Array = Game.in_t(3, 1)
+	var lost := func() -> bool: return enemies.any(func(x): return not x.alive or x.wounded or x.t != 3)
 	var before: float = man.rounds
 	man.rounds = 60
 	for k in 40:
 		p.clock = 0.0
 		p.shots = 0
-		run_for(1.5)
-		if Game.in_t(3, 1).size() < enemies:
+		# So many shots would bring the guns down on him.
+		run_for(1.5, func():
+			G.shells = []
+			return false)
+		if lost.call():
 			break
-	check(Game.in_t(3, 1).size() < enemies, "his fire tells on their front line")
+	check(lost.call(), "his fire tells on their front line")
 	check(man.rounds < 60 and before > 0, "and uses his rounds")
 	G.houses[0].hp = 100.0
 	G.dayMinute = 1330.0
