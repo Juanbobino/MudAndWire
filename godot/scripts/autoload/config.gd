@@ -10,6 +10,7 @@ const MAPS := {
 	"ridge": "res://maps/ridge.tres",
 	"spur": "res://maps/spur.tres",
 	"wood": "res://maps/wood.tres",
+	"fields": "res://maps/fields.tres",
 	"craters": "res://maps/craters.tres",
 	"village": "res://maps/village.tres",
 }

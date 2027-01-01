@@ -257,7 +257,7 @@ func refresh() -> void:
 	_lay_if("wire", [open, dug, G.trenches.map(func(T): return T.wireSections.map(func(v): return roundi(v / 10.0)))], _wire)
 	_lay_if("grass", open + [Config.map.id], _grass)
 	_lay_if("own", ground + [Config.map.id], _own)
-	_lay_if("wheat", open + [Config.map.id], _wheat.bind(ground + [Config.map.id]))
+	_lay_if("wheat", open + [Config.map.id], _wheat)
 	_lay_if("litter", [ground, TrenchTerrain.breach_version], _litter)
 	_lay_if("bags", [ground, G.F, G.trenches.map(func(T): return [T.get("captured", false), floorf(T.consol / 10.0)])], _bags)
 
@@ -722,37 +722,62 @@ func _own() -> void:
 
 
 var _stalks := []
+var _stalks_of := ""
+## The same with what has been cleared taken out; which clumps those are; and
+## the ground and the holes it was done for.
+var _stubble := []
+var _bare := PackedByteArray()
+var _wheat_ground := -1
+var _wheat_holes := {}
 
 
-## The wheat. A shell hole and its lip stand bare; nothing else moves when a
-## shell falls, so each clump is worked out once and the rest only picked.
-func _wheat(ground: Array) -> void:
+## The wheat. Shell holes and whatever is dug stand bare; open ground does not
+## change otherwise, so each clump is worked out once for a map and then only picked.
+func _wheat() -> void:
 	var spots := wheat_spots()
 	if spots.is_empty():
 		_nodes.wheat.mesh = null
 		return
-	if _keys.get("stalks") != hash(ground):
-		_keys.stalks = hash(ground)
+	if _stalks_of != Config.map.id:
+		_stalks_of = Config.map.id
 		var tool := _tool()
 		var size := _frame("wheat", WHEAT_FRAMES)
 		for w in spots:
 			_stand(tool, w[0], w[1], WHEAT_FRAMES, size)
 		_stalks = tool.commit_to_arrays()
-	var all: PackedVector3Array = _stalks[Mesh.ARRAY_VERTEX]
-	var uvs: PackedVector2Array = _stalks[Mesh.ARRAY_TEX_UV]
-	var v := PackedVector3Array()
-	var uv := PackedVector2Array()
+		_bare = PackedByteArray()
+	# Whatever was dug or filled in changes more than one place: look again at
+	# them all. A new shell hole clears only what stands in it.
+	var fresh: Array = Array(TrenchTerrain.holes).filter(func(h): return not _wheat_holes.has(h))
+	var again := _bare.size() != spots.size() or _wheat_ground != TrenchTerrain.version \
+		or TrenchTerrain.holes.size() != _wheat_holes.size() + fresh.size()
+	if again:
+		_bare.resize(spots.size())
+		_stubble = _stalks.duplicate()
+		_wheat_ground = TrenchTerrain.version
+	_wheat_holes.clear()
+	for h in TrenchTerrain.holes:
+		_wheat_holes[h] = true
+	var v: PackedVector3Array = _stubble[Mesh.ARRAY_VERTEX]
 	for i in spots.size():
-		if absf(TrenchTerrain.hole_dip(spots[i][0])) < 0.25:
-			v.append_array(all.slice(i * 6, i * 6 + 6))
-			uv.append_array(uvs.slice(i * 6, i * 6 + 6))
+		var p: Vector2 = spots[i][0]
+		var gone := false
+		if again:
+			gone = TrenchTerrain.in_hole(p) or TrenchTerrain.surface_at(p) < 0.8
+			_bare[i] = int(gone)
+		elif _bare[i] == 0:
+			for h: Vector4 in fresh:
+				if absf(p.x - h.x) < h.z * 1.25 and absf(p.y - h.y) < h.w * 1.25:
+					gone = true
+					_bare[i] = 1
+					break
+		if gone:
+			# Drawn as nothing.
+			for k in 6:
+				v[i * 6 + k] = Vector3.ZERO
+	_stubble[Mesh.ARRAY_VERTEX] = v
 	var mesh := ArrayMesh.new()
-	if not v.is_empty():
-		var arrays := []
-		arrays.resize(Mesh.ARRAY_MAX)
-		arrays[Mesh.ARRAY_VERTEX] = v
-		arrays[Mesh.ARRAY_TEX_UV] = uv
-		mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, arrays)
+	mesh.add_surface_from_arrays(Mesh.PRIMITIVE_TRIANGLES, _stubble)
 	_nodes.wheat.mesh = mesh
 
 
@@ -777,8 +802,9 @@ static func wheat_spots() -> Array:
 				var p := field.position + (Vector2(i, j) + Vector2(random.randf_range(0.1, 0.9), random.randf_range(0.2, 0.8))) * WHEAT_STEP
 				var thick := thin.get_noise_2dv(p)
 				# Trodden down in places, and thinning out toward the edges.
-				var edge := minf(p.x - field.position.x, field.end.x - p.x)
-				if thick < -0.3 or random.randf() > 0.5 + edge / 14.0 or Landscape._near_works(p, 24.0):
+				var edge := minf(minf(p.x - field.position.x, field.end.x - p.x), minf(p.y - field.position.y, field.end.y - p.y) * 1.5)
+				if thick < -0.3 or random.randf() > 0.5 + edge / 14.0 or Landscape._near_works(p, 24.0) \
+						or Config.map.remains.any(func(r): return r.distance_squared_to(p) < 700.0):
 					continue
 				_wheat_spots.append([p, random.randi() % 4 if thick > -0.17 else 4 + random.randi() % 2])
 	_wheat_spots.sort_custom(func(a, b): return a[0].y < b[0].y)

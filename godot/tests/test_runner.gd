@@ -3792,15 +3792,18 @@ func _test_own_ground() -> void:
 		check(n > 30, "the wood stands from x %d to %d (%d)" % [band[0], band[1], n])
 	check(Landscape.veil(p) < 1.0 and Config.map.wheat.is_empty(), "it hides men, and there is no wheat in it")
 	check(not G.trees.any(func(t): return Landscape._near_works(Vector2(t.x, t.y), 20.0) and t.x > 92 and t.kind == "tree"), "no whole tree grows at a trench")
-	# Wheat hides a man better still, until a shell clears it.
-	var field: Array[Rect2] = [Rect2(424, 0, 88, 520)]
-	Config.map.wheat = field
+	var wood := Landscape.veil(p)
+	# The fields: wheat hides a man better still, until a shell clears it.
+	Game.new_game("sandbox", "line", "fields")
+	G = Game.G
 	G.craters = []
-	check(Landscape.in_wheat(p) and Landscape.veil(p) < Landscape.veil(Vector2(560, 262)), "wheat hides a man better than a wood")
+	p = Vector2(490, 250)
+	check(Landscape.in_wheat(p) and Landscape.veil(p) < wood and Landscape.veil(Vector2(400, 262)) == 1.0, "wheat hides a man better than a wood")
+	var clumps := GroundPieces.wheat_spots().size()
+	check(clumps > 4000 and clumps < 13000, "the fields are full of wheat, and not too much to draw (%d)" % clumps)
+	check(GroundPieces.wheat_spots().all(func(w): return not Landscape._near_works(w[0], 20.0)), "none of it grows in a trench")
 	Game.artillery.add_crater(p.x, p.y)
 	check(not Landscape.in_wheat(p), "a shell leaves no wheat standing")
-	field = []
-	Config.map.wheat = field
 	# The town: streets wider than a trench, and no man's land wide here and narrow there.
 	Game.new_game("sandbox", "line", "village")
 	check(Config.map.cellars and not (load(Config.MAPS.wood) as FieldMap).cellars, "only the town has cellars")
@@ -4200,7 +4203,7 @@ func _measure_attacks() -> void:
 	for arg in OS.get_cmdline_user_args():
 		if arg.begins_with("--part="):
 			part = int(arg.trim_prefix("--part="))
-	var id: String = ["ridge", "craters", "redoubt", "street", "spur", "wood"][floori(part / 2.0)]
+	var id: String = ["ridge", "craters", "redoubt", "street", "spur", "wood", "fields"][floori(part / 2.0)]
 	var won := 0
 	for trial in 7:
 		Game.new_game("run", "line")

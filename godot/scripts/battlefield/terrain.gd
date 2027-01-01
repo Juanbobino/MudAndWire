@@ -723,6 +723,14 @@ static func set_holes(list: Array) -> void:
 				_buckets[key].append(v)
 
 
+## Whether p lies in a shell hole or on its lip.
+static func in_hole(p: Vector2, reach := 1.25) -> bool:
+	for v in _buckets.get(Vector2i(floori(p.x / BUCKET), floori(p.y / BUCKET)), []):
+		if Vector2((p.x - v.x) / v.z, (p.y - v.y) / v.w).length_squared() < reach * reach:
+			return true
+	return false
+
+
 ## How far the ground at p is sunk (or raised, on a lip) by shell holes, in
 ## map height units, before the open-ground mask (same as the shader).
 static func hole_dip(p: Vector2) -> float:
